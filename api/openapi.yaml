@@ -1,0 +1,107 @@
+openapi: 3.1.0
+info:
+  title: Invenio DCIM/IPAM API
+  version: 0.1.0
+  description: |
+    Contract-first API for the Invenio DCIM/IPAM platform. JSON uses snake_case,
+    timestamps are UTC RFC 3339, IDs are opaque UUIDs. M0 defines health,
+    metadata and the shared error envelope; later milestones extend this file
+    before implementing endpoints.
+servers:
+  - url: /
+tags:
+  - name: health
+  - name: system
+paths:
+  /health/live:
+    get:
+      tags: [health]
+      operationId: getLiveness
+      summary: Process liveness
+      responses:
+        '200':
+          description: Process is running.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LiveResponse' }
+  /health/ready:
+    get:
+      tags: [health]
+      operationId: getReadiness
+      summary: Database and schema readiness
+      responses:
+        '200':
+          description: Ready to serve traffic.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReadyResponse' }
+        '503':
+          description: Not ready (database unavailable or schema outdated).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReadyResponse' }
+  /api/v1/meta:
+    get:
+      tags: [system]
+      operationId: getMeta
+      summary: Non-sensitive application metadata
+      description: |
+        Public in M0 because authentication arrives in M1. Contains no
+        secrets, hostnames or inventory data.
+      responses:
+        '200':
+          description: Metadata.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MetaResponse' }
+        default:
+          $ref: '#/components/responses/Error'
+components:
+  responses:
+    Error:
+      description: Standard error envelope.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorBody' }
+  schemas:
+    LiveResponse:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [ok] }
+    ReadyResponse:
+      type: object
+      required: [status, database, schema_version, expected_schema_version]
+      properties:
+        status: { type: string, enum: [ready, not_ready] }
+        database:
+          type: string
+          enum: [ok, unavailable, schema_unknown, schema_outdated]
+        schema_version: { type: integer, format: int64 }
+        expected_schema_version: { type: integer, format: int64 }
+    MetaResponse:
+      type: object
+      required: [api_version, app_version, environment, display_timezone, server_time]
+      properties:
+        api_version: { type: string, examples: [v1] }
+        app_version: { type: string }
+        environment: { type: string, enum: [development, test, production] }
+        display_timezone: { type: string, examples: [Asia/Jakarta] }
+        server_time: { type: string, format: date-time }
+    ErrorBody:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code:
+              type: string
+              description: Stable, UI-localisable error code.
+              examples: [rack_occupied, not_found]
+            message: { type: string }
+            request_id: { type: string }
+            details:
+              type: object
+              additionalProperties: true

@@ -1,0 +1,47 @@
+# Development and test edge proxy.
+# Production uses deploy/caddy/Caddyfile.prod (organisation certificate).
+{
+	admin off
+	http_port 8080
+	https_port 8443
+	auto_https disable_redirects
+}
+
+(app) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+
+	# API and health routes are matched before the SPA fallback.
+	handle /api/* {
+		# flush_interval -1 keeps Server-Sent Events unbuffered (M6).
+		reverse_proxy api:8080 {
+			flush_interval -1
+		}
+	}
+	handle /health/* {
+		reverse_proxy api:8080
+	}
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# "caddy" lets test containers on the compose network reach the site by name.
+localhost, caddy {
+	tls internal
+	import app
+}
+
+# Internal liveness for the container healthcheck. Not published.
+http://:8081 {
+	respond "ok" 200
+}

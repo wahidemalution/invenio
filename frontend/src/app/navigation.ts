@@ -1,0 +1,58 @@
+import {
+  Bell, Box, Building2, Cable, HeartPulse, Layers3, LayoutDashboard, Network, PanelsTopLeft,
+  Power, ScrollText, Server, Settings, Waypoints, Wrench, Zap, type LucideIcon
+} from 'lucide-react'
+
+export type Milestone = 'M0' | 'M1' | 'M2' | 'M3' | 'M5' | 'M6' | 'M7'
+
+export interface NavItem {
+  label: string
+  to: string
+  icon: LucideIcon
+  /** Milestone that delivers this screen (plan section 15). */
+  milestone: Milestone
+  summary: string
+}
+
+export interface NavGroup {
+  label: string
+  items: NavItem[]
+}
+
+// Labels and grouping follow the approved mockup in /mockup.
+export const navigation: NavGroup[] = [
+  { label: 'Workspace', items: [
+    { label: 'Ikhtisar', to: '/overview', icon: LayoutDashboard, milestone: 'M0', summary: 'Ringkasan aset, kesehatan, alert, rack, daya, dan cakupan data.' }
+  ] },
+  { label: 'Infrastruktur', items: [
+    { label: 'Site & Ruangan', to: '/infrastructure/sites', icon: Building2, milestone: 'M2', summary: 'Daftar site dan ruangan beserta zona waktunya.' },
+    { label: 'Rack', to: '/infrastructure/racks', icon: PanelsTopLeft, milestone: 'M2', summary: 'Elevasi rack depan/belakang, okupansi U, dan riwayat perpindahan.' },
+    { label: 'Perangkat', to: '/infrastructure/devices', icon: Server, milestone: 'M2', summary: 'Inventaris server, switch, PDU, dan storage dengan lokasi fisiknya.' },
+    { label: 'Tipe Perangkat', to: '/infrastructure/device-types', icon: Box, milestone: 'M2', summary: 'Vendor, model, tinggi U, kedalaman, dan template antarmuka.' },
+    { label: 'Koneksi', to: '/infrastructure/connections', icon: Cable, milestone: 'M2', summary: 'Kabel, endpoint, label, dan status.' }
+  ] },
+  { label: 'IPAM', items: [
+    { label: 'Prefix IP', to: '/ipam/prefixes', icon: Network, milestone: 'M3', summary: 'Prefix hierarkis IPv4/IPv6 dengan utilisasi yang presisi.' },
+    { label: 'Alamat IP', to: '/ipam/addresses', icon: Waypoints, milestone: 'M3', summary: 'Alokasi alamat dan penugasan ke antarmuka atau BMC.' },
+    { label: 'VLAN & VRF', to: '/ipam/vlans', icon: Layers3, milestone: 'M3', summary: 'VLAN per site dan VRF termasuk VRF global.' }
+  ] },
+  { label: 'Monitoring', items: [
+    { label: 'Kesehatan', to: '/monitoring/health', icon: HeartPulse, milestone: 'M5', summary: 'Kesehatan komponen dari Redfish, dipisahkan dari status data basi.' },
+    { label: 'Daya & Termal', to: '/monitoring/power', icon: Zap, milestone: 'M6', summary: 'Riwayat daya dan suhu dengan cakupan; celah data tidak diisi.' },
+    { label: 'Alert', to: '/monitoring/alerts', icon: Bell, milestone: 'M6', summary: 'Antrean alert, pengakuan, dan riwayat resolusi.' },
+    { label: 'Event Log', to: '/monitoring/events', icon: ScrollText, milestone: 'M5', summary: 'Log event perangkat keras dari BMC.' }
+  ] },
+  { label: 'Operasi', items: [
+    { label: 'Aksi Daya', to: '/operations/power-actions', icon: Power, milestone: 'M7', summary: 'Permintaan, persetujuan, eksekusi, dan bukti aksi daya.' },
+    { label: 'Pemeliharaan', to: '/operations/maintenance', icon: Wrench, milestone: 'M6', summary: 'Jendela pemeliharaan dan supresi notifikasi.' }
+  ] },
+  { label: 'Pengaturan', items: [
+    { label: 'Pengaturan', to: '/settings/collectors', icon: Settings, milestone: 'M1', summary: 'Kredensial (tersamar), collector, polling, pengguna, dan audit.' }
+  ] }
+]
+
+export const navItems: NavItem[] = navigation.flatMap(group => group.items)
+
+export function findNavItem(pathname: string): NavItem | undefined {
+  return navItems.find(item => item.to === pathname)
+}

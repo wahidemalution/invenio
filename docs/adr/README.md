@@ -1,0 +1,14 @@
+# Architecture Decision Records
+
+The plan's ADR table (`DCIM-IPAM-Greenfield-Implementation-Plan.md` section 2,
+ADR 001–012) is the baseline. Files here record decisions made during
+implementation, including any deviation from the plan. A deviation is written
+here **before** it is implemented.
+
+| ADR | Title | Status |
+|---|---|---|
+| [0001](0001-stack-and-pinned-versions.md) | Stack and pinned versions | Accepted |
+| [0002](0002-ui-kit-from-mockup-instead-of-mantine.md) | UI kit from the mockup instead of Mantine | Accepted (deviation) |
+| [0003](0003-docker-first-development-and-db-roles.md) | Docker-first development, secret files, DB roles | Accepted |
+
+Template: Context, Options, Decision, Consequences.

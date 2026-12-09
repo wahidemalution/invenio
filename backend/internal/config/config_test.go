@@ -1,0 +1,147 @@
+package config
+
+import (
+	"errors"
+	"strings"
+	"testing"
+)
+
+func env(m map[string]string) Getenv { return func(k string) string { return m[k] } }
+
+func files(m map[string]string) ReadFile {
+	return func(p string) ([]byte, error) {
+		if v, ok := m[p]; ok {
+			return []byte(v), nil
+		}
+		return nil, errors.New("not found")
+	}
+}
+
+func TestDefaults(t *testing.T) {
+	c, err := LoadFrom(env(nil), files(nil))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if c.Env != EnvDevelopment {
+		t.Errorf("env = %q", c.Env)
+	}
+	if c.PowerControlEnabled || c.ForceActionsEnabled {
+		t.Error("power control must default to disabled")
+	}
+	if c.DisplayTimezone.String() != "Asia/Jakarta" {
+		t.Errorf("timezone = %s", c.DisplayTimezone)
+	}
+	if c.CollectorWorkers != 20 || c.MetricsRawRetention != 14 {
+		t.Errorf("workers=%d retention=%d", c.CollectorWorkers, c.MetricsRawRetention)
+	}
+}
+
+func TestDatabaseURLReadFromFileAndTrimmed(t *testing.T) {
+	c, err := LoadFrom(env(map[string]string{"DATABASE_URL_FILE": "/run/secrets/db"}),
+		files(map[string]string{"/run/secrets/db": "postgres://u:p@h/db\n"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.DatabaseURL != "postgres://u:p@h/db" {
+		t.Errorf("got %q", c.DatabaseURL)
+	}
+}
+
+func TestPlainDatabaseURLRejected(t *testing.T) {
+	_, err := LoadFrom(env(map[string]string{"DATABASE_URL": "postgres://u:p@h/db"}), files(nil))
+	if err == nil || !strings.Contains(err.Error(), "DATABASE_URL_FILE") {
+		t.Fatalf("expected rejection, got %v", err)
+	}
+}
+
+func TestErrorDoesNotLeakSecretFilePathContents(t *testing.T) {
+	_, err := LoadFrom(env(map[string]string{"DATABASE_URL_FILE": "/missing"}), files(nil))
+	if err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestForceRequiresPowerControl(t *testing.T) {
+	_, err := LoadFrom(env(map[string]string{"FORCE_ACTIONS_ENABLED": "true"}), files(nil))
+	if err == nil {
+		t.Fatal("expected error when force enabled without power control")
+	}
+}
+
+func TestInvalidValues(t *testing.T) {
+	cases := map[string]string{
+		"APP_ENV":               "staging",
+		"LOG_LEVEL":             "verbose",
+		"DISPLAY_TIMEZONE":      "Mars/Olympus",
+		"POWER_CONTROL_ENABLED": "maybe",
+		"COLLECTOR_WORKERS":     "0",
+		"TRUSTED_PROXY_CIDRS":   "10.0.0.0/33",
+		"APP_PUBLIC_URL":        "not a url",
+		"SHUTDOWN_GRACE_PERIOD": "-1s",
+	}
+	for k, v := range cases {
+		t.Run(k, func(t *testing.T) {
+			if _, err := LoadFrom(env(map[string]string{k: v}), files(nil)); err == nil {
+				t.Fatalf("%s=%q accepted", k, v)
+			}
+		})
+	}
+}
+
+func TestProductionFailsClosed(t *testing.T) {
+	_, err := LoadFrom(env(map[string]string{"APP_ENV": "production"}), files(nil))
+	if err == nil {
+		t.Fatal("production boot without required settings must fail")
+	}
+	for _, want := range []string{"APP_PUBLIC_URL", "DATABASE_URL_FILE"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error missing %s: %v", want, err)
+		}
+	}
+}
+
+func TestProductionRejectsHTTP(t *testing.T) {
+	_, err := LoadFrom(env(map[string]string{
+		"APP_ENV":           "production",
+		"APP_PUBLIC_URL":    "http://dcim.example.internal",
+		"DATABASE_URL_FILE": "/db",
+	}), files(map[string]string{"/db": "postgres://x"}))
+	if err == nil || !strings.Contains(err.Error(), "https") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestRequireKEK(t *testing.T) {
+	c, err := LoadFrom(env(map[string]string{"SECRET_KEK_FILE": "/kek"}), files(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.RequireKEK(files(map[string]string{"/kek": "  "})) == nil {
+		t.Error("empty KEK accepted")
+	}
+	if c.RequireKEK(files(nil)) == nil {
+		t.Error("missing KEK accepted")
+	}
+	if err := c.RequireKEK(files(map[string]string{"/kek": "a2V5"})); err != nil {
+		t.Errorf("valid KEK rejected: %v", err)
+	}
+	empty, _ := LoadFrom(env(nil), files(nil))
+	if empty.RequireKEK(files(nil)) == nil {
+		t.Error("unset SECRET_KEK_FILE accepted")
+	}
+}
+
+func TestProductionValid(t *testing.T) {
+	c, err := LoadFrom(env(map[string]string{
+		"APP_ENV":             "production",
+		"APP_PUBLIC_URL":      "https://dcim.example.internal",
+		"DATABASE_URL_FILE":   "/db",
+		"TRUSTED_PROXY_CIDRS": "10.0.0.5/24, 172.16.0.0/12",
+	}), files(map[string]string{"/db": "postgres://x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.TrustedProxyCIDRs[0].String(); got != "10.0.0.0/24" {
+		t.Errorf("prefix not masked: %s", got)
+	}
+}

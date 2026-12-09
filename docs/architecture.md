@@ -1,0 +1,106 @@
+# Architecture
+
+Source of truth: `DCIM-IPAM-Greenfield-Implementation-Plan.md` (the plan).
+This document describes what is **implemented**, and links to ADRs for
+decisions made during implementation.
+
+## Processes
+
+One Go binary, `dcim`, runs in different roles (plan ADR 001):
+
+| Role | Command | Status (M0) |
+|---|---|---|
+| API | `dcim api` | `/health/live`, `/health/ready`, `/api/v1/meta`, JSON error envelope |
+| Worker | `dcim worker` | Connects to DB, 15 s heartbeat, liveness on `127.0.0.1:8081`. No jobs yet |
+| Collector | `dcim collector` | Same skeleton as the worker. **No BMC traffic.** Requires KEK in production |
+| Migrate | `dcim migrate up\|status` | Goose migrations embedded in the binary, forward-only |
+
+```mermaid
+flowchart LR
+  B[Browser] -->|https 127.0.0.1:9443| C[Caddy]
+  C -->|/api/*, /health/*| A[dcim api]
+  C -->|other paths| S[SPA static files]
+  A --> P[(PostgreSQL 18)]
+  W[dcim worker] --> P
+  R[dcim collector] --> P
+  M[dcim migrate] --> P
+```
+
+## Networks
+
+- `backend` (`internal: true`): postgres, api, worker, collector, migrate,
+  caddy. No route to the outside world.
+- `edge`: caddy only, published on `127.0.0.1`.
+- A management network for the collector arrives in M4 (plan section 8.1).
+
+## Data
+
+- PostgreSQL 18. Migrations in `backend/migrations` (Goose SQL format),
+  embedded into the binary.
+- Migration 00001 installs `btree_gist` (for rack occupancy exclusion in M2)
+  and a `schema_identity` marker table.
+- sqlc generates typed queries from `backend/queries` into `backend/internal/store/*.gen.go`.
+- DB roles: see [ADR-0003](adr/0003-docker-first-development-and-db-roles.md).
+
+## API contract
+
+`api/openapi.yaml` (OpenAPI 3.1) is written before endpoints. The frontend
+generates TypeScript types from it (`frontend/src/api/schema.gen.ts`); CI
+fails if the generated file is stale.
+
+Errors use the plan section 13 envelope:
+
+```json
+{"error":{"code":"not_found","message":"…","request_id":"…","details":{}}}
+```
+
+Every response carries `X-Request-ID`. A caller-supplied ID is kept only if it
+matches `[A-Za-z0-9._-]{8,64}`.
+
+## Configuration
+
+Environment variables, validated at startup (`internal/config`). Secrets are
+read only from files (`*_FILE`). Production refuses to start without an
+`https` `APP_PUBLIC_URL` and `DATABASE_URL_FILE`; the collector also refuses
+without `SECRET_KEK_FILE`. `POWER_CONTROL_ENABLED` and
+`FORCE_ACTIONS_ENABLED` default to `false`; force cannot be enabled without
+power control.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `APP_ENV` | `development` | `development`, `test`, `production` |
+| `APP_PUBLIC_URL` | none | Required (https) in production |
+| `DISPLAY_TIMEZONE` | `Asia/Jakarta` | Storage is always UTC |
+| `LOG_LEVEL` | `info` | |
+| `DATABASE_URL_FILE` | none | Plain `DATABASE_URL` is rejected |
+| `SECRET_KEK_FILE` | none | Collector only |
+| `HTTP_ADDR` / `HEALTH_ADDR` | `:8080` / `:8081` | |
+| `POWER_CONTROL_ENABLED` | `false` | Read from M7 |
+| `FORCE_ACTIONS_ENABLED` | `false` | Requires power control |
+| `COLLECTOR_WORKERS` | `20` | 1–500 |
+| `METRICS_RAW_RETENTION_DAYS` | `14` | 1–3650 |
+| `TRUSTED_PROXY_CIDRS` | empty | Comma-separated prefixes |
+| `SHUTDOWN_GRACE_PERIOD` | `15s` | |
+
+## Logging
+
+`log/slog` JSON to stdout with a `process` attribute. Attribute keys that
+contain `password`, `secret`, `token`, `authorization`, `cookie`, `session`,
+`credential`, `kek`, `dek`, `private_key`, `database_url` or `dsn` are
+replaced with `[REDACTED]`. The access log records method, path, status and
+duration only, never query strings, headers or bodies.
+
+## Frontend
+
+React 19 + Vite 8 + TypeScript, Tailwind 4 and Radix components taken from
+the approved mockup ([ADR-0002](adr/0002-ui-kit-from-mockup-instead-of-mantine.md)).
+React Router for routes, TanStack Query for server state. Every route from
+plan section 3.1 that has a menu entry exists; screens whose milestone has
+not shipped show an honest "built in Mx" empty state, never demo numbers.
+
+## Edge (Caddy)
+
+Same-origin SPA and API, `/api/*` and `/health/*` matched before the SPA
+fallback, `flush_interval -1` for SSE, HSTS, CSP, `X-Frame-Options: DENY`.
+Development uses Caddy's internal CA; production uses
+`deploy/caddy/Caddyfile.prod` with the organisation's certificate.

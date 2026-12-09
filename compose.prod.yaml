@@ -1,0 +1,45 @@
+# Production overrides: `docker compose -f compose.yaml -f compose.prod.yaml up -d`
+# Not deployable until M8 gates pass and an operator approves (plan section 15).
+services:
+  postgres:
+    restart: always
+    deploy:
+      resources:
+        limits: { cpus: "4", memory: 8g }
+
+  migrate:
+    environment:
+      APP_ENV: production
+
+  api:
+    restart: always
+    environment:
+      APP_ENV: production
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:?set APP_PUBLIC_URL to the internal https URL}
+
+  worker:
+    restart: always
+    environment:
+      APP_ENV: production
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:?set APP_PUBLIC_URL}
+
+  collector:
+    restart: always
+    environment:
+      APP_ENV: production
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:?set APP_PUBLIC_URL}
+
+  caddy:
+    restart: always
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.prod", "--adapter", "caddyfile"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS to the internal DNS name}
+    ports: !override
+      - "${BIND_ADDRESS:?set BIND_ADDRESS to the application network interface}:443:8443"
+    secrets: [tls_cert, tls_key]
+
+  web-dev: !reset {}
+
+secrets:
+  tls_cert: { file: "${SECRETS_DIR:-./.secrets}/tls_cert.pem" }
+  tls_key: { file: "${SECRETS_DIR:-./.secrets}/tls_key.pem" }

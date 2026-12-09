@@ -1,0 +1,22 @@
+# Secrets and local state (never commit)
+.secrets/
+.secrets-*/
+.env
+*.pem
+*.key
+
+# Build output
+/backend/bin/
+/frontend/dist/
+/frontend/node_modules/
+/frontend/test-results/
+/frontend/playwright-report/
+/frontend/coverage/
+/mockup/node_modules/
+/mockup/dist/
+
+# Editors
+.idea/
+.vscode/
+*.swp
+.DS_Store
