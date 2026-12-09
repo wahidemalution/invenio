@@ -12,6 +12,9 @@ This creates `.secrets/` on first run, builds images, runs migrations, and
 waits until every service is healthy. Open <https://localhost:9443> and accept
 the local certificate (Caddy internal CA).
 
+On a fresh database, create the first account before signing in:
+[first administrator](first-admin-and-keys.md).
+
 ## Check health
 
 ```sh
@@ -46,7 +49,9 @@ scripts/test-e2e.sh        # full stack + Playwright, isolated project
 
 ## Secrets
 
-`.secrets/` is created once and reused. Deleting it while the `pgdata` volume
+`.secrets/` is created once and reused. Since M1 it also holds the key files
+`mfa_kek_v1`, `bmc_key_v1.pem` and `bmc_key_v1.pub.pem`; an older `kek_v1` is
+removed by `scripts/bootstrap.sh`. Deleting it while the `pgdata` volume
 still exists breaks database logins: run `docker compose down -v` first, then
 `scripts/bootstrap.sh`.
 

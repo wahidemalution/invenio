@@ -1,9 +1,9 @@
 import {
   Bell, Box, Building2, Cable, HeartPulse, Layers3, LayoutDashboard, Network, PanelsTopLeft,
-  Power, ScrollText, Server, Settings, Waypoints, Wrench, Zap, type LucideIcon
+  Power, ScrollText, Server, Settings, ShieldCheck, UserRound, Users, Waypoints, Wrench, Zap, type LucideIcon
 } from 'lucide-react'
 
-export type Milestone = 'M0' | 'M1' | 'M2' | 'M3' | 'M5' | 'M6' | 'M7'
+export type Milestone = 'M0' | 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'M6' | 'M7'
 
 export interface NavItem {
   label: string
@@ -12,6 +12,8 @@ export interface NavItem {
   /** Milestone that delivers this screen (plan section 15). */
   milestone: Milestone
   summary: string
+  /** Shown only to users holding any of these permissions (server enforces too). */
+  anyPermission?: string[]
 }
 
 export interface NavGroup {
@@ -47,12 +49,17 @@ export const navigation: NavGroup[] = [
     { label: 'Pemeliharaan', to: '/operations/maintenance', icon: Wrench, milestone: 'M6', summary: 'Jendela pemeliharaan dan supresi notifikasi.' }
   ] },
   { label: 'Pengaturan', items: [
-    { label: 'Pengaturan', to: '/settings/collectors', icon: Settings, milestone: 'M1', summary: 'Kredensial (tersamar), collector, polling, pengguna, dan audit.' }
+    { label: 'Akun saya', to: '/settings/account', icon: UserRound, milestone: 'M1', summary: 'Password, verifikasi dua langkah, dan sesi.' },
+    { label: 'Pengguna', to: '/settings/users', icon: Users, milestone: 'M1', summary: 'Akun lokal, peran, dan cakupan site.', anyPermission: ['users.manage'] },
+    { label: 'Audit', to: '/settings/audit', icon: ShieldCheck, milestone: 'M1', summary: 'Jejak login, perubahan, dan akses yang ditolak.', anyPermission: ['audit.read', 'audit.read_site'] },
+    { label: 'Collector & Kredensial', to: '/settings/collectors', icon: Settings, milestone: 'M4', summary: 'Kredensial BMC (tersamar), collector, dan jadwal polling.' }
   ] }
 ]
 
 export const navItems: NavItem[] = navigation.flatMap(group => group.items)
 
+/** Exact match first, then the longest parent path (e.g. /settings/users/:id). */
 export function findNavItem(pathname: string): NavItem | undefined {
   return navItems.find(item => item.to === pathname)
+    ?? navItems.filter(item => pathname.startsWith(item.to + '/')).sort((a, b) => b.to.length - a.to.length)[0]
 }

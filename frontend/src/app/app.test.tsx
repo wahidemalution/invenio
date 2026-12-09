@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { routes } from './router'
 import { navItems } from './navigation'
+import { safeNext } from '@/features/auth/LoginPage'
 
 function renderAt(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -13,12 +14,32 @@ function renderAt(path: string) {
   return router
 }
 
-function mockFetch(handlers: Record<string, { status: number; body: unknown } | 'network'>) {
-  vi.stubGlobal('fetch', vi.fn(async (input: string) => {
-    const h = handlers[input]
+type Reply = { status: number; body?: unknown }
+type Handler = Reply | 'network' | ((init: RequestInit) => Reply)
+
+const allPerms: { permission: string; all_sites: boolean; site_ids: string[] }[] = ['inventory.read', 'monitoring.read', 'users.manage', 'audit.read'].map(permission => ({ permission, all_sites: true, site_ids: [] }))
+function meBody(over: { must_change_password?: boolean; mfa_pending?: boolean; permissions?: typeof allPerms } = {}) {
+  return {
+    user: { id: 'u1', username: 'admin', display_name: 'Admin Satu', must_change_password: over.must_change_password ?? false, mfa_enabled: false },
+    session: { mfa_verified: !over.mfa_pending, mfa_pending: over.mfa_pending ?? false, idle_expires_at: '2026-12-09T03:30:00Z', absolute_expires_at: '2026-12-09T15:00:00Z', reauth_at: null },
+    csrf_token: 'csrf-123',
+    permissions: over.mfa_pending ? [] : over.permissions ?? allPerms
+  }
+}
+
+/** Keys are "PATH" (GET) or "METHOD PATH". /auth/me defaults to a signed-in admin. */
+function mockFetch(handlers: Record<string, Handler>) {
+  const all: Record<string, Handler> = { '/api/v1/auth/me': { status: 200, body: meBody() }, ...handlers }
+  const fn = vi.fn(async (input: string, init: RequestInit = {}) => {
+    const method = init.method ?? 'GET'
+    const h = all[method === 'GET' ? input : `${method} ${input}`]
     if (!h || h === 'network') throw new TypeError('network')
-    return new Response(JSON.stringify(h.body), { status: h.status, headers: { 'Content-Type': 'application/json' } })
-  }))
+    const r = typeof h === 'function' ? h(init) : h
+    if (r.status === 204) return new Response(null, { status: 204 })
+    return new Response(JSON.stringify(r.body ?? null), { status: r.status, headers: { 'Content-Type': 'application/json' } })
+  })
+  vi.stubGlobal('fetch', fn)
+  return fn
 }
 
 const ready = { status: 'ready', database: 'ok', schema_version: 1, expected_schema_version: 1 }
@@ -43,7 +64,7 @@ describe('app shell', () => {
 
   it('every nav route resolves to a page, not the 404 view', async () => {
     mockFetch({})
-    for (const item of navItems.filter(i => i.to !== '/overview')) {
+    for (const item of navItems.filter(i => i.milestone !== 'M0' && i.milestone !== 'M1')) {
       renderAt(item.to)
       expect(await screen.findByRole('heading', { level: 1, name: item.label })).toBeInTheDocument()
       expect(screen.getByText(new RegExp(`milestone ${item.milestone}`))).toBeInTheDocument()
@@ -86,7 +107,7 @@ describe('overview system status', () => {
   it('shows loading, then real readiness data', async () => {
     mockFetch({ '/health/ready': { status: 200, body: ready }, '/api/v1/meta': { status: 200, body: meta } })
     renderAt('/overview')
-    expect(screen.getByText('Memeriksa status sistem…')).toBeInTheDocument()
+    expect(await screen.findByText('Memeriksa status sistem…')).toBeInTheDocument()
     const table = await screen.findByRole('table', { name: 'Status sistem' })
     expect(within(table).getByText('Terhubung')).toBeInTheDocument()
     expect(within(table).getByText('1 / 1')).toBeInTheDocument()
@@ -115,5 +136,91 @@ describe('overview system status', () => {
     const stats = await screen.findByLabelText('Ringkasan metrik')
     expect(within(stats).queryByText('0')).not.toBeInTheDocument()
     expect(within(stats).getAllByText('—')).toHaveLength(4)
+  })
+})
+
+describe('authentication', () => {
+  it('sends signed-out users to /login and keeps the destination', async () => {
+    mockFetch({ '/api/v1/auth/me': { status: 401, body: { error: { code: 'unauthenticated', message: 'x', request_id: 'r' } } } })
+    const router = renderAt('/settings/account')
+    expect(await screen.findByRole('heading', { name: 'Masuk ke workspace' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/login')
+    expect(router.state.location.search).toBe('?next=%2Fsettings%2Faccount')
+  })
+
+  it('logs in and lands on the requested page', async () => {
+    let signedIn = false
+    mockFetch({
+      '/api/v1/auth/me': () => signedIn ? { status: 200, body: meBody() } : { status: 401 },
+      'POST /api/v1/auth/login': init => {
+        const body = JSON.parse(String(init.body)) as { username: string; password: string }
+        if (body.password !== 'FAKE_PASSWORD_1x') return { status: 401, body: { error: { code: 'invalid_credentials', message: 'x', request_id: 'r' } } }
+        signedIn = true
+        return { status: 200, body: { mfa_required: false, must_change_password: false, csrf_token: 'csrf-123' } }
+      },
+      '/health/ready': { status: 200, body: ready }, '/api/v1/meta': { status: 200, body: meta }
+    })
+    const router = renderAt('/login?next=%2Fsettings%2Faccount')
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText('Username'), 'admin')
+    await user.type(screen.getByLabelText('Password'), 'wrong-password')
+    await user.click(screen.getByRole('button', { name: 'Masuk' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Username atau password salah')
+    await user.clear(screen.getByLabelText('Password'))
+    await user.type(screen.getByLabelText('Password'), 'FAKE_PASSWORD_1x')
+    await user.click(screen.getByRole('button', { name: 'Masuk' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Akun saya' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/settings/account')
+  })
+
+  it('asks for the second factor when the session is MFA-pending', async () => {
+    mockFetch({ '/api/v1/auth/me': { status: 200, body: meBody({ mfa_pending: true }) } })
+    const router = renderAt('/overview')
+    expect(await screen.findByRole('heading', { name: 'Verifikasi dua langkah' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/login')
+  })
+
+  it('forces a password change before the workspace', async () => {
+    mockFetch({ '/api/v1/auth/me': { status: 200, body: meBody({ must_change_password: true }) } })
+    const router = renderAt('/overview')
+    expect(await screen.findByRole('heading', { name: 'Buat password baru' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/ganti-password')
+  })
+
+  it('hides admin pages from users without the permission', async () => {
+    mockFetch({
+      '/api/v1/auth/me': { status: 200, body: meBody({ permissions: [{ permission: 'inventory.read', all_sites: false, site_ids: ['s1'] }] }) },
+      '/health/ready': { status: 200, body: ready }, '/api/v1/meta': { status: 200, body: meta }
+    })
+    renderAt('/settings/users')
+    expect(await screen.findByRole('heading', { name: 'Tidak ada izin' })).toBeInTheDocument()
+    const nav = screen.getByRole('navigation', { name: 'Navigasi utama' })
+    expect(within(nav).queryByRole('link', { name: 'Pengguna' })).not.toBeInTheDocument()
+    expect(within(nav).queryByRole('link', { name: 'Audit' })).not.toBeInTheDocument()
+    expect(within(nav).getByRole('link', { name: 'Akun saya' })).toBeInTheDocument()
+  })
+
+  it('logs out with the CSRF token and returns to /login', async () => {
+    let signedIn = true
+    const fetchMock = mockFetch({
+      '/api/v1/auth/me': () => signedIn ? { status: 200, body: meBody() } : { status: 401 },
+      'POST /api/v1/auth/logout': () => { signedIn = false; return { status: 204 } },
+      '/health/ready': { status: 200, body: ready }, '/api/v1/meta': { status: 200, body: meta }
+    })
+    const router = renderAt('/overview')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /Admin Satu/ }))
+    await user.click(screen.getByRole('button', { name: 'Keluar' }))
+    expect(await screen.findByRole('heading', { name: 'Masuk ke workspace' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/login')
+    const call = fetchMock.mock.calls.find(([url, init]) => url === '/api/v1/auth/logout' && init?.method === 'POST')
+    expect((call?.[1]?.headers as Record<string, string>)['X-CSRF-Token']).toBe('csrf-123')
+  })
+
+  it('accepts only same-app redirect targets', () => {
+    expect(safeNext('/settings/users')).toBe('/settings/users')
+    for (const bad of [null, '', 'https://evil.example', '//evil.example', '/\\evil.example', '/login']) {
+      expect(safeNext(bad)).toBe('/overview')
+    }
   })
 })

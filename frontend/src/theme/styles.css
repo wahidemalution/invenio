@@ -341,3 +341,66 @@ table[aria-label="Daftar alert"] td { padding-block: 5px; }
 .pending-data { font-size: 12px; }
 .system-error { display: grid; justify-items: center; gap: 10px; }
 .nav-item[aria-current="page"], .nav-item.active { background: var(--accent); color: var(--foreground); font-weight: 650; }
+
+/* M1: forms, auth and settings. Form language follows the mockup's
+   .inventory-form (label above control, 6px radius, destructive text). */
+.field { display: grid; gap: 5px; }
+.field label, .grant-form label { font-size: .875rem; font-weight: 550; }
+.field-hint { font-size: 12px; color: var(--muted-foreground); }
+.field-error, .form-error { color: var(--destructive); font-size: .875rem; }
+.form-success { font-size: .875rem; color: var(--foreground); border-left: 3px solid var(--healthy); padding: 6px 10px; background: var(--muted); border-radius: 0 6px 6px 0; margin-bottom: 12px; }
+.form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.auth-form { display: grid; gap: 14px; text-align: left; }
+.auth-submit { width: 100%; height: 40px; }
+.auth-form .demo-link { justify-self: center; }
+.login-card form + * { margin-top: 0; }
+.login .brand { display: flex; align-items: center; gap: 10px; font-weight: 680; }
+.login-card .auth-form p { margin: 0; }
+.login-card .auth-form .form-error { color: var(--destructive); }
+.login-note { font-size: 12px; color: var(--muted-foreground); text-align: center; }
+.session-state { font-size: 13px; color: var(--muted-foreground); text-align: center; }
+.inline-link { text-decoration: underline; text-underline-offset: 3px; color: var(--foreground); }
+.sidebar-account .account-menu {
+  position: absolute; left: 10px; right: 10px; bottom: 57px; display: grid; gap: 2px; padding: 4px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 7px; box-shadow: 0 3px 12px #0001;
+}
+.sidebar-account .account-menu .account-link { position: static; justify-content: flex-start; width: 100%; background: transparent; }
+.mobile-nav .sidebar-account { margin-top: 10px; }
+.section-body { padding: 14px 16px 16px; }
+.account-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(260px, 1fr); gap: 14px; align-items: start; }
+.account-side { display: grid; gap: 14px; }
+.account-status { margin-bottom: 12px; }
+.totp-step { display: grid; gap: 12px; font-size: 13px; }
+.totp-secret code { display: inline-block; font: 600 15px/1.5 var(--font-mono, ui-monospace, monospace); letter-spacing: .04em; background: var(--muted); padding: 6px 10px; border-radius: 6px; word-break: normal; overflow-wrap: normal; }
+.totp-uri summary { cursor: pointer; font-size: 12px; color: var(--muted-foreground); }
+.totp-uri code { display: block; margin-top: 6px; font-size: 11px; word-break: break-all; }
+.recovery-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; padding: 10px 12px 10px 30px; background: var(--muted); border-radius: 6px; }
+.recovery-codes code { font: 600 13px/1.6 ui-monospace, monospace; }
+.facts { display: grid; gap: 10px; }
+.facts div { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; }
+.facts dt { color: var(--muted-foreground); }
+.facts dd { text-align: right; }
+.row-link { display: grid; gap: 1px; }
+.row-link strong { font-weight: 620; }
+.row-link small { font-size: 11px; color: var(--muted-foreground); }
+.row-link:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.load-more { display: flex; justify-content: center; padding: 12px; border-top: 1px solid var(--border); }
+.grant-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+.grant-form label { display: grid; gap: 5px; }
+.grant-form .form-error { grid-column: 1 / -1; }
+.native-select { width: 100%; min-height: 36px; color: var(--foreground); background: var(--background); border: 1px solid var(--input); border-radius: 6px; padding: 5px 8px; font-size: 13px; }
+.nowrap { white-space: nowrap; }
+.audit-detail { font-size: 12px; color: var(--muted-foreground); min-width: 180px; }
+.page-header > .form-actions, .page-header > button { flex-shrink: 0; }
+@media (max-width: 950px) {
+  .account-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .grant-form { grid-template-columns: minmax(0, 1fr); }
+  .auth-submit, .grant-form button, .form-actions button { min-height: 44px; }
+  .recovery-codes { grid-template-columns: minmax(0, 1fr); }
+  table[aria-label="Jejak audit"] :is(th, td):nth-child(5), table[aria-label="Jejak audit"] :is(th, td):nth-child(6) { display: none; }
+  table[aria-label="Daftar pengguna"] :is(th, td):nth-child(n+3) { display: none; }
+  table[aria-label="Peran pengguna"] :is(th, td):nth-child(3) { display: none; }
+}
+.cell-action { text-align: right; }

@@ -10,5 +10,6 @@ here **before** it is implemented.
 | [0001](0001-stack-and-pinned-versions.md) | Stack and pinned versions | Accepted |
 | [0002](0002-ui-kit-from-mockup-instead-of-mantine.md) | UI kit from the mockup instead of Mantine | Accepted (deviation) |
 | [0003](0003-docker-first-development-and-db-roles.md) | Docker-first development, secret files, DB roles | Accepted |
+| [0004](0004-hpke-envelope-for-bmc-credentials.md) | HPKE-wrapped envelopes for BMC credentials, separate MFA key | Accepted (deviation) |
 
 Template: Context, Options, Decision, Consequences.

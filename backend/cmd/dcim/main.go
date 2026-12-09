@@ -5,31 +5,40 @@
 //	dcim collector    Redfish polling (BMC traffic arrives in M4; none in M0)
 //	dcim migrate up   apply pending SQL migrations
 //	dcim migrate status
+//	dcim admin bootstrap -username NAME [-display NAME]   first admin; password on stdin
 //	dcim healthcheck URL   container healthcheck probe
 //	dcim version
 package main
 
 import (
+	"bufio"
 	"context"
+	"crypto/ecdh"
+	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"invenio/backend/internal/auth"
 	"invenio/backend/internal/config"
 	"invenio/backend/internal/httpapi"
 	"invenio/backend/internal/logging"
 	"invenio/backend/internal/process"
+	"invenio/backend/internal/secrets"
 	"invenio/backend/internal/store"
 	"invenio/backend/internal/version"
 )
 
-const usage = `usage: dcim <api|worker|collector|migrate up|migrate status|healthcheck URL|version>`
+const usage = `usage: dcim <api|worker|collector|migrate up|migrate status|admin bootstrap|healthcheck URL|version>`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -66,6 +75,8 @@ func main() {
 		err = runBackground(ctx, cfg, log, "collector")
 	case "migrate":
 		err = runMigrate(ctx, cfg, log, os.Args[2:])
+	case "admin":
+		err = runAdmin(ctx, cfg, log, os.Args[2:])
 	default:
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
@@ -91,11 +102,17 @@ func runAPI(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	pool, err := store.OpenWithRetry(ctx, log, cfg.DatabaseURL, "dcim-api")
+	svc, pool, err := newAuthService(ctx, cfg, log, "dcim-api")
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
+	if err := config.RequireKeyFile("BMC_PUBLIC_KEY_FILE", cfg.BMCPublicKeyFile, os.ReadFile); err != nil {
+		return err
+	}
+	if _, err := loadBMCWrapper(cfg.BMCPublicKeyFile, ""); err != nil {
+		return err
+	}
 
 	log.Info("starting",
 		slog.String("version", version.Version),
@@ -109,7 +126,14 @@ func runAPI(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		ExpectedSchemaVersion: expected,
 		DisplayTimezone:       cfg.DisplayTimezone.String(),
 		Environment:           string(cfg.Env),
+		Auth:                  svc,
+		Pool:                  pool,
+		AllowedOrigins:        cfg.AllowedOrigins,
+		TrustedProxies:        cfg.TrustedProxyCIDRs,
 	})
+	if len(cfg.AllowedOrigins) == 0 {
+		log.Warn("no allowed origins configured; all browser mutations will be rejected (set APP_PUBLIC_URL)")
+	}
 	return process.Serve(ctx, log, process.NewServer(cfg.HTTPAddr, h), cfg.ShutdownGracePeriod)
 }
 
@@ -120,10 +144,13 @@ func runBackground(ctx context.Context, cfg *config.Config, log *slog.Logger, ro
 	if err := cfg.RequireDatabase(); err != nil {
 		return err
 	}
-	// Only the collector receives the key-encryption key. Fail closed in
-	// production when it is missing.
-	if role == "collector" && cfg.Env == config.EnvProduction {
-		if err := cfg.RequireKEK(os.ReadFile); err != nil {
+	// Only the collector receives the BMC private key. It fails closed if
+	// the key is missing or does not parse (ADR-0004).
+	if role == "collector" {
+		if err := config.RequireKeyFile("BMC_PRIVATE_KEY_FILE", cfg.BMCPrivateKeyFile, os.ReadFile); err != nil {
+			return err
+		}
+		if _, err := loadBMCWrapper(cfg.BMCPublicKeyFile, cfg.BMCPrivateKeyFile); err != nil {
 			return err
 		}
 	}
@@ -216,4 +243,107 @@ func healthcheck(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// loadBMCWrapper builds the BMC credential key wrapper. With only a public
+// key it can encrypt; with a private key it can also decrypt. The public key
+// is derived from the private key when its file is not given.
+func loadBMCWrapper(pubPath, privPath string) (*secrets.HPKEWrapper, error) {
+	var priv *ecdh.PrivateKey
+	if privPath != "" {
+		b, err := os.ReadFile(privPath)
+		if err != nil {
+			return nil, errors.New("BMC private key could not be read")
+		}
+		k, err := secrets.ParseX25519PrivatePEM(b)
+		if err != nil {
+			return nil, err
+		}
+		priv = k
+	}
+	if pubPath == "" {
+		if priv == nil {
+			return nil, errors.New("BMC key not configured")
+		}
+		return secrets.NewHPKEWrapper(priv.PublicKey(), priv)
+	}
+	b, err := os.ReadFile(pubPath)
+	if err != nil {
+		return nil, errors.New("BMC public key could not be read")
+	}
+	pub, err := secrets.ParseX25519PublicPEM(b)
+	if err != nil {
+		return nil, err
+	}
+	return secrets.NewHPKEWrapper(pub, priv)
+}
+
+func newAuthService(ctx context.Context, cfg *config.Config, log *slog.Logger, appName string) (*auth.Service, *pgxpool.Pool, error) {
+	if err := config.RequireKeyFile("MFA_KEK_FILE", cfg.MFAKEKFile, os.ReadFile); err != nil {
+		return nil, nil, err
+	}
+	raw, err := os.ReadFile(cfg.MFAKEKFile)
+	if err != nil {
+		return nil, nil, errors.New("MFA_KEK_FILE could not be read")
+	}
+	kek, err := secrets.ParseKEK(raw)
+	clear(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	mfaKey, err := secrets.NewAESWrapper(kek)
+	clear(kek)
+	if err != nil {
+		return nil, nil, err
+	}
+	pool, err := store.OpenWithRetry(ctx, log, cfg.DatabaseURL, appName)
+	if err != nil {
+		return nil, nil, err
+	}
+	ac := auth.DefaultConfig()
+	ac.SessionIdle, ac.SessionAbsolute = cfg.SessionIdle, cfg.SessionAbsolute
+	// At most two concurrent Argon2id computations (64 MiB each).
+	return auth.NewService(pool, auth.NewHasher(auth.DefaultArgon2, 2), mfaKey, ac), pool, nil
+}
+
+// runAdmin implements `dcim admin bootstrap`. The password is read from
+// stdin so it never appears in process arguments or shell history.
+func runAdmin(ctx context.Context, cfg *config.Config, log *slog.Logger, args []string) error {
+	if len(args) == 0 || args[0] != "bootstrap" {
+		return errors.New("usage: dcim admin bootstrap -username NAME [-display NAME] < password")
+	}
+	fs := flag.NewFlagSet("bootstrap", flag.ContinueOnError)
+	username := fs.String("username", "", "login name for the first administrator")
+	display := fs.String("display", "Administrator", "display name")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if err := cfg.RequireDatabase(); err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, "Enter the initial password (12+ characters) on stdin, then press Enter:")
+	line, err := bufio.NewReader(io.LimitReader(os.Stdin, 1024)).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return errors.New("could not read password from stdin")
+	}
+	password := strings.TrimRight(line, "\r\n")
+	svc, pool, err := newAuthService(ctx, cfg, log, "dcim-admin")
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	id, err := svc.BootstrapAdmin(ctx, *username, *display, password)
+	switch {
+	case errors.Is(err, auth.ErrConflict):
+		return errors.New("bootstrap refused: users already exist")
+	case errors.Is(err, auth.ErrInvalidInput):
+		return errors.New("invalid username or display name")
+	case errors.Is(err, auth.ErrWeakPassword):
+		return errors.New("password must be 12 to 256 characters")
+	case err != nil:
+		return err
+	}
+	log.Info("first administrator created; password change required at first login",
+		slog.String("user_id", id.String()), slog.String("role", "security_admin"))
+	return nil
 }

@@ -5,11 +5,130 @@
 package store
 
 import (
-	"github.com/jackc/pgx/v5/pgtype"
+	"net/netip"
+	"time"
+
+	"github.com/google/uuid"
 )
 
+type AuditEvent struct {
+	ID            int64       `json:"id"`
+	OccurredAt    time.Time   `json:"occurred_at"`
+	ActorUserID   *uuid.UUID  `json:"actor_user_id"`
+	ActorUsername *string     `json:"actor_username"`
+	Action        string      `json:"action"`
+	EntityType    *string     `json:"entity_type"`
+	EntityID      *string     `json:"entity_id"`
+	SiteID        *uuid.UUID  `json:"site_id"`
+	Result        string      `json:"result"`
+	RequestID     *string     `json:"request_id"`
+	Ip            *netip.Addr `json:"ip"`
+	Details       []byte      `json:"details"`
+}
+
+type MfaRecoveryCode struct {
+	ID        uuid.UUID  `json:"id"`
+	UserID    uuid.UUID  `json:"user_id"`
+	CodeHash  []byte     `json:"code_hash"`
+	UsedAt    *time.Time `json:"used_at"`
+	CreatedAt time.Time  `json:"created_at"`
+}
+
+type MfaTotp struct {
+	UserID        uuid.UUID  `json:"user_id"`
+	SecretID      uuid.UUID  `json:"secret_id"`
+	SecretVersion int32      `json:"secret_version"`
+	ConfirmedAt   *time.Time `json:"confirmed_at"`
+	LastUsedStep  int64      `json:"last_used_step"`
+	CreatedAt     time.Time  `json:"created_at"`
+}
+
+type Permission struct {
+	Key         string `json:"key"`
+	Description string `json:"description"`
+}
+
+type Role struct {
+	ID          uuid.UUID `json:"id"`
+	Key         string    `json:"key"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+}
+
+type RolePermission struct {
+	RoleID        uuid.UUID `json:"role_id"`
+	PermissionKey string    `json:"permission_key"`
+}
+
 type SchemaIdentity struct {
-	Singleton bool               `json:"singleton"`
-	AppName   string             `json:"app_name"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	Singleton bool      `json:"singleton"`
+	AppName   string    `json:"app_name"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type SecretEnvelope struct {
+	ID         uuid.UUID  `json:"id"`
+	Version    int32      `json:"version"`
+	Purpose    string     `json:"purpose"`
+	Alg        string     `json:"alg"`
+	KeyID      string     `json:"key_id"`
+	WrappedDek []byte     `json:"wrapped_dek"`
+	Nonce      []byte     `json:"nonce"`
+	Ciphertext []byte     `json:"ciphertext"`
+	Status     string     `json:"status"`
+	CreatedAt  time.Time  `json:"created_at"`
+	RevokedAt  *time.Time `json:"revoked_at"`
+}
+
+type Session struct {
+	ID                uuid.UUID   `json:"id"`
+	TokenHash         []byte      `json:"token_hash"`
+	UserID            uuid.UUID   `json:"user_id"`
+	CsrfToken         string      `json:"csrf_token"`
+	MfaVerified       bool        `json:"mfa_verified"`
+	ReauthAt          *time.Time  `json:"reauth_at"`
+	CreatedAt         time.Time   `json:"created_at"`
+	LastSeenAt        time.Time   `json:"last_seen_at"`
+	IdleExpiresAt     time.Time   `json:"idle_expires_at"`
+	AbsoluteExpiresAt time.Time   `json:"absolute_expires_at"`
+	RevokedAt         *time.Time  `json:"revoked_at"`
+	Ip                *netip.Addr `json:"ip"`
+	UserAgent         *string     `json:"user_agent"`
+}
+
+type Site struct {
+	ID         uuid.UUID `json:"id"`
+	Code       string    `json:"code"`
+	Name       string    `json:"name"`
+	Timezone   string    `json:"timezone"`
+	Address    *string   `json:"address"`
+	Status     string    `json:"status"`
+	RowVersion int32     `json:"row_version"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+type User struct {
+	ID                 uuid.UUID  `json:"id"`
+	Username           string     `json:"username"`
+	DisplayName        string     `json:"display_name"`
+	PasswordHash       string     `json:"password_hash"`
+	MustChangePassword bool       `json:"must_change_password"`
+	MfaEnabled         bool       `json:"mfa_enabled"`
+	FailedLoginCount   int32      `json:"failed_login_count"`
+	LockedUntil        *time.Time `json:"locked_until"`
+	LastLoginAt        *time.Time `json:"last_login_at"`
+	DisabledAt         *time.Time `json:"disabled_at"`
+	RowVersion         int32      `json:"row_version"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
+}
+
+type UserRoleGrant struct {
+	ID        uuid.UUID  `json:"id"`
+	UserID    uuid.UUID  `json:"user_id"`
+	RoleID    uuid.UUID  `json:"role_id"`
+	SiteID    *uuid.UUID `json:"site_id"`
+	GrantedBy *uuid.UUID `json:"granted_by"`
+	CreatedAt time.Time  `json:"created_at"`
 }

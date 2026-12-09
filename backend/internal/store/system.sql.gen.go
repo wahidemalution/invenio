@@ -7,8 +7,7 @@ package store
 
 import (
 	"context"
-
-	"github.com/jackc/pgx/v5/pgtype"
+	"time"
 )
 
 const getSchemaIdentity = `-- name: GetSchemaIdentity :one
@@ -16,8 +15,8 @@ SELECT app_name, created_at FROM schema_identity WHERE singleton
 `
 
 type GetSchemaIdentityRow struct {
-	AppName   string             `json:"app_name"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	AppName   string    `json:"app_name"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 func (q *Queries) GetSchemaIdentity(ctx context.Context) (GetSchemaIdentityRow, error) {

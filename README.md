@@ -11,7 +11,15 @@ Kebutuhan: Docker Engine dengan Compose v2. Semua build, migrasi, dan test berja
 scripts/dev.sh
 ```
 
-Buka <https://localhost:9443> lalu terima sertifikat pengembangan lokal. Saat pertama kali dijalankan, skrip membuat secret acak di `.secrets/` (tidak ikut di-commit).
+Buka <https://localhost:9443> lalu terima sertifikat pengembangan lokal. Saat pertama kali dijalankan, skrip membuat secret dan kunci acak di `.secrets/` (tidak ikut di-commit).
+
+Buat administrator pertama (hanya bisa sekali, password dibaca dari stdin):
+
+```sh
+docker compose exec -T api /usr/local/bin/dcim admin bootstrap -username admin -display "Nama Admin"
+```
+
+Saat login pertama, password wajib diganti. Detail dan cadangan kunci: [`docs/runbooks/first-admin-and-keys.md`](docs/runbooks/first-admin-and-keys.md).
 
 Hentikan dengan `docker compose down`.
 

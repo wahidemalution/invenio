@@ -31,9 +31,15 @@ type Config struct {
 	// DatabaseURL is loaded from DATABASE_URL_FILE. Never log it.
 	DatabaseURL string
 
-	// SecretKEKFile is the path to the key-encryption key. The key itself is
-	// read only by the processes that need it (from M1 onward).
-	SecretKEKFile string
+	// Key material paths (ADR-0004). Each process receives only its own.
+	MFAKEKFile        string // api: symmetric key for TOTP seeds
+	BMCPublicKeyFile  string // api: encrypt-only BMC credential key
+	BMCPrivateKeyFile string // collector: decrypts BMC credentials
+
+	SessionIdle     time.Duration
+	SessionAbsolute time.Duration
+	// AllowedOrigins is the public URL origin plus EXTRA_ALLOWED_ORIGINS.
+	AllowedOrigins []string
 
 	HTTPAddr   string
 	HealthAddr string
@@ -64,11 +70,13 @@ func LoadFrom(getenv Getenv, readFile ReadFile) (*Config, error) {
 	}
 
 	c := &Config{
-		Env:           Env(get("APP_ENV", string(EnvDevelopment))),
-		LogLevel:      get("LOG_LEVEL", "info"),
-		HTTPAddr:      get("HTTP_ADDR", ":8080"),
-		HealthAddr:    get("HEALTH_ADDR", ":8081"),
-		SecretKEKFile: get("SECRET_KEK_FILE", ""),
+		Env:               Env(get("APP_ENV", string(EnvDevelopment))),
+		LogLevel:          get("LOG_LEVEL", "info"),
+		HTTPAddr:          get("HTTP_ADDR", ":8080"),
+		HealthAddr:        get("HEALTH_ADDR", ":8081"),
+		MFAKEKFile:        get("MFA_KEK_FILE", ""),
+		BMCPublicKeyFile:  get("BMC_PUBLIC_KEY_FILE", ""),
+		BMCPrivateKeyFile: get("BMC_PRIVATE_KEY_FILE", ""),
 	}
 
 	switch c.Env {
@@ -90,6 +98,32 @@ func LoadFrom(getenv Getenv, readFile ReadFile) (*Config, error) {
 		} else {
 			c.PublicURL = u
 		}
+	}
+
+	if c.PublicURL != nil {
+		c.AllowedOrigins = append(c.AllowedOrigins, c.PublicURL.Scheme+"://"+c.PublicURL.Host)
+	}
+	for _, raw := range strings.Split(get("EXTRA_ALLOWED_ORIGINS", ""), ",") {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" || u.Path != "" || (u.Scheme != "https" && u.Scheme != "http") {
+			errs = append(errs, fmt.Errorf("EXTRA_ALLOWED_ORIGINS: %q is not an origin like https://host:port", raw))
+			continue
+		}
+		c.AllowedOrigins = append(c.AllowedOrigins, u.Scheme+"://"+u.Host)
+	}
+
+	var err error
+	c.SessionIdle, err = parseDurationRange(get("SESSION_IDLE_TIMEOUT", "30m"), time.Minute, 24*time.Hour)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("SESSION_IDLE_TIMEOUT: %w", err))
+	}
+	c.SessionAbsolute, err = parseDurationRange(get("SESSION_ABSOLUTE_TIMEOUT", "12h"), time.Minute, 7*24*time.Hour)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("SESSION_ABSOLUTE_TIMEOUT: %w", err))
 	}
 
 	tz := get("DISPLAY_TIMEZONE", "Asia/Jakarta")
@@ -175,15 +209,15 @@ func (c *Config) validateProduction() []error {
 	return errs
 }
 
-// RequireKEK is used by processes that decrypt BMC credentials (collector
-// and control executor, from M1/M4). Other roles never receive the key.
-func (c *Config) RequireKEK(readFile ReadFile) error {
-	if c.SecretKEKFile == "" {
-		return errors.New("SECRET_KEK_FILE is required for this process")
+// RequireKeyFile checks that a key file setting is present and non-empty.
+// Processes call it only for the keys their role needs.
+func RequireKeyFile(name, path string, readFile ReadFile) error {
+	if path == "" {
+		return fmt.Errorf("%s is required for this process", name)
 	}
-	b, err := readFile(c.SecretKEKFile)
+	b, err := readFile(path)
 	if err != nil || len(strings.TrimSpace(string(b))) == 0 {
-		return errors.New("SECRET_KEK_FILE is missing or empty")
+		return fmt.Errorf("%s is missing or empty", name)
 	}
 	return nil
 }
@@ -204,6 +238,14 @@ func parseBool(s string) (bool, error) {
 		return false, nil
 	}
 	return false, fmt.Errorf("invalid boolean %q", s)
+}
+
+func parseDurationRange(s string, lo, hi time.Duration) (time.Duration, error) {
+	d, err := time.ParseDuration(s)
+	if err != nil || d < lo || d > hi {
+		return 0, fmt.Errorf("must be a duration between %s and %s", lo, hi)
+	}
+	return d, nil
 }
 
 func parseIntRange(s string, lo, hi int) (int, error) {

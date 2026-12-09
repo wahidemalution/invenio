@@ -3,6 +3,7 @@
 | Runbook | Status |
 |---|---|
 | [Local development stack](local-development.md) | Available (M0) |
+| [First administrator and key files](first-admin-and-keys.md) | Available (M1) |
 | Database full | Planned M8 |
 | Collector down | Planned M5 |
 | BMC credential invalid | Planned M4 |

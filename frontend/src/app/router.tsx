@@ -1,17 +1,49 @@
-import { createBrowserRouter, Navigate, type RouteObject } from 'react-router'
+import { createBrowserRouter, Navigate, Outlet, type RouteObject } from 'react-router'
 import { AppShell } from './AppShell'
 import { navItems } from './navigation'
 import { OverviewPage } from '@/features/overview/OverviewPage'
 import { NotFoundPage, PlannedPage } from '@/features/planned/PlannedPage'
+import { ForcedPasswordPage, LoginPage } from '@/features/auth/LoginPage'
+import { can, RequireSession, useSession } from '@/features/auth/session'
+import { AccountPage } from '@/features/account/AccountPage'
+import { UserDetailPage, UsersPage } from '@/features/users/UsersPage'
+import { AuditPage } from '@/features/audit/AuditPage'
 
-export const routes: RouteObject[] = [{
-  element: <AppShell />,
-  children: [
-    { index: true, element: <Navigate to="/overview" replace /> },
-    { path: 'overview', element: <OverviewPage /> },
-    ...navItems.filter(item => item.to !== '/overview').map(item => ({ path: item.to.slice(1), element: <PlannedPage /> })),
-    { path: '*', element: <NotFoundPage /> }
-  ]
-}]
+const built = new Set(['/overview', '/settings/account', '/settings/users', '/settings/audit'])
+
+/** Friendly 403 view; the API enforces the same permission. */
+function RequirePermission({ anyOf }: { anyOf: string[] }) {
+  const { data: me } = useSession()
+  if (anyOf.some(p => can(me, p))) return <Outlet />
+  return <div className="page-header"><div>
+    <h1>Tidak ada izin</h1>
+    <p><span>Akun Anda tidak memiliki peran untuk halaman ini. Minta administrator keamanan menambahkan peran yang sesuai.</span></p>
+  </div></div>
+}
+
+export const routes: RouteObject[] = [
+  { path: 'login', element: <LoginPage /> },
+  { path: 'ganti-password', element: <ForcedPasswordPage /> },
+  {
+    element: <RequireSession />,
+    children: [{
+      element: <AppShell />,
+      children: [
+        { index: true, element: <Navigate to="/overview" replace /> },
+        { path: 'overview', element: <OverviewPage /> },
+        { path: 'settings/account', element: <AccountPage /> },
+        { element: <RequirePermission anyOf={['users.manage']} />, children: [
+          { path: 'settings/users', element: <UsersPage /> },
+          { path: 'settings/users/:userId', element: <UserDetailPage /> }
+        ] },
+        { element: <RequirePermission anyOf={['audit.read', 'audit.read_site']} />, children: [
+          { path: 'settings/audit', element: <AuditPage /> }
+        ] },
+        ...navItems.filter(item => !built.has(item.to)).map(item => ({ path: item.to.slice(1), element: <PlannedPage /> })),
+        { path: '*', element: <NotFoundPage /> }
+      ]
+    }]
+  }
+]
 
 export const createRouter = () => createBrowserRouter(routes)

@@ -4,20 +4,32 @@ info:
   version: 0.1.0
   description: |
     Contract-first API for the Invenio DCIM/IPAM platform. JSON uses snake_case,
-    timestamps are UTC RFC 3339, IDs are opaque UUIDs. M0 defines health,
-    metadata and the shared error envelope; later milestones extend this file
-    before implementing endpoints.
+    timestamps are UTC RFC 3339, IDs are opaque UUIDs.
+
+    Authentication (M1): `POST /api/v1/auth/login` sets the session cookie
+    `__Host-dcim_session`. Every POST/PATCH/DELETE needs an allowed `Origin`
+    header and `X-CSRF-Token` (from login or `GET /auth/me`), except login.
+    A session with MFA pending or a forced password change may call only
+    `/auth/*`; other routes answer 403 `mfa_required` or
+    `password_change_required`. Sites outside the caller's scope answer 404.
 servers:
   - url: /
 tags:
   - name: health
   - name: system
+  - name: auth
+  - name: sites
+  - name: users
+  - name: audit
+security:
+  - session: []
 paths:
   /health/live:
     get:
       tags: [health]
       operationId: getLiveness
       summary: Process liveness
+      security: []
       responses:
         '200':
           description: Process is running.
@@ -29,6 +41,7 @@ paths:
       tags: [health]
       operationId: getReadiness
       summary: Database and schema readiness
+      security: []
       responses:
         '200':
           description: Ready to serve traffic.
@@ -45,8 +58,9 @@ paths:
       tags: [system]
       operationId: getMeta
       summary: Non-sensitive application metadata
+      security: []
       description: |
-        Public in M0 because authentication arrives in M1. Contains no
+        Public so the login page can show the environment. Contains no
         secrets, hostnames or inventory data.
       responses:
         '200':
@@ -56,7 +70,337 @@ paths:
               schema: { $ref: '#/components/schemas/MetaResponse' }
         default:
           $ref: '#/components/responses/Error'
+
+  /api/v1/auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      security: []
+      summary: Start a session with username and password
+      description: |
+        Wrong username, wrong password, disabled and locked accounts all
+        answer 401 `invalid_credentials`. Limited to 10 attempts per minute
+        per client IP (429 `rate_limited`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Session created. MFA may still be required.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/auth/me:
+    get:
+      tags: [auth]
+      operationId: getMe
+      summary: Current user, session state, CSRF token and permissions
+      description: Permissions are empty until MFA is complete.
+      responses:
+        '200':
+          description: Current session.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MeResponse' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: Revoke the current session
+      responses:
+        '204': { description: Logged out. }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/auth/mfa/verify:
+    post:
+      tags: [auth]
+      operationId: verifyMfa
+      summary: Complete login with a TOTP code or a recovery code
+      description: Five wrong codes end the session (429 `rate_limited`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CodeRequest' }
+      responses:
+        '200':
+          description: Verified.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MfaVerifiedResponse' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/auth/mfa/totp/setup:
+    post:
+      tags: [auth]
+      operationId: setupTotp
+      summary: Start TOTP enrolment; returns the secret once
+      responses:
+        '200':
+          description: Pending TOTP secret.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TotpSetupResponse' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/auth/mfa/totp/confirm:
+    post:
+      tags: [auth]
+      operationId: confirmTotp
+      summary: Activate TOTP with a current code; returns recovery codes once
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CodeRequest' }
+      responses:
+        '200':
+          description: MFA enabled.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecoveryCodesResponse' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/auth/password:
+    post:
+      tags: [auth]
+      operationId: changePassword
+      summary: Change own password; ends the user's other sessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordChangeRequest' }
+      responses:
+        '204': { description: Changed. }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/auth/reauth:
+    post:
+      tags: [auth]
+      operationId: reauth
+      summary: Confirm identity before a sensitive action
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReauthRequest' }
+      responses:
+        '204': { description: Re-authenticated. }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/sites:
+    get:
+      tags: [sites]
+      operationId: listSites
+      summary: Sites in the caller's inventory.read scope
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Page of sites ordered by code.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SitePage' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [sites]
+      operationId: createSite
+      summary: Create a site (global inventory.write)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateSiteRequest' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Site' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/sites/{siteID}:
+    get:
+      tags: [sites]
+      operationId: getSite
+      summary: One site; 404 when missing or out of scope
+      parameters:
+        - { name: siteID, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Site.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Site' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/roles:
+    get:
+      tags: [users]
+      operationId: listRoles
+      summary: Roles and their permissions (users.manage)
+      responses:
+        '200':
+          description: Roles.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoleList' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/users:
+    get:
+      tags: [users]
+      operationId: listUsers
+      summary: Users (users.manage)
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Page of users ordered by username.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserPage' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [users]
+      operationId: createUser
+      summary: Create a user with a temporary password (users.manage)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateUserRequest' }
+      responses:
+        '201':
+          description: Created; must change password at first login.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/users/{userID}:
+    parameters:
+      - $ref: '#/components/parameters/UserID'
+    get:
+      tags: [users]
+      operationId: getUser
+      summary: User with role grants (users.manage)
+      responses:
+        '200':
+          description: User.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserDetail' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/users/{userID}/password:
+    parameters:
+      - $ref: '#/components/parameters/UserID'
+    post:
+      tags: [users]
+      operationId: resetUserPassword
+      summary: Set a temporary password and end the user's sessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordResetRequest' }
+      responses:
+        '204': { description: Reset. }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/users/{userID}/disable:
+    parameters:
+      - $ref: '#/components/parameters/UserID'
+    post:
+      tags: [users]
+      operationId: disableUser
+      summary: Disable a user and end their sessions
+      responses:
+        '200':
+          description: Disabled.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/users/{userID}/enable:
+    parameters:
+      - $ref: '#/components/parameters/UserID'
+    post:
+      tags: [users]
+      operationId: enableUser
+      summary: Re-enable a user
+      responses:
+        '200':
+          description: Enabled.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/users/{userID}/grants:
+    parameters:
+      - $ref: '#/components/parameters/UserID'
+    post:
+      tags: [users]
+      operationId: grantRole
+      summary: Grant a role globally (site_id null) or for one site
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GrantRequest' }
+      responses:
+        '201':
+          description: Granted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IdResponse' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/users/{userID}/grants/{grantID}:
+    parameters:
+      - $ref: '#/components/parameters/UserID'
+      - { name: grantID, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [users]
+      operationId: revokeRole
+      summary: Remove a role grant
+      responses:
+        '204': { description: Removed. }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/audit:
+    get:
+      tags: [audit]
+      operationId: listAudit
+      summary: Audit events, newest first, within the caller's audit scope
+      description: |
+        `audit.read` sees everything in its scope; `audit.read_site` sees
+        events of granted sites. Both also see the caller's own events.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Page of audit events.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditPage' }
+        default: { $ref: '#/components/responses/Error' }
 components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-dcim_session
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque value from `next_cursor` of the previous page.
+      schema: { type: string }
+    UserID:
+      name: userID
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
   responses:
     Error:
       description: Standard error envelope.
@@ -88,6 +432,203 @@ components:
         environment: { type: string, enum: [development, test, production] }
         display_timezone: { type: string, examples: [Asia/Jakarta] }
         server_time: { type: string, format: date-time }
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [username, password]
+      properties:
+        username: { type: string, maxLength: 64 }
+        password: { type: string, writeOnly: true, maxLength: 256 }
+    LoginResponse:
+      type: object
+      required: [mfa_required, must_change_password, csrf_token]
+      properties:
+        mfa_required: { type: boolean }
+        must_change_password: { type: boolean }
+        csrf_token: { type: string }
+    User:
+      type: object
+      required: [id, username, display_name, must_change_password, mfa_enabled]
+      properties:
+        id: { type: string, format: uuid }
+        username: { type: string }
+        display_name: { type: string }
+        must_change_password: { type: boolean }
+        mfa_enabled: { type: boolean }
+        disabled_at: { type: string, format: date-time }
+        last_login_at: { type: string, format: date-time }
+    PermissionScope:
+      type: object
+      required: [permission, all_sites, site_ids]
+      properties:
+        permission: { type: string, examples: [inventory.read] }
+        all_sites: { type: boolean }
+        site_ids: { type: array, items: { type: string, format: uuid } }
+    SessionInfo:
+      type: object
+      required: [mfa_verified, mfa_pending, idle_expires_at, absolute_expires_at, reauth_at]
+      properties:
+        mfa_verified: { type: boolean }
+        mfa_pending: { type: boolean }
+        idle_expires_at: { type: string, format: date-time }
+        absolute_expires_at: { type: string, format: date-time }
+        reauth_at: { type: [string, 'null'], format: date-time }
+    MeResponse:
+      type: object
+      required: [user, session, csrf_token, permissions]
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+        session: { $ref: '#/components/schemas/SessionInfo' }
+        csrf_token: { type: string }
+        permissions: { type: array, items: { $ref: '#/components/schemas/PermissionScope' } }
+    CodeRequest:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: { type: string, maxLength: 32 }
+    MfaVerifiedResponse:
+      type: object
+      required: [mfa_verified]
+      properties:
+        mfa_verified: { type: boolean }
+    TotpSetupResponse:
+      type: object
+      required: [secret, otpauth_uri]
+      properties:
+        secret: { type: string, description: Base32, shown once. }
+        otpauth_uri: { type: string }
+    RecoveryCodesResponse:
+      type: object
+      required: [recovery_codes]
+      properties:
+        recovery_codes: { type: array, items: { type: string }, minItems: 10, maxItems: 10 }
+    PasswordChangeRequest:
+      type: object
+      additionalProperties: false
+      required: [current_password, new_password]
+      properties:
+        current_password: { type: string, writeOnly: true }
+        new_password: { type: string, writeOnly: true, minLength: 12, maxLength: 256 }
+    ReauthRequest:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password: { type: string, writeOnly: true }
+        code: { type: string, description: Required when MFA is enabled. }
+    Site:
+      type: object
+      required: [id, code, name, timezone, address, status, row_version, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string, pattern: '^[A-Z0-9][A-Z0-9-]{0,31}$' }
+        name: { type: string }
+        timezone: { type: string, examples: [Asia/Jakarta] }
+        address: { type: [string, 'null'] }
+        status: { type: string, enum: [planned, active, decommissioned] }
+        row_version: { type: integer }
+        created_at: { type: string, format: date-time }
+    CreateSiteRequest:
+      type: object
+      additionalProperties: false
+      required: [code, name]
+      properties:
+        code: { type: string, description: Uppercased by the server. }
+        name: { type: string, maxLength: 200 }
+        timezone: { type: string, default: Asia/Jakarta }
+        address: { type: [string, 'null'] }
+        status: { type: string, enum: [planned, active, decommissioned], default: active }
+    SitePage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Site' } }
+        next_cursor: { type: [string, 'null'] }
+    UserPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/User' } }
+        next_cursor: { type: [string, 'null'] }
+    Grant:
+      type: object
+      required: [id, role_key, role_name, site_id, site_code, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        role_key: { type: string }
+        role_name: { type: string }
+        site_id: { type: [string, 'null'], format: uuid }
+        site_code: { type: [string, 'null'] }
+        created_at: { type: string, format: date-time }
+    UserDetail:
+      allOf:
+        - $ref: '#/components/schemas/User'
+        - type: object
+          required: [grants]
+          properties:
+            grants: { type: array, items: { $ref: '#/components/schemas/Grant' } }
+    CreateUserRequest:
+      type: object
+      additionalProperties: false
+      required: [username, display_name, temporary_password]
+      properties:
+        username: { type: string, pattern: '^[a-z0-9][a-z0-9._-]{1,63}$' }
+        display_name: { type: string, maxLength: 200 }
+        temporary_password: { type: string, writeOnly: true, minLength: 12, maxLength: 256 }
+    PasswordResetRequest:
+      type: object
+      additionalProperties: false
+      required: [temporary_password]
+      properties:
+        temporary_password: { type: string, writeOnly: true, minLength: 12, maxLength: 256 }
+    GrantRequest:
+      type: object
+      additionalProperties: false
+      required: [role_key]
+      properties:
+        role_key: { type: string }
+        site_id: { type: [string, 'null'], format: uuid }
+    IdResponse:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string, format: uuid }
+    Role:
+      type: object
+      required: [key, name, description, permissions]
+      properties:
+        key: { type: string }
+        name: { type: string }
+        description: { type: string }
+        permissions: { type: array, items: { type: string } }
+    RoleList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Role' } }
+    AuditEvent:
+      type: object
+      required: [id, occurred_at, actor_user_id, actor_username, action, entity_type, entity_id, site_id, result, request_id, ip, details]
+      properties:
+        id: { type: integer, format: int64 }
+        occurred_at: { type: string, format: date-time }
+        actor_user_id: { type: [string, 'null'], format: uuid }
+        actor_username: { type: [string, 'null'] }
+        action: { type: string, examples: [auth.login] }
+        entity_type: { type: [string, 'null'] }
+        entity_id: { type: [string, 'null'] }
+        site_id: { type: [string, 'null'], format: uuid }
+        result: { type: string, enum: [success, denied, failure] }
+        request_id: { type: [string, 'null'] }
+        ip: { type: [string, 'null'] }
+        details: { type: object, additionalProperties: true }
+    AuditPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AuditEvent' } }
+        next_cursor: { type: [string, 'null'] }
     ErrorBody:
       type: object
       required: [error]

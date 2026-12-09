@@ -5,10 +5,13 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
+	"invenio/backend/internal/auth"
 	"invenio/backend/internal/version"
 )
 
@@ -25,6 +28,20 @@ type Deps struct {
 	ExpectedSchemaVersion int64
 	DisplayTimezone       string
 	Environment           string
+
+	// Auth and Pool are nil only in unit tests of health endpoints; the
+	// authenticated API is not mounted then.
+	Auth           *auth.Service
+	Pool           *pgxpool.Pool
+	AllowedOrigins []string
+	TrustedProxies []netip.Prefix
+}
+
+type api struct {
+	d           Deps
+	loginIP     *limiter
+	mfaAttempts *limiter
+	sensitive   *limiter
 }
 
 func NewRouter(d Deps) http.Handler {
@@ -36,8 +53,18 @@ func NewRouter(d Deps) http.Handler {
 	})
 	r.Get("/health/ready", readyHandler(d))
 
+	a := &api{
+		d:           d,
+		loginIP:     newLimiter(10, time.Minute),
+		mfaAttempts: newLimiter(5, 15*time.Minute),
+		sensitive:   newLimiter(10, 15*time.Minute),
+	}
+
 	r.Route("/api/v1", func(api chi.Router) {
 		api.Get("/meta", metaHandler(d))
+		if d.Auth != nil {
+			a.mount(api)
+		}
 		api.NotFound(func(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, r, http.StatusNotFound, "not_found", "The requested resource does not exist.", nil)
 		})
@@ -100,4 +127,48 @@ func metaHandler(d Deps) http.HandlerFunc {
 			ServerTime:      time.Now().UTC().Format(time.RFC3339),
 		})
 	}
+}
+
+func (a *api) mount(r chi.Router) {
+	r.Group(func(r chi.Router) {
+		r.Use(a.checkOrigin, a.loadSession)
+
+		r.Post("/auth/login", a.login)
+
+		// Reachable with a partial session (MFA pending or password change due).
+		r.Group(func(r chi.Router) {
+			r.Use(a.requireSession)
+			r.Get("/auth/me", a.me)
+			r.Post("/auth/logout", a.logout)
+			r.Post("/auth/mfa/verify", a.mfaVerify)
+			r.Post("/auth/password", a.changePassword)
+			r.Post("/auth/mfa/totp/setup", a.totpSetup)
+			r.Post("/auth/mfa/totp/confirm", a.totpConfirm)
+		})
+
+		// Everything else needs a complete session.
+		r.Group(func(r chi.Router) {
+			r.Use(a.requireSession, a.requireComplete)
+			r.Post("/auth/reauth", a.reauth)
+
+			r.Get("/sites", a.listSites)
+			r.Get("/sites/{siteID}", a.getSite)
+			r.With(a.requireGlobal(auth.PermInventoryWrite)).Post("/sites", a.createSite)
+
+			r.Get("/audit", a.listAudit)
+
+			r.Group(func(r chi.Router) {
+				r.Use(a.requireGlobal(auth.PermUsersManage))
+				r.Get("/roles", a.listRoles)
+				r.Get("/users", a.listUsers)
+				r.Post("/users", a.createUser)
+				r.Get("/users/{userID}", a.getUser)
+				r.Post("/users/{userID}/password", a.resetUserPassword)
+				r.Post("/users/{userID}/disable", a.setUserDisabled(true))
+				r.Post("/users/{userID}/enable", a.setUserDisabled(false))
+				r.Post("/users/{userID}/grants", a.grantRole)
+				r.Delete("/users/{userID}/grants/{grantID}", a.revokeRole)
+			})
+		})
+	})
 }

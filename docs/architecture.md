@@ -61,8 +61,9 @@ matches `[A-Za-z0-9._-]{8,64}`.
 
 Environment variables, validated at startup (`internal/config`). Secrets are
 read only from files (`*_FILE`). Production refuses to start without an
-`https` `APP_PUBLIC_URL` and `DATABASE_URL_FILE`; the collector also refuses
-without `SECRET_KEK_FILE`. `POWER_CONTROL_ENABLED` and
+`https` `APP_PUBLIC_URL` and `DATABASE_URL_FILE`. In every environment the API
+refuses to start without `MFA_KEK_FILE` and `BMC_PUBLIC_KEY_FILE`, and the
+collector without `BMC_PRIVATE_KEY_FILE` (ADR-0004). `POWER_CONTROL_ENABLED` and
 `FORCE_ACTIONS_ENABLED` default to `false`; force cannot be enabled without
 power control.
 
@@ -73,7 +74,11 @@ power control.
 | `DISPLAY_TIMEZONE` | `Asia/Jakarta` | Storage is always UTC |
 | `LOG_LEVEL` | `info` | |
 | `DATABASE_URL_FILE` | none | Plain `DATABASE_URL` is rejected |
-| `SECRET_KEK_FILE` | none | Collector only |
+| `MFA_KEK_FILE` | none | API only; TOTP seed key (ADR-0004) |
+| `BMC_PUBLIC_KEY_FILE` | none | API; encrypt-only BMC credential key |
+| `BMC_PRIVATE_KEY_FILE` | none | Collector only; decrypts BMC credentials |
+| `SESSION_IDLE_TIMEOUT` / `SESSION_ABSOLUTE_TIMEOUT` | `30m` / `12h` | |
+| `EXTRA_ALLOWED_ORIGINS` | empty | Origins besides `APP_PUBLIC_URL` allowed to send mutations |
 | `HTTP_ADDR` / `HEALTH_ADDR` | `:8080` / `:8081` | |
 | `POWER_CONTROL_ENABLED` | `false` | Read from M7 |
 | `FORCE_ACTIONS_ENABLED` | `false` | Requires power control |
@@ -81,6 +86,24 @@ power control.
 | `METRICS_RAW_RETENTION_DAYS` | `14` | 1–3650 |
 | `TRUSTED_PROXY_CIDRS` | empty | Comma-separated prefixes |
 | `SHUTDOWN_GRACE_PERIOD` | `15s` | |
+
+## Authentication and authorization (M1)
+
+- Local accounts, Argon2id (m=64 MiB, t=3, p=2, at most two hashes at once).
+  Unknown usernames run a dummy hash so timing does not reveal them.
+- Session cookie `__Host-dcim_session` (Secure, HttpOnly, SameSite=Strict).
+  Only the SHA-256 of the token is stored. Idle 30 min, absolute 12 h.
+- Mutations require a matching `Origin` and the per-session `X-CSRF-Token`
+  returned by `GET /api/v1/auth/me`.
+- Optional TOTP (RFC 6238) with single-use steps and ten hashed recovery
+  codes. A session with MFA pending, or a user who must change their password,
+  reaches only `/auth/*`.
+- Lockout: after 5 failures, 1 min doubling up to 1 h. Per-IP limit 10 login
+  attempts/min. Wrong MFA codes: 5 per session, then the session ends.
+- RBAC: roles grant permissions globally or per site. Default deny. Sites out
+  of scope return 404. Denials are audited (`authz.denied`).
+- First admin: `dcim admin bootstrap -username NAME` with the password on
+  stdin; refused once any user exists; password change forced at first login.
 
 ## Logging
 

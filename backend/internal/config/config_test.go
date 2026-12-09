@@ -111,23 +111,41 @@ func TestProductionRejectsHTTP(t *testing.T) {
 	}
 }
 
-func TestRequireKEK(t *testing.T) {
-	c, err := LoadFrom(env(map[string]string{"SECRET_KEK_FILE": "/kek"}), files(nil))
+func TestRequireKeyFile(t *testing.T) {
+	if RequireKeyFile("K", "", files(nil)) == nil {
+		t.Error("unset path accepted")
+	}
+	if RequireKeyFile("K", "/k", files(map[string]string{"/k": "  "})) == nil {
+		t.Error("empty key accepted")
+	}
+	if RequireKeyFile("K", "/k", files(nil)) == nil {
+		t.Error("missing key accepted")
+	}
+	if err := RequireKeyFile("K", "/k", files(map[string]string{"/k": "a2V5"})); err != nil {
+		t.Errorf("valid key rejected: %v", err)
+	}
+}
+
+func TestAllowedOriginsAndSessions(t *testing.T) {
+	c, err := LoadFrom(env(map[string]string{
+		"APP_PUBLIC_URL":        "https://dcim.example.internal:9443/some/path",
+		"EXTRA_ALLOWED_ORIGINS": "http://127.0.0.1:5173",
+		"SESSION_IDLE_TIMEOUT":  "15m",
+	}), files(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.RequireKEK(files(map[string]string{"/kek": "  "})) == nil {
-		t.Error("empty KEK accepted")
+	want := []string{"https://dcim.example.internal:9443", "http://127.0.0.1:5173"}
+	if len(c.AllowedOrigins) != 2 || c.AllowedOrigins[0] != want[0] || c.AllowedOrigins[1] != want[1] {
+		t.Errorf("origins = %v", c.AllowedOrigins)
 	}
-	if c.RequireKEK(files(nil)) == nil {
-		t.Error("missing KEK accepted")
+	if c.SessionIdle.Minutes() != 15 || c.SessionAbsolute.Hours() != 12 {
+		t.Errorf("session timeouts %v %v", c.SessionIdle, c.SessionAbsolute)
 	}
-	if err := c.RequireKEK(files(map[string]string{"/kek": "a2V5"})); err != nil {
-		t.Errorf("valid KEK rejected: %v", err)
-	}
-	empty, _ := LoadFrom(env(nil), files(nil))
-	if empty.RequireKEK(files(nil)) == nil {
-		t.Error("unset SECRET_KEK_FILE accepted")
+	for k, v := range map[string]string{"EXTRA_ALLOWED_ORIGINS": "https://x/path", "SESSION_IDLE_TIMEOUT": "10s"} {
+		if _, err := LoadFrom(env(map[string]string{k: v}), files(nil)); err == nil {
+			t.Errorf("%s=%q accepted", k, v)
+		}
 	}
 }
 

@@ -1,12 +1,18 @@
 import { useEffect, useState } from 'react'
-import { Link, NavLink, Outlet, useLocation } from 'react-router'
-import { ChevronRight, Menu, Moon, Search, Sun } from 'lucide-react'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
+import { ChevronDown, ChevronRight, LogOut, Menu, Moon, Search, Sun, UserRound } from 'lucide-react'
+import { api, type MeResponse } from '@/api/client'
+import { can, initials, useClearSession, useSession } from '@/features/auth/session'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { useTheme } from '@/theme/useTheme'
 import mark from '@/assets/mark.svg'
-import { findNavItem, navigation, navItems } from './navigation'
+import { findNavItem, navigation, type NavItem } from './navigation'
+
+function visible(me: MeResponse | null | undefined) {
+  return (item: NavItem) => !item.anyPermission || item.anyPermission.some(p => can(me, p))
+}
 
 function Brand() {
   return <Link className="brand" to="/overview">
@@ -15,10 +21,12 @@ function Brand() {
 }
 
 function SidebarLinks({ onNavigate }: { onNavigate?: () => void }) {
+  const { data: me } = useSession()
+  const show = visible(me)
   return <nav aria-label="Navigasi utama" className="nav">
     {navigation.map(group => <section className="nav-group" key={group.label}>
       {group.label !== 'Workspace' && <h2>{group.label}</h2>}
-      {group.items.map(({ label, to, icon: Icon }) =>
+      {group.items.filter(show).map(({ label, to, icon: Icon }) =>
         <Button asChild variant="ghost" key={to} className="nav-item">
           <NavLink to={to} onClick={onNavigate}><Icon />{label}</NavLink>
         </Button>)}
@@ -26,7 +34,41 @@ function SidebarLinks({ onNavigate }: { onNavigate?: () => void }) {
   </nav>
 }
 
+function SidebarAccount({ onNavigate }: { onNavigate?: () => void }) {
+  const { data: me } = useSession()
+  const clear = useClearSession()
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  if (!me) return null
+
+  async function logout() {
+    setBusy(true)
+    onNavigate?.()
+    // Leave the guarded workspace first. If the session query refetched
+    // while the guard was still mounted, it would redirect with ?next=.
+    navigate('/login', { replace: true, state: { loggedOut: true } })
+    // Clear local state even if the server is unreachable; the cookie is
+    // HttpOnly and expires server-side.
+    await api.logout().catch(() => undefined)
+    clear()
+  }
+
+  return <div className="sidebar-account" onKeyDown={e => { if (e.key === 'Escape') setOpen(false) }}>
+    {open && <div className="account-menu" id="account-menu">
+      <Button variant="ghost" asChild className="account-link"><Link to="/settings/account" onClick={() => { setOpen(false); onNavigate?.() }}><UserRound />Akun saya</Link></Button>
+      <Button variant="ghost" className="account-link" onClick={() => void logout()} disabled={busy}><LogOut />{busy ? 'Keluar…' : 'Keluar'}</Button>
+    </div>}
+    <Button variant="ghost" className="account" aria-expanded={open} aria-controls="account-menu" onClick={() => setOpen(!open)}>
+      <span className="avatar" aria-hidden="true">{initials(me.user.display_name)}</span>
+      <span><strong>{me.user.display_name}</strong><small>{me.user.username}</small></span><ChevronDown />
+    </Button>
+  </div>
+}
+
 function SearchDialog({ onClose }: { onClose: () => void }) {
+  const { data: me } = useSession()
+  const navItems = navigation.flatMap(g => g.items).filter(visible(me))
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
   // M0 searches menus only; racks and devices join the index in M2.
@@ -47,7 +89,7 @@ function MobileNavDialog({ onClose }: { onClose: () => void }) {
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay overlay-navigation" aria-describedby={undefined}>
       <DialogHeader><DialogTitle>Navigasi</DialogTitle></DialogHeader>
-      <div className="mobile-nav"><SidebarLinks onNavigate={onClose} /></div>
+      <div className="mobile-nav"><SidebarLinks onNavigate={onClose} /><SidebarAccount onNavigate={onClose} /></div>
     </DialogContent>
   </Dialog>
 }
@@ -80,6 +122,7 @@ export function AppShell() {
       <aside className="sidebar">
         <div className="sidebar-brand"><Brand /></div>
         <SidebarLinks />
+        <SidebarAccount />
       </aside>
       <div className="workspace-body">
         <header className="topbar">
