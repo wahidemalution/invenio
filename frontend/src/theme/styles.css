@@ -501,3 +501,14 @@ table[aria-label="Daftar alert"] td { padding-block: 5px; }
 .end-picker legend { font-size: .875rem; font-weight: 550; padding-inline: 4px; }
 .field-label { font-size: .875rem; font-weight: 550; }
 @media (max-width: 720px) { .end-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* M3: IPAM */
+.vrf-group + .vrf-group { margin-top: 6px; }
+.vrf-title { font-size: 12px; font-weight: 640; padding: 10px 15px 6px; color: var(--muted-foreground); }
+.tree-cell { display: block; }
+.util-cell { background: var(--muted); }
+.util-panel { display: grid; gap: 10px; max-width: 640px; }
+.util-lead { font-size: 13px; }
+.util-panel .facts dd { overflow-wrap: anywhere; }
+.vlan-pick { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 320px; overflow: auto; }
+.vlan-pick li { display: grid; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--border); }

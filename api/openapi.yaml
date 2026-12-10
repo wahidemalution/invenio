@@ -925,7 +925,7 @@ paths:
     delete:
       tags: [devices]
       operationId: deleteInterface
-      summary: Delete an interface. 409 interface_connected while it has a cable.
+      summary: Delete an interface. 409 interface_connected while it has a cable, interface_has_addresses while it has IP addresses.
       responses:
         '204': { description: Deleted. }
         default: { $ref: '#/components/responses/Error' }
@@ -1016,6 +1016,7 @@ paths:
       tags: [ipam]
       operationId: createVrf
       summary: Create a VRF (global inventory.write)
+      description: 409 vrf_name_taken.
       requestBody:
         required: true
         content:
@@ -1080,6 +1081,10 @@ paths:
       tags: [ipam]
       operationId: createPrefix
       summary: Create a prefix. The parent is the most specific containing prefix of the VRF and is set by the server.
+      description: |
+        Existing children and addresses inside the new network are moved under it; the caller needs write access to all of them (403 otherwise).
+        409 prefix_exists, prefix_site_conflict, prefix_conflicts_addresses, address_site_mismatch, site_decommissioned.
+        422 validation_failed (field network, vrf_id, site_id).
       requestBody:
         required: true
         content:
@@ -1193,7 +1198,8 @@ paths:
       operationId: createAddress
       summary: Create a host address inside an existing prefix of the VRF
       description: |
-        422 address_no_prefix, address_unusable. 409 address_taken, address_site_mismatch, device_archived.
+        422 address_no_prefix (also when the covering prefix is outside the caller's scope), address_unusable.
+        409 address_taken, address_site_mismatch, device_archived, interface_changed.
       requestBody:
         required: true
         content:
@@ -1224,6 +1230,7 @@ paths:
       tags: [ipam]
       operationId: updateAddress
       summary: Versioned status, description and interface binding change (interface_id null unbinds)
+      description: 409 address_would_become_global (unbinding an address of a global prefix needs a global grant), address_site_mismatch, device_archived, stale_version.
       requestBody:
         required: true
         content:
@@ -1264,6 +1271,7 @@ paths:
       tags: [ipam]
       operationId: createVlan
       summary: Create a VLAN (site_id omitted means global, which needs global inventory.write)
+      description: 409 vlan_vid_taken.
       requestBody:
         required: true
         content:

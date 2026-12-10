@@ -29,6 +29,13 @@ export type Face = S['PlaceDeviceRequest']['face']
 export type Interface = S['Interface']
 export type Cable = S['Cable']
 export type CableStatus = Cable['status']
+export type Vrf = S['Vrf']
+export type Prefix = S['Prefix']
+export type PrefixUtilization = S['PrefixUtilization']
+export type IpAddress = S['IpAddress']
+export type Vlan = S['Vlan']
+export type InterfaceVlan = S['InterfaceVlan']
+export type IpamStatus = S['IpamStatus']
 export type Page<T> = { items: T[]; next_cursor: string | null }
 
 /** Error carrying the stable API error code, never raw server text. */
@@ -157,6 +164,36 @@ export const api = {
   updateCable: (id: string, body: S['UpdateCableRequest']) => patch<Cable>(`/api/v1/cables/${enc(id)}`, body),
   deleteCable: (id: string) => send<void>('DELETE', `/api/v1/cables/${enc(id)}`),
 
+  vrfs: () => getJSON<Page<Vrf>>('/api/v1/ipam/vrfs'),
+  createVrf: (body: S['CreateVrfRequest']) => post<Vrf>('/api/v1/ipam/vrfs', body),
+  updateVrf: (id: string, body: S['UpdateVrfRequest']) => patch<Vrf>(`/api/v1/ipam/vrfs/${enc(id)}`, body),
+  deleteVrf: (id: string) => send<void>('DELETE', `/api/v1/ipam/vrfs/${enc(id)}`),
+
+  prefixes: (f: PrefixFilters, cursor?: string) => getJSON<Page<Prefix>>('/api/v1/ipam/prefixes' + q({
+    limit: '200', cursor, vrf_id: f.vrf_id, site_id: f.site_id, family: f.family, status: f.status, contains: f.contains, q: f.q
+  })),
+  createPrefix: (body: S['CreatePrefixRequest']) => post<Prefix>('/api/v1/ipam/prefixes', body),
+  updatePrefix: (id: string, body: S['UpdatePrefixRequest']) => patch<Prefix>(`/api/v1/ipam/prefixes/${enc(id)}`, body),
+  deletePrefix: (id: string) => send<void>('DELETE', `/api/v1/ipam/prefixes/${enc(id)}`),
+  utilization: (id: string) => getJSON<PrefixUtilization>(`/api/v1/ipam/prefixes/${enc(id)}/utilization`),
+  allocate: (id: string, body: S['AllocateRequest']) => post<IpAddress>(`/api/v1/ipam/prefixes/${enc(id)}/allocate`, body),
+
+  addresses: (f: AddressFilters, cursor?: string) => getJSON<Page<IpAddress>>('/api/v1/ipam/addresses' + q({
+    limit: '50', cursor, vrf_id: f.vrf_id, prefix_id: f.prefix_id, site_id: f.site_id, device_id: f.device_id, status: f.status, q: f.q,
+    unassigned: f.unassigned ? 'true' : undefined
+  })),
+  createAddress: (body: S['CreateAddressRequest']) => post<IpAddress>('/api/v1/ipam/addresses', body),
+  updateAddress: (id: string, body: S['UpdateAddressRequest']) => patch<IpAddress>(`/api/v1/ipam/addresses/${enc(id)}`, body),
+  deleteAddress: (id: string) => send<void>('DELETE', `/api/v1/ipam/addresses/${enc(id)}`),
+
+  vlans: (cursor?: string) => getJSON<Page<Vlan>>('/api/v1/ipam/vlans' + q({ limit: '50', cursor })),
+  allVlans: (cursor?: string) => getJSON<Page<Vlan>>('/api/v1/ipam/vlans' + q({ limit: '200', cursor })),
+  createVlan: (body: S['CreateVlanRequest']) => post<Vlan>('/api/v1/ipam/vlans', body),
+  updateVlan: (id: string, body: S['UpdateVlanRequest']) => patch<Vlan>(`/api/v1/ipam/vlans/${enc(id)}`, body),
+  deleteVlan: (id: string) => send<void>('DELETE', `/api/v1/ipam/vlans/${enc(id)}`),
+  setInterfaceVlans: (id: string, vlans: { vlan_id: string; mode: 'tagged' | 'untagged' }[]) =>
+    send<{ vlans: InterfaceVlan[] }>('PUT', `/api/v1/interfaces/${enc(id)}/vlans`, { body: { vlans } }),
+
   /** The CSV text is read in the browser and sent once; it is never kept. */
   stageImport: (csv: string) => send<InventoryImport>('POST', '/api/v1/imports/inventory', { rawText: csv }),
   commitImport: (id: string, body: S['CommitImportRequest']) => post<InventoryImport>(`/api/v1/imports/${enc(id)}/commit`, body)
@@ -170,3 +207,6 @@ export interface DeviceFilters {
   unplaced?: boolean
   include_archived?: boolean
 }
+
+export interface PrefixFilters { vrf_id?: string; site_id?: string; family?: string; status?: string; contains?: string; q?: string }
+export interface AddressFilters { vrf_id?: string; prefix_id?: string; site_id?: string; device_id?: string; status?: string; unassigned?: boolean; q?: string }

@@ -12,10 +12,11 @@ import { Status } from '@/components/status/Status'
 import { errorText } from '@/features/auth/messages'
 import { cableStatusLabel, formatSpeed, interfaceKindLabel, peerText, validateInterface, type InterfaceFormValues } from './cables'
 import type { FieldErrors } from './forms'
-import { orNone, QueryState } from './shared'
+import { fetchAll, orNone, QueryState } from './shared'
+import { ipamStatusLabel, ipamStatusTone, membershipOf, membershipPayload, validateMembership, vlanText, type VlanMembership } from './ipam'
 
 function refresh(client: ReturnType<typeof useQueryClient>) {
-  for (const k of ['interfaces', 'cables', 'device-types']) void client.invalidateQueries({ queryKey: [k] })
+  for (const k of ['interfaces', 'cables', 'device-types', 'addresses', 'vlans']) void client.invalidateQueries({ queryKey: [k] })
 }
 
 function InterfaceDialog({ device, item, onClose }: { device: Device; item?: Interface; onClose: () => void }) {
@@ -95,11 +96,50 @@ function DeleteDialog({ item, onClose }: { item: Interface; onClose: () => void 
   </Dialog>
 }
 
+/** Replaces the VLAN membership of one interface. Only global VLANs and VLANs of the device's site are offered. */
+function VlanDialog({ device, item, onClose }: { device: Device; item: Interface; onClose: () => void }) {
+  const client = useQueryClient()
+  const all = useQuery({ queryKey: ['vlans', 'all'], queryFn: () => fetchAll(c => api.allVlans(c)) })
+  const [member, setMember] = useState<VlanMembership>(() => membershipOf(item.vlans))
+  const [error, setError] = useState('')
+  const save = useMutation({
+    mutationFn: () => api.setInterfaceVlans(item.id, membershipPayload(member)),
+    onSuccess: () => { refresh(client); onClose() },
+    onError: err => setError(errorText(err))
+  })
+  const usable = (all.data ?? []).filter(v => v.site_id === null || v.site_id === device.site_id)
+  const problem = validateMembership(member)
+  const toggle = (id: string, on: boolean) => setMember(prev => { const n = { ...prev }; if (on) n[id] = 'tagged'; else delete n[id]; return n })
+  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
+    <DialogContent className="overlay">
+      <DialogHeader>
+        <DialogTitle>VLAN antarmuka {item.name}</DialogTitle>
+        <DialogDescription>Pilih VLAN yang terpasang. Paling banyak satu VLAN boleh untagged. Daftar ini menggantikan keanggotaan sekarang.</DialogDescription>
+      </DialogHeader>
+      <form className="auth-form" noValidate onSubmit={e => { e.preventDefault(); setError(''); if (!problem) save.mutate() }}>
+        <QueryState query={all} what="VLAN" isEmpty={!usable.length} emptyText="Belum ada VLAN untuk site ini. Buat dulu di halaman VLAN & VRF.">
+          <ul className="vlan-pick" aria-label="VLAN tersedia">{usable.map(v => <li key={v.id}>
+            <CheckField label={`VLAN ${v.vid} ${v.name} (${v.site_code ?? 'Global'})`} checked={v.id in member} onChange={e => toggle(v.id, e.target.checked)} />
+            {v.id in member && <SelectField label={`Mode VLAN ${v.vid}`} value={member[v.id]} onChange={e => setMember({ ...member, [v.id]: e.target.value as 'tagged' | 'untagged' })}
+              options={[{ value: 'tagged', label: 'Tagged' }, { value: 'untagged', label: 'Untagged' }]} />}
+          </li>)}</ul>
+        </QueryState>
+        {problem && <p className="field-error" role="alert">{problem}</p>}
+        <FormError>{error}</FormError>
+        <div className="form-actions">
+          <Button type="submit" disabled={save.isPending || !!problem || all.isPending}>{save.isPending ? 'Menyimpan…' : 'Simpan VLAN'}</Button>
+          <Button type="button" variant="ghost" onClick={onClose}>Batal</Button>
+        </div>
+      </form>
+    </DialogContent>
+  </Dialog>
+}
+
 /** Interfaces of one device. `writable` is false for read-only users and archived devices. */
 export function InterfacesTab({ device, writable }: { device: Device; writable: boolean }) {
   const client = useQueryClient()
   const list = useQuery({ queryKey: ['interfaces', device.id], queryFn: () => api.interfaces(device.id) })
-  const [dialog, setDialog] = useState<{ kind: 'add' } | { kind: 'edit' | 'delete'; item: Interface } | null>(null)
+  const [dialog, setDialog] = useState<{ kind: 'add' } | { kind: 'edit' | 'delete' | 'vlan'; item: Interface } | null>(null)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const apply = useMutation({
@@ -119,6 +159,7 @@ export function InterfacesTab({ device, writable }: { device: Device; writable: 
         <Button size="sm" onClick={() => setDialog({ kind: 'add' })}>Tambah antarmuka</Button>
       </span>
     </div>}
+    <p className="section-body field-hint"><Link className="device-link" to={`/ipam/addresses?device_id=${device.id}`}>Lihat semua alamat IP perangkat ini</Link></p>
     {notice && <p className="form-success" role="status">{notice}</p>}
     {error && <div className="section-body"><FormError>{error}</FormError></div>}
     <QueryState query={list} what="antarmuka" isEmpty={!rows.length}
@@ -126,7 +167,7 @@ export function InterfacesTab({ device, writable }: { device: Device; writable: 
       <Table aria-label="Antarmuka perangkat">
         <TableHeader><TableRow>
           <TableHead>Nama</TableHead><TableHead>Jenis</TableHead><TableHead>Kecepatan</TableHead><TableHead>MAC</TableHead><TableHead>Status</TableHead>
-          <TableHead>Deskripsi</TableHead><TableHead>Kabel</TableHead>{writable && <TableHead className="cell-action">Aksi</TableHead>}
+          <TableHead>Deskripsi</TableHead><TableHead>Alamat IP</TableHead><TableHead>VLAN</TableHead><TableHead>Kabel</TableHead>{writable && <TableHead className="cell-action">Aksi</TableHead>}
         </TableRow></TableHeader>
         <TableBody>{rows.map(i => {
           const peer = i.cable?.peer
@@ -137,12 +178,16 @@ export function InterfacesTab({ device, writable }: { device: Device; writable: 
             <TableCell className="mono">{orNone(i.mac_address)}</TableCell>
             <TableCell><Status tone={i.enabled ? 'healthy' : 'unknown'}>{i.enabled ? 'Aktif' : 'Nonaktif'}</Status></TableCell>
             <TableCell className="wrap">{orNone(i.description)}</TableCell>
+            <TableCell className="wrap">{i.addresses.length ? <ul className="plain-list">{i.addresses.map(a => <li key={a.id}>
+              <span className="mono">{a.address}</span><small className="block muted">{a.prefix} · {a.vrf_name} · <Status tone={ipamStatusTone[a.status]}>{ipamStatusLabel[a.status]}</Status></small></li>)}</ul> : orNone(null)}</TableCell>
+            <TableCell className="wrap">{i.vlans.length ? <ul className="plain-list">{i.vlans.map(v => <li key={v.vlan_id}>{vlanText(v)}</li>)}</ul> : orNone(null)}</TableCell>
             <TableCell className="wrap">{i.cable
               ? <>{peer ? <Link className="device-link" to={`/infrastructure/devices/${peer.device_id}`}>{peerText(i)}</Link> : 'Kabel tanpa ujung lain'}
                 <small className="block muted">{i.cable.label ?? 'Tanpa label'} · {cableStatusLabel[i.cable.status]}</small></>
               : orNone(null)}</TableCell>
             {writable && <TableCell className="cell-action nowrap">
               <Button size="sm" variant="ghost" aria-label={`Ubah antarmuka ${i.name}`} onClick={() => setDialog({ kind: 'edit', item: i })}>Ubah</Button>
+              <Button size="sm" variant="ghost" aria-label={`Ubah VLAN antarmuka ${i.name}`} onClick={() => setDialog({ kind: 'vlan', item: i })}>VLAN</Button>
               <Button size="sm" variant="ghost" aria-label={`Hapus antarmuka ${i.name}`} disabled={i.cable !== null}
                 title={i.cable ? 'Lepas kabel dulu' : undefined} onClick={() => setDialog({ kind: 'delete', item: i })}>Hapus</Button>
             </TableCell>}
@@ -152,6 +197,7 @@ export function InterfacesTab({ device, writable }: { device: Device; writable: 
     </QueryState>
     {dialog?.kind === 'add' && <InterfaceDialog device={device} onClose={() => setDialog(null)} />}
     {dialog?.kind === 'edit' && <InterfaceDialog device={device} item={dialog.item} onClose={() => setDialog(null)} />}
+    {dialog?.kind === 'vlan' && <VlanDialog device={device} item={dialog.item} onClose={() => setDialog(null)} />}
     {dialog?.kind === 'delete' && <DeleteDialog item={dialog.item} onClose={() => setDialog(null)} />}
   </Section>
 }

@@ -14,11 +14,15 @@ import { RackDetailPage } from '@/features/inventory/RackDetailPage'
 import { DevicesPage } from '@/features/inventory/DevicesPage'
 import { DeviceDetailPage } from '@/features/inventory/DeviceDetailPage'
 import { ConnectionsPage } from '@/features/inventory/ConnectionsPage'
+import { PrefixesPage } from '@/features/inventory/PrefixesPage'
+import { AddressesPage } from '@/features/inventory/AddressesPage'
+import { VlansPage } from '@/features/inventory/VlansPage'
 import { DeviceTypesPage } from '@/features/inventory/DeviceTypesPage'
 
 export const built = new Set([
   '/overview', '/settings/account', '/settings/users', '/settings/audit',
-  '/infrastructure/sites', '/infrastructure/racks', '/infrastructure/devices', '/infrastructure/device-types', '/infrastructure/connections'
+  '/infrastructure/sites', '/infrastructure/racks', '/infrastructure/devices', '/infrastructure/device-types', '/infrastructure/connections',
+  '/ipam/prefixes', '/ipam/addresses', '/ipam/vlans'
 ])
 
 /** Friendly 403 view; the API enforces the same permission. */
@@ -56,7 +60,10 @@ export const routes: RouteObject[] = [
           { path: 'infrastructure/devices', element: <DevicesPage /> },
           { path: 'infrastructure/devices/:deviceId', element: <DeviceDetailPage /> },
           { path: 'infrastructure/device-types', element: <DeviceTypesPage /> },
-          { path: 'infrastructure/connections', element: <ConnectionsPage /> }
+          { path: 'infrastructure/connections', element: <ConnectionsPage /> },
+          { path: 'ipam/prefixes', element: <PrefixesPage /> },
+          { path: 'ipam/addresses', element: <AddressesPage /> },
+          { path: 'ipam/vlans', element: <VlansPage /> }
         ] },
         ...navItems.filter(item => !built.has(item.to)).map(item => ({ path: item.to.slice(1), element: <PlannedPage /> })),
         { path: '*', element: <NotFoundPage /> }

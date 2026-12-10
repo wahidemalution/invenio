@@ -27,11 +27,14 @@ function ArchiveDialog({ device, onClose }: { device: Device; onClose: () => voi
   const [reason, setReason] = useState('')
   const [release, setRelease] = useState(false)
   const [error, setError] = useState('')
-  const [hasCables, setHasCables] = useState(false)
+  const [blocked, setBlocked] = useState<'cables' | 'addresses' | null>(null)
   const archive = useMutation({
     mutationFn: () => api.archiveDevice(device.id, { row_version: device.row_version, reason: reason.trim(), confirm_release_placement: release }),
     onSuccess: () => { for (const k of ['device', 'devices', 'elevation', 'racks', 'rack']) void client.invalidateQueries({ queryKey: [k] }); onClose() },
-    onError: err => { setHasCables(err instanceof ApiError && err.code === 'device_has_cables'); setError(errorText(err)) }
+    onError: err => {
+      setBlocked(err instanceof ApiError && err.code === 'device_has_cables' ? 'cables' : err instanceof ApiError && err.code === 'device_has_addresses' ? 'addresses' : null)
+      setError(errorText(err))
+    }
   })
   const placed = device.placement !== null
   const ready = archiveConfirmed(typed, device.name) && reason.trim() !== '' && (!placed || release)
@@ -47,7 +50,8 @@ function ArchiveDialog({ device, onClose }: { device: Device; onClose: () => voi
           hint={`Perangkat sekarang di rack ${device.placement?.rack_code}, ${unitRange(device.placement?.start_u ?? 0, device.placement?.height_u ?? 0)}. Unit itu akan dikosongkan.`} />}
         <Field label={`Ketik "${device.name}" untuk mengonfirmasi`} value={typed} onChange={e => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
         <FormError>{error}</FormError>
-        {hasCables && <p><Link className="device-link" to={`/infrastructure/connections?device_id=${device.id}`}>Lihat kabel perangkat ini di halaman Koneksi</Link></p>}
+        {blocked === 'cables' && <p><Link className="device-link" to={`/infrastructure/connections?device_id=${device.id}`}>Lihat kabel perangkat ini di halaman Koneksi</Link></p>}
+        {blocked === 'addresses' && <p><Link className="device-link" to={`/ipam/addresses?device_id=${device.id}`}>Lihat alamat IP perangkat ini dan lepaskan dulu</Link></p>}
         <div className="form-actions">
           <Button type="submit" variant="destructive" disabled={!ready || archive.isPending}>{archive.isPending ? 'Mengarsipkan…' : 'Arsipkan perangkat'}</Button>
           <Button type="button" variant="ghost" onClick={onClose}>Batal</Button>

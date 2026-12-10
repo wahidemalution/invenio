@@ -614,7 +614,7 @@ func (a *api) connect(w http.ResponseWriter, r *http.Request, ia, ib store.Inter
 			}
 		}
 		for _, i := range []store.Interface{ia, ib} {
-			dev, err := q.GetDevice(r.Context(), i.DeviceID)
+			dev, err := q.GetDeviceShared(r.Context(), i.DeviceID)
 			if err != nil {
 				return err
 			}

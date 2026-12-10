@@ -847,7 +847,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete an interface. 409 interface_connected while it has a cable. */
+        /** Delete an interface. 409 interface_connected while it has a cable, interface_has_addresses while it has IP addresses. */
         delete: operations["deleteInterface"];
         options?: never;
         head?: never;
@@ -892,6 +892,243 @@ export interface paths {
         head?: never;
         /** Versioned label and status change */
         patch: operations["updateCable"];
+        trace?: never;
+    };
+    "/api/v1/ipam/vrfs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** VRFs (reference data readable by every inventory reader; at most 500) */
+        get: operations["listVrfs"];
+        put?: never;
+        /**
+         * Create a VRF (global inventory.write)
+         * @description 409 vrf_name_taken.
+         */
+        post: operations["createVrf"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ipam/vrfs/{vrfID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vrfID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an empty, non-default VRF. 409 vrf_not_empty, vrf_default_protected. */
+        delete: operations["deleteVrf"];
+        options?: never;
+        head?: never;
+        /** Versioned rename or description change */
+        patch: operations["updateVrf"];
+        trace?: never;
+    };
+    "/api/v1/ipam/prefixes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Prefixes in scope, ordered by network (IPv4 before IPv6) */
+        get: operations["listPrefixes"];
+        put?: never;
+        /**
+         * Create a prefix. The parent is the most specific containing prefix of the VRF and is set by the server.
+         * @description Existing children and addresses inside the new network are moved under it; the caller needs write access to all of them (403 otherwise).
+         *     409 prefix_exists, prefix_site_conflict, prefix_conflicts_addresses, address_site_mismatch, site_decommissioned.
+         *     422 validation_failed (field network, vrf_id, site_id).
+         */
+        post: operations["createPrefix"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ipam/prefixes/{prefixID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                prefixID: string;
+            };
+            cookie?: never;
+        };
+        /** One prefix */
+        get: operations["getPrefix"];
+        put?: never;
+        post?: never;
+        /** Delete a prefix without children or addresses. 409 prefix_has_children, prefix_has_addresses. */
+        delete: operations["deletePrefix"];
+        options?: never;
+        head?: never;
+        /** Versioned status, role and description change. Network, VRF and site never change. */
+        patch: operations["updatePrefix"];
+        trace?: never;
+    };
+    "/api/v1/ipam/prefixes/{prefixID}/utilization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                prefixID: string;
+            };
+            cookie?: never;
+        };
+        /** Exact counts as decimal strings; every address is counted once */
+        get: operations["getPrefixUtilization"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ipam/prefixes/{prefixID}/allocate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                prefixID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take the lowest free usable address of an active leaf prefix (transactional)
+         * @description 409 prefix_not_active, prefix_not_leaf, prefix_full, address_site_mismatch,
+         *     device_archived, allocation_contended (retry later).
+         */
+        post: operations["allocateAddress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ipam/addresses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Addresses in scope, ordered by address */
+        get: operations["listAddresses"];
+        put?: never;
+        /**
+         * Create a host address inside an existing prefix of the VRF
+         * @description 422 address_no_prefix (also when the covering prefix is outside the caller's scope), address_unusable.
+         *     409 address_taken, address_site_mismatch, device_archived, interface_changed.
+         */
+        post: operations["createAddress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ipam/addresses/{addressID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                addressID: string;
+            };
+            cookie?: never;
+        };
+        /** One address */
+        get: operations["getAddress"];
+        put?: never;
+        post?: never;
+        /** Delete an address */
+        delete: operations["deleteAddress"];
+        options?: never;
+        head?: never;
+        /**
+         * Versioned status, description and interface binding change (interface_id null unbinds)
+         * @description 409 address_would_become_global (unbinding an address of a global prefix needs a global grant), address_site_mismatch, device_archived, stale_version.
+         */
+        patch: operations["updateAddress"];
+        trace?: never;
+    };
+    "/api/v1/ipam/vlans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** VLANs in scope plus global VLANs, ordered by VLAN ID */
+        get: operations["listVlans"];
+        put?: never;
+        /**
+         * Create a VLAN (site_id omitted means global, which needs global inventory.write)
+         * @description 409 vlan_vid_taken.
+         */
+        post: operations["createVlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ipam/vlans/{vlanID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vlanID: string;
+            };
+            cookie?: never;
+        };
+        /** One VLAN */
+        get: operations["getVlan"];
+        put?: never;
+        post?: never;
+        /** Delete a VLAN not attached to interfaces. 409 vlan_in_use. */
+        delete: operations["deleteVlan"];
+        options?: never;
+        head?: never;
+        /** Versioned name and description change. VLAN ID and site never change. */
+        patch: operations["updateVlan"];
+        trace?: never;
+    };
+    "/api/v1/interfaces/{interfaceID}/vlans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interfaceID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace the VLAN membership of an interface (at most one untagged)
+         * @description 409 vlan_site_mismatch, device_archived. 422 vlan_not_found.
+         */
+        put: operations["setInterfaceVlans"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
 }
@@ -1544,6 +1781,8 @@ export interface components {
             description: string | null;
             row_version: number;
             cable: components["schemas"]["InterfaceCable"] | null;
+            addresses: components["schemas"]["InterfaceAddress"][];
+            vlans: components["schemas"]["InterfaceVlan"][];
         };
         InterfacePage: {
             items: components["schemas"]["Interface"][];
@@ -1637,6 +1876,222 @@ export interface components {
                 device_id?: string;
                 device_name?: string;
                 reservation_reason?: string;
+            }[];
+        };
+        /** @enum {string} */
+        IpamStatus: "active" | "reserved" | "deprecated";
+        Vrf: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string | null;
+            is_default: boolean;
+            row_version: number;
+            prefix_count: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        VrfPage: {
+            items: components["schemas"]["Vrf"][];
+            next_cursor: string | null;
+        };
+        CreateVrfRequest: {
+            name: string;
+            description?: string | null;
+        };
+        UpdateVrfRequest: {
+            row_version: number;
+            name?: string;
+            description?: string | null;
+        };
+        Prefix: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            vrf_id: string;
+            vrf_name: string;
+            /** @description Canonical CIDR */
+            network: string;
+            /** @enum {integer} */
+            family: 4 | 6;
+            /**
+             * Format: uuid
+             * @description null means global (visible only with a global grant).
+             */
+            site_id: string | null;
+            site_code: string | null;
+            /**
+             * Format: uuid
+             * @description Most specific containing prefix of the same VRF.
+             */
+            parent_id: string | null;
+            status: components["schemas"]["IpamStatus"];
+            role: string | null;
+            description: string | null;
+            child_count: number;
+            /** @description Addresses that belong directly to this prefix. */
+            address_count: number;
+            row_version: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        PrefixPage: {
+            items: components["schemas"]["Prefix"][];
+            next_cursor: string | null;
+        };
+        CreatePrefixRequest: {
+            /**
+             * Format: uuid
+             * @description Defaults to the default VRF.
+             */
+            vrf_id?: string | null;
+            /** @description Canonical CIDR without host bits; /0 and IPv4-mapped IPv6 are rejected. */
+            network: string;
+            /** Format: uuid */
+            site_id?: string | null;
+            status?: components["schemas"]["IpamStatus"];
+            role?: string | null;
+            description?: string | null;
+        };
+        UpdatePrefixRequest: {
+            row_version: number;
+            status?: components["schemas"]["IpamStatus"];
+            role?: string | null;
+            description?: string | null;
+        };
+        /**
+         * @description All counts are decimal strings (IPv6 sizes exceed 64 bits). Each address is counted once.
+         *     available = usable - used - reserved. child_covered is the size of direct children and is not subtracted again.
+         */
+        PrefixUtilization: {
+            /** Format: uuid */
+            prefix_id: string;
+            network: string;
+            /** @enum {integer} */
+            family: 4 | 6;
+            size: string;
+            /** @description Network and broadcast (IPv4 up to /30) or anycast (IPv6 up to /126). */
+            excluded: string;
+            usable: string;
+            /** @description Active and deprecated addresses in the range. */
+            used: string;
+            reserved: string;
+            available: string;
+            child_covered: string;
+            child_count: number;
+            leaf: boolean;
+            /** @description (used + reserved) / usable, two decimals; null when usable is 0. */
+            used_percent: number | null;
+        };
+        IpAddress: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            vrf_id: string;
+            vrf_name: string;
+            /** Format: uuid */
+            prefix_id: string;
+            prefix: string;
+            /** @description Host address without prefix length. */
+            address: string;
+            /** @enum {integer} */
+            family: 4 | 6;
+            status: components["schemas"]["IpamStatus"];
+            description: string | null;
+            /** Format: uuid */
+            site_id: string | null;
+            site_code: string | null;
+            /** Format: uuid */
+            interface_id: string | null;
+            interface_name: string | null;
+            /** Format: uuid */
+            device_id: string | null;
+            device_name: string | null;
+            row_version: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        IpAddressPage: {
+            items: components["schemas"]["IpAddress"][];
+            next_cursor: string | null;
+        };
+        CreateAddressRequest: {
+            /** Format: uuid */
+            vrf_id?: string | null;
+            address: string;
+            status?: components["schemas"]["IpamStatus"];
+            /** Format: uuid */
+            interface_id?: string | null;
+            description?: string | null;
+        };
+        UpdateAddressRequest: {
+            row_version: number;
+            status?: components["schemas"]["IpamStatus"];
+            description?: string | null;
+            /** Format: uuid */
+            interface_id?: string | null;
+        };
+        AllocateRequest: {
+            status?: components["schemas"]["IpamStatus"];
+            description?: string | null;
+            /** Format: uuid */
+            interface_id?: string | null;
+        };
+        Vlan: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description null means global.
+             */
+            site_id: string | null;
+            site_code: string | null;
+            vid: number;
+            name: string;
+            description: string | null;
+            interface_count: number;
+            row_version: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        VlanPage: {
+            items: components["schemas"]["Vlan"][];
+            next_cursor: string | null;
+        };
+        CreateVlanRequest: {
+            /** Format: uuid */
+            site_id?: string | null;
+            vid: number;
+            name: string;
+            description?: string | null;
+        };
+        UpdateVlanRequest: {
+            row_version: number;
+            name?: string;
+            description?: string | null;
+        };
+        InterfaceVlan: {
+            /** Format: uuid */
+            vlan_id: string;
+            vid: number;
+            name: string;
+            /** @enum {string} */
+            mode: "tagged" | "untagged";
+        };
+        InterfaceAddress: {
+            /** Format: uuid */
+            id: string;
+            address: string;
+            prefix: string;
+            status: components["schemas"]["IpamStatus"];
+            vrf_name: string;
+        };
+        SetInterfaceVlansRequest: {
+            vlans: {
+                /** Format: uuid */
+                vlan_id: string;
+                /** @enum {string} */
+                mode: "tagged" | "untagged";
             }[];
         };
     };
@@ -3191,6 +3646,564 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Cable"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listVrfs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All VRFs, default first; next_cursor is always null. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VrfPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createVrf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateVrfRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vrf"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteVrf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vrfID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateVrf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vrfID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateVrfRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vrf"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listPrefixes: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+                vrf_id?: string;
+                site_id?: string;
+                parent_id?: string;
+                family?: "4" | "6";
+                status?: "active" | "reserved" | "deprecated";
+                /** @description Prefixes that contain this IP address. */
+                contains?: string;
+                /** @description Network text prefix or description substring. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of prefixes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrefixPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createPrefix: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePrefixRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prefix"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getPrefix: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                prefixID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Prefix. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prefix"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deletePrefix: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                prefixID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updatePrefix: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                prefixID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePrefixRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prefix"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getPrefixUtilization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                prefixID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Utilization. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrefixUtilization"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    allocateAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                prefixID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AllocateRequest"];
+            };
+        };
+        responses: {
+            /** @description Allocated. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IpAddress"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listAddresses: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+                vrf_id?: string;
+                prefix_id?: string;
+                site_id?: string;
+                interface_id?: string;
+                device_id?: string;
+                status?: "active" | "reserved" | "deprecated";
+                /** @description Only addresses not bound to an interface. */
+                unassigned?: boolean;
+                /** @description Address text prefix or description substring. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of addresses. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IpAddressPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAddressRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IpAddress"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                addressID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Address. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IpAddress"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                addressID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                addressID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAddressRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IpAddress"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listVlans: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+                site_id?: string;
+                /** @description Exact VLAN ID or name substring. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of VLANs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VlanPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createVlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateVlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vlan"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getVlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vlanID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description VLAN. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vlan"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteVlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vlanID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateVlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vlanID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateVlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vlan"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setInterfaceVlans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interfaceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetInterfaceVlansRequest"];
+            };
+        };
+        responses: {
+            /** @description The new membership. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        vlans: components["schemas"]["InterfaceVlan"][];
+                    };
                 };
             };
             default: components["responses"]["Error"];

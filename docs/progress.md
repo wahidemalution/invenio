@@ -1,6 +1,6 @@
 # Progress
 
-Current milestone: **M2 complete** (2026-12-10), awaiting owner review. Next: **M3, IPAM**.
+Current milestone: **M3 complete** (2026-12-10), awaiting owner review. Next: **M4, Redfish onboarding**.
 
 ## Milestones
 
@@ -9,8 +9,8 @@ Current milestone: **M2 complete** (2026-12-10), awaiting owner review. Next: **
 | M0 Bootstrap | Done, committed `a028a7f` |
 | M1 Auth and security | Done, committed `7a6991b` |
 | M2 DCIM inventory | Done (2026-12-10), awaiting owner review |
-| M3 IPAM | Next |
-| M4 Redfish onboarding | Not started |
+| M3 IPAM | Done (2026-12-10), awaiting owner review |
+| M4 Redfish onboarding | Next |
 | M5 Monitoring engine | Not started |
 | M6 NOC operations | Not started |
 | M7 Controlled power | Not started |
@@ -124,6 +124,41 @@ Not done or not verified:
 - Device picker in the cable dialog shows the first 50 matches without paging.
 - No GitHub remote CI run yet (still true from M0).
 
+## M3 work items
+
+| ID | Item | Status |
+|---|---|---|
+| W12 | VRF (explicit default row), prefix, address, VLAN schema and API; interface VLAN membership | Done |
+| W13 | Allocator, address binding to interfaces (BMC IP linked to inventory), utilization, UI | Done |
+
+## M3 test results (2026-12-10, actual)
+
+| Command | Result |
+|---|---|
+| `scripts/test.sh go-unit` | exit 0: gofmt, vet, `sqlc diff` clean, race unit tests ok (incl. `internal/ipam`), govulncheck no vulnerabilities |
+| `scripts/test.sh go-integration` | exit 0 (store, auth, inventory, httpapi ok); the IPAM suite ran green on repeated runs |
+| `scripts/test.sh web-unit` | exit 0: 9 files, 159 tests passed |
+| `scripts/test-e2e.sh` | exit 0: 37 passed (12 smoke, 8 cables, 8 inventory, 9 IPAM) |
+
+Covered: T10 (unique per VRF, duplicate allowed across VRFs, canonical input, parent containment), T11 (24 concurrent allocations without duplicates; allocation racing manual creates), T12 (IPv6 /32 utilization exact as decimal strings, no enumeration), hierarchy re-parenting when an intermediate prefix is created, network/broadcast/anycast and /31 /32 /127 /128 rules, database constraints with the handlers bypassed, BMC address bound to the device's `bmc` interface and visible in the interface list, site isolation including global objects, VLAN uniqueness and one untagged VLAN per interface, migration from the M2 schema with the default VRF.
+
+Independent review: a separate agent read the first M3 commit and reported 11 defects. All were traced and fixed in the follow-up commit, each with a regression test: a site writer could take over global addresses by carving a prefix out of a global one (now 403); several answers leaked other sites' prefixes (parent ids, address creation, counts); an address could be bound to a device being archived (race, now closed with a shared device lock); interface lists silently cut VLANs and addresses at a fixed limit (limit removed); parent utilization could exceed 100%; crafted cursors gave 500; unbinding an address of a global prefix gave a misleading 404. One bug found by my own run: a deadlock between the allocator and manual creates (prefix row lock mode changed to `FOR NO KEY UPDATE`).
+
+Also fixed earlier in the milestone from e2e: the spec assumption that templates are applied by hand (they are copied when the device is created).
+
+Not done or not verified:
+
+- Dark mode of the IPAM pages was not inspected; screenshots at 1280px and 375px of prefixes, addresses and VLANs were reviewed and looked correct.
+- The archive-versus-bind race test is probabilistic (12 rounds); it passes but cannot prove absence of the race. The fix follows from the lock order (device `FOR SHARE` versus archive `FOR UPDATE`).
+- No IPAM CSV import and no DHCP/DNS/route integration (out of MVP scope, plan section 5.2).
+
+## M3 risks and open items
+
+- One accepted oracle (ADR-0006): VRFs are shared, so creating a prefix that collides with an unreadable one answers 409. Tenants that must not learn about each other need separate VRFs.
+- Site-scoped users cannot allocate from global prefixes; use site prefixes for self-service.
+- Prefix and address deletion is refused while children or addresses exist (no cascade), so reorganising a tree means deleting leaves first.
+- `row_version` of prefixes and addresses is not bumped when creating an intermediate prefix re-points them.
+
 ## Decisions
 
 - [ADR-0001](adr/0001-stack-and-pinned-versions.md): pinned versions; Go 1.27.5; TypeScript 5.9.3.
@@ -154,12 +189,6 @@ Corrective actions:
 - The API cannot list BMC credential metadata because RLS hides those rows; M4 adds a metadata table or view without ciphertext.
 - No QR code for TOTP enrolment (manual key and otpauth URI only), to avoid a new dependency; can be added if the owner wants it.
 
-## Next: M3 (IPAM)
+## Next: M4 (Redfish onboarding)
 
-Plan section 15.1:
-
-- W12: VRF, prefix, address and VLAN schema and API.
-- W13: allocator, assignments, UI with utilization.
-- Gate: IPv4/IPv6 containment and race tests pass; a BMC IP is linked to inventory.
-
-Start with the OpenAPI contract, then the migration.
+Read the M4 row of plan section 15.1 and the Redfish sections first. Hard rules from AGENTS.md apply: mock Redfish servers and documentation addresses only, per-BMC credentials, no contact with a real BMC. Start with the OpenAPI contract and an ADR for any deviation.

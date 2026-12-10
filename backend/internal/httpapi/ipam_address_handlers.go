@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"net/http"
-	"net/netip"
 	"strings"
 	"time"
 
@@ -71,7 +70,7 @@ func (a *api) listAddresses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if key != "" {
-		if _, err := netip.ParseAddr(key); err != nil {
+		if _, err := ipam.ParseAddress(key); err != nil {
 			invalid(w, r, "cursor", "The cursor is not valid. Start again from the first page.")
 			return
 		}
@@ -124,7 +123,15 @@ func (a *api) getAddress(w http.ResponseWriter, r *http.Request) {
 // bindTarget loads and checks the interface an address is bound to. It runs
 // inside the transaction with the interface row locked, so it cannot be deleted
 // or moved while the address is written.
-func bindTarget(r *http.Request, q *store.Queries, id uuid.UUID) (store.Interface, error) {
+func (a *api) bindTarget(r *http.Request, q *store.Queries, id uuid.UUID) (store.Interface, error) {
+	// An interface the caller cannot read answers exactly like a missing one, and is never locked.
+	probe, err := q.GetInterface(r.Context(), id)
+	if err == pgx.ErrNoRows || (err == nil && !a.readable(r, &probe.SiteID)) {
+		return probe, &fieldError{"interface_id", "The interface does not exist."}
+	}
+	if err != nil {
+		return probe, err
+	}
 	i, err := q.LockInterface(r.Context(), id)
 	if err == pgx.ErrNoRows {
 		return i, &fieldError{"interface_id", "The interface does not exist."}
@@ -132,7 +139,8 @@ func bindTarget(r *http.Request, q *store.Queries, id uuid.UUID) (store.Interfac
 	if err != nil {
 		return i, err
 	}
-	dev, err := q.GetDevice(r.Context(), i.DeviceID)
+	// FOR SHARE conflicts with the archive's FOR UPDATE, so a device cannot be archived under us.
+	dev, err := q.GetDeviceShared(r.Context(), i.DeviceID)
 	if err != nil {
 		return i, err
 	}
@@ -183,6 +191,9 @@ func optionalUUID(w http.ResponseWriter, r *http.Request, field string, raw *str
 }
 
 func (a *api) createAddress(w http.ResponseWriter, r *http.Request) {
+	if !a.needAnyWrite(w, r) {
+		return
+	}
 	var req createAddressRequest
 	if !decode(w, r, &req) {
 		return
@@ -232,6 +243,10 @@ func (a *api) createAddress(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		pfx, err := q.FindPrefixForAddress(r.Context(), store.FindPrefixForAddressParams{VrfID: *vrfID, Address: addr})
+		if err == nil && !a.readable(r, pfx.SiteID) {
+			// A covering prefix the caller cannot see answers like no prefix at all.
+			err = pgx.ErrNoRows
+		}
 		if err == pgx.ErrNoRows {
 			return invalidErr("address_no_prefix", "No prefix in this VRF contains the address. Create the prefix first.", map[string]any{"field": "address"})
 		}
@@ -243,7 +258,7 @@ func (a *api) createAddress(w http.ResponseWriter, r *http.Request) {
 		}
 		var iface *store.Interface
 		if ifaceID != nil {
-			i, err := bindTarget(r, q, *ifaceID)
+			i, err := a.bindTarget(r, q, *ifaceID)
 			if err != nil {
 				return err
 			}
@@ -331,7 +346,7 @@ func (a *api) updateAddress(w http.ResponseWriter, r *http.Request) {
 		if newIface != nil {
 			// Only lock and re-check the interface when the binding changes.
 			if locked.InterfaceID == nil || *locked.InterfaceID != *newIface {
-				i, err := bindTarget(r, q, *newIface)
+				i, err := a.bindTarget(r, q, *newIface)
 				if err != nil {
 					return err
 				}
@@ -347,6 +362,9 @@ func (a *api) updateAddress(w http.ResponseWriter, r *http.Request) {
 		site, err := addressSite(pfx.SiteID, iface)
 		if err != nil {
 			return err
+		}
+		if site == nil && cur.SiteID != nil && !a.writable(r, nil) {
+			return conflictErr("address_would_become_global", "Releasing this binding would make the address global, which needs a global grant.", nil)
 		}
 		if !a.writable(r, site) {
 			denied, deniedSite = true, site
@@ -449,7 +467,7 @@ func (a *api) allocateAddress(w http.ResponseWriter, r *http.Request) {
 		}
 		var iface *store.Interface
 		if ifaceID != nil {
-			i, err := bindTarget(r, q, *ifaceID)
+			i, err := a.bindTarget(r, q, *ifaceID)
 			if err != nil {
 				return err
 			}

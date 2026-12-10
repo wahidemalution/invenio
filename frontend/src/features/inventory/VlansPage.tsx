@@ -1,0 +1,183 @@
+import { useState, type FormEvent } from 'react'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, type Vlan, type Vrf } from '@/api/client'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { SelectField } from '@/components/form/Controls'
+import { Field, FormError } from '@/components/form/Field'
+import { Section } from '@/components/layout/Section'
+import { Status } from '@/components/status/Status'
+import { errorText } from '@/features/auth/messages'
+import type { FieldErrors } from './forms'
+import { validateVlan, validateVrf } from './ipam'
+import { orNone, QueryState, usePermission, useSites } from './shared'
+
+export const useVrfs = () => useQuery<Vrf[]>({ queryKey: ['vrfs'], queryFn: async () => (await api.vrfs()).items })
+
+function refresh(client: ReturnType<typeof useQueryClient>) {
+  for (const k of ['vrfs', 'vlans', 'prefixes']) void client.invalidateQueries({ queryKey: [k] })
+}
+
+function VrfDialog({ vrf, onClose }: { vrf?: Vrf; onClose: () => void }) {
+  const client = useQueryClient()
+  const [name, setName] = useState(vrf?.name ?? '')
+  const [description, setDescription] = useState(vrf?.description ?? '')
+  const [errors, setErrors] = useState<FieldErrors>({})
+  const [error, setError] = useState('')
+  const save = useMutation({
+    mutationFn: (v: { name: string; description: string | null }) => vrf ? api.updateVrf(vrf.id, { row_version: vrf.row_version, ...v }) : api.createVrf(v),
+    onSuccess: () => { refresh(client); onClose() },
+    onError: err => setError(errorText(err))
+  })
+  function submit(e: FormEvent) {
+    e.preventDefault(); setError('')
+    const r = validateVrf({ name, description })
+    setErrors(r.ok ? {} : r.errors)
+    if (r.ok) save.mutate(r.value)
+  }
+  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
+    <DialogContent className="overlay">
+      <DialogHeader>
+        <DialogTitle>{vrf ? `Ubah VRF ${vrf.name}` : 'Tambah VRF'}</DialogTitle>
+        <DialogDescription>VRF memisahkan ruang alamat. Nama harus unik.</DialogDescription>
+      </DialogHeader>
+      <form className="auth-form" onSubmit={submit} noValidate>
+        <Field label="Nama VRF" value={name} onChange={e => setName(e.target.value)} error={errors.name} maxLength={64} autoFocus />
+        <Field label="Deskripsi" value={description} onChange={e => setDescription(e.target.value)} error={errors.description} maxLength={200} />
+        <FormError>{error}</FormError>
+        <div className="form-actions">
+          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Menyimpan…' : vrf ? 'Simpan perubahan' : 'Buat VRF'}</Button>
+          <Button type="button" variant="ghost" onClick={onClose}>Batal</Button>
+        </div>
+      </form>
+    </DialogContent>
+  </Dialog>
+}
+
+function ConfirmDelete({ title, text, label, run, onClose }: { title: string; text: string; label: string; run: () => Promise<void>; onClose: () => void }) {
+  const client = useQueryClient()
+  const [error, setError] = useState('')
+  const del = useMutation({ mutationFn: run, onSuccess: () => { refresh(client); onClose() }, onError: err => setError(errorText(err)) })
+  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
+    <DialogContent className="overlay">
+      <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{text}</DialogDescription></DialogHeader>
+      <FormError>{error}</FormError>
+      <div className="form-actions">
+        <Button variant="destructive" disabled={del.isPending} onClick={() => { setError(''); del.mutate() }}>{del.isPending ? 'Menghapus…' : label}</Button>
+        <Button variant="ghost" onClick={onClose}>Batal</Button>
+      </div>
+    </DialogContent>
+  </Dialog>
+}
+
+function VlanDialog({ vlan, onClose }: { vlan?: Vlan; onClose: () => void }) {
+  const client = useQueryClient()
+  const perm = usePermission()
+  const sites = useSites()
+  const [form, setForm] = useState({ site_id: vlan?.site_id ?? '', vid: vlan ? String(vlan.vid) : '', name: vlan?.name ?? '', description: vlan?.description ?? '' })
+  const [errors, setErrors] = useState<FieldErrors>({})
+  const [error, setError] = useState('')
+  const save = useMutation({
+    mutationFn: (v: { vid: number; name: string; description: string | null }) => vlan
+      ? api.updateVlan(vlan.id, { row_version: vlan.row_version, name: v.name, description: v.description })
+      : api.createVlan({ site_id: form.site_id || null, vid: v.vid, name: v.name, description: v.description }),
+    onSuccess: () => { refresh(client); onClose() },
+    onError: err => setError(errorText(err))
+  })
+  function submit(e: FormEvent) {
+    e.preventDefault(); setError('')
+    const r = validateVlan(form, vlan ? 'edit' : 'create')
+    setErrors(r.ok ? {} : r.errors)
+    if (r.ok) save.mutate(r.value)
+  }
+  const siteOptions = (sites.data ?? []).filter(s => perm.can('inventory.write', s.id)).map(s => ({ value: s.id, label: `${s.code} · ${s.name}` }))
+  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
+    <DialogContent className="overlay">
+      <DialogHeader>
+        <DialogTitle>{vlan ? `Ubah VLAN ${vlan.vid}` : 'Tambah VLAN'}</DialogTitle>
+        <DialogDescription>{vlan ? 'VLAN ID dan site tidak dapat diubah.' : 'VLAN ID unik per site, dan unik di antara VLAN global.'}</DialogDescription>
+      </DialogHeader>
+      <form className="auth-form" onSubmit={submit} noValidate>
+        {!vlan && <SelectField label="Site" value={form.site_id} onChange={e => setForm({ ...form, site_id: e.target.value })}
+          placeholder={perm.global('inventory.write') ? 'Global (semua site)' : 'Pilih site'} options={siteOptions} />}
+        {!vlan && <Field label="VLAN ID" inputMode="numeric" value={form.vid} onChange={e => setForm({ ...form, vid: e.target.value })} error={errors.vid} autoFocus hint="1 sampai 4094." />}
+        <Field label="Nama VLAN" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} error={errors.name} maxLength={64} autoFocus={!!vlan} />
+        <Field label="Deskripsi" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} error={errors.description} maxLength={200} />
+        <FormError>{error}</FormError>
+        <div className="form-actions">
+          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Menyimpan…' : vlan ? 'Simpan perubahan' : 'Buat VLAN'}</Button>
+          <Button type="button" variant="ghost" onClick={onClose}>Batal</Button>
+        </div>
+      </form>
+    </DialogContent>
+  </Dialog>
+}
+
+type Dlg = { k: 'vrf'; vrf?: Vrf } | { k: 'vrf-del'; vrf: Vrf } | { k: 'vlan'; vlan?: Vlan } | { k: 'vlan-del'; vlan: Vlan }
+
+export function VlansPage() {
+  const perm = usePermission()
+  const vrfs = useVrfs()
+  const [dialog, setDialog] = useState<Dlg | null>(null)
+  const vlans = useInfiniteQuery({
+    queryKey: ['vlans', 'page'],
+    queryFn: ({ pageParam }) => api.vlans(pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: last => last.next_cursor ?? undefined
+  })
+  const vlanRows = vlans.data?.pages.flatMap(p => p.items) ?? []
+  const globalWrite = perm.global('inventory.write')
+  const vlanWritable = (v: Vlan) => v.site_id ? perm.can('inventory.write', v.site_id) : globalWrite
+
+  return <>
+    <div className="page-header">
+      <div><h1>VLAN &amp; VRF</h1><p><span>VLAN per site dan VRF termasuk VRF global.</span></p></div>
+    </div>
+    <div className="stack">
+      <Section title="VRF" detail="Ruang alamat terpisah. VRF bawaan selalu ada dan tidak dapat dihapus.">
+        {globalWrite && <div className="section-toolbar"><span className="toolbar-actions"><Button size="sm" onClick={() => setDialog({ k: 'vrf' })}>Tambah VRF</Button></span></div>}
+        <QueryState query={vrfs} what="VRF" isEmpty={!vrfs.data?.length} emptyText="Belum ada VRF.">
+          <Table aria-label="Daftar VRF">
+            <TableHeader><TableRow><TableHead>Nama</TableHead><TableHead>Deskripsi</TableHead><TableHead>Prefix</TableHead>{globalWrite && <TableHead className="cell-action">Aksi</TableHead>}</TableRow></TableHeader>
+            <TableBody>{(vrfs.data ?? []).map(v => <TableRow key={v.id}>
+              <TableCell><strong>{v.name}</strong> {v.is_default && <Status tone="healthy">Bawaan</Status>}</TableCell>
+              <TableCell className="wrap">{orNone(v.description)}</TableCell>
+              <TableCell>{v.prefix_count}</TableCell>
+              {globalWrite && <TableCell className="cell-action nowrap">
+                <Button size="sm" variant="ghost" aria-label={`Ubah VRF ${v.name}`} onClick={() => setDialog({ k: 'vrf', vrf: v })}>Ubah</Button>
+                <Button size="sm" variant="ghost" aria-label={`Hapus VRF ${v.name}`} disabled={v.is_default} title={v.is_default ? 'VRF bawaan tidak dapat dihapus' : undefined}
+                  onClick={() => setDialog({ k: 'vrf-del', vrf: v })}>Hapus</Button>
+              </TableCell>}
+            </TableRow>)}</TableBody>
+          </Table>
+        </QueryState>
+      </Section>
+      <Section title="VLAN" detail="VLAN per site, dan VLAN global yang berlaku di semua site.">
+        {perm.can('inventory.write') && <div className="section-toolbar"><span className="toolbar-actions"><Button size="sm" onClick={() => setDialog({ k: 'vlan' })}>Tambah VLAN</Button></span></div>}
+        <QueryState query={vlans} what="VLAN" isEmpty={!vlanRows.length} emptyText="Belum ada VLAN dalam cakupan Anda.">
+          <Table aria-label="Daftar VLAN">
+            <TableHeader><TableRow><TableHead>VID</TableHead><TableHead>Nama</TableHead><TableHead>Site</TableHead><TableHead>Antarmuka</TableHead><TableHead>Deskripsi</TableHead><TableHead className="cell-action">Aksi</TableHead></TableRow></TableHeader>
+            <TableBody>{vlanRows.map(v => <TableRow key={v.id}>
+              <TableCell className="mono">{v.vid}</TableCell>
+              <TableCell><strong>{v.name}</strong></TableCell>
+              <TableCell>{v.site_code ?? 'Global'}</TableCell>
+              <TableCell>{v.interface_count}</TableCell>
+              <TableCell className="wrap">{orNone(v.description)}</TableCell>
+              <TableCell className="cell-action nowrap">{vlanWritable(v) && <>
+                <Button size="sm" variant="ghost" aria-label={`Ubah VLAN ${v.vid}`} onClick={() => setDialog({ k: 'vlan', vlan: v })}>Ubah</Button>
+                <Button size="sm" variant="ghost" aria-label={`Hapus VLAN ${v.vid}`} onClick={() => setDialog({ k: 'vlan-del', vlan: v })}>Hapus</Button>
+              </>}</TableCell>
+            </TableRow>)}</TableBody>
+          </Table>
+          {vlans.hasNextPage && <div className="load-more"><Button variant="outline" onClick={() => void vlans.fetchNextPage()} disabled={vlans.isFetchingNextPage}>
+            {vlans.isFetchingNextPage ? 'Memuat…' : 'Muat lebih banyak VLAN'}</Button></div>}
+        </QueryState>
+      </Section>
+    </div>
+    {dialog?.k === 'vrf' && <VrfDialog vrf={dialog.vrf} onClose={() => setDialog(null)} />}
+    {dialog?.k === 'vrf-del' && <ConfirmDelete title={`Hapus VRF ${dialog.vrf.name}`} text="VRF hanya dapat dihapus jika tidak punya prefix. Tindakan ini tercatat di audit." label="Hapus VRF" run={() => api.deleteVrf(dialog.vrf.id)} onClose={() => setDialog(null)} />}
+    {dialog?.k === 'vlan' && <VlanDialog vlan={dialog.vlan} onClose={() => setDialog(null)} />}
+    {dialog?.k === 'vlan-del' && <ConfirmDelete title={`Hapus VLAN ${dialog.vlan.vid}`} text="VLAN hanya dapat dihapus jika tidak terpasang di antarmuka." label="Hapus VLAN" run={() => api.deleteVlan(dialog.vlan.id)} onClose={() => setDialog(null)} />}
+  </>
+}

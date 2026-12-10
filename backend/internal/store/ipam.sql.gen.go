@@ -93,6 +93,62 @@ func (q *Queries) CountDeviceAddresses(ctx context.Context, deviceID uuid.UUID) 
 	return column_1, err
 }
 
+const countForeignReparentAddresses = `-- name: CountForeignReparentAddresses :one
+SELECT count(*)::int FROM ip_addresses x
+WHERE x.vrf_id = $1::uuid AND x.prefix_id = $2::uuid AND x.address <<= $3::cidr
+  AND NOT ($4::boolean OR COALESCE(x.site_id = ANY($5::uuid[]), false))
+`
+
+type CountForeignReparentAddressesParams struct {
+	VrfID     uuid.UUID    `json:"vrf_id"`
+	OldPrefix uuid.UUID    `json:"old_prefix"`
+	Network   netip.Prefix `json:"network"`
+	AllSites  bool         `json:"all_sites"`
+	SiteIds   []uuid.UUID  `json:"site_ids"`
+}
+
+func (q *Queries) CountForeignReparentAddresses(ctx context.Context, arg CountForeignReparentAddressesParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countForeignReparentAddresses,
+		arg.VrfID,
+		arg.OldPrefix,
+		arg.Network,
+		arg.AllSites,
+		arg.SiteIds,
+	)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countForeignReparentChildren = `-- name: CountForeignReparentChildren :one
+SELECT count(*)::int FROM prefixes x
+WHERE x.vrf_id = $1::uuid AND x.network << $2::cidr
+  AND x.parent_id IS NOT DISTINCT FROM $3::uuid
+  AND NOT ($4::boolean OR COALESCE(x.site_id = ANY($5::uuid[]), false))
+`
+
+type CountForeignReparentChildrenParams struct {
+	VrfID     uuid.UUID    `json:"vrf_id"`
+	Network   netip.Prefix `json:"network"`
+	OldParent *uuid.UUID   `json:"old_parent"`
+	AllSites  bool         `json:"all_sites"`
+	SiteIds   []uuid.UUID  `json:"site_ids"`
+}
+
+// Children that creating a prefix would move, and that the caller may not write.
+func (q *Queries) CountForeignReparentChildren(ctx context.Context, arg CountForeignReparentChildrenParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countForeignReparentChildren,
+		arg.VrfID,
+		arg.Network,
+		arg.OldParent,
+		arg.AllSites,
+		arg.SiteIds,
+	)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countInterfaceAddresses = `-- name: CountInterfaceAddresses :one
 SELECT count(*)::int FROM ip_addresses WHERE interface_id = $1
 `
@@ -447,6 +503,36 @@ func (q *Queries) GetDefaultVrf(ctx context.Context) (Vrf, error) {
 	return i, err
 }
 
+const getDeviceShared = `-- name: GetDeviceShared :one
+SELECT id, name, asset_tag, serial_number, serial_verified, type_id, manufacturer_id, site_id, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, created_at, updated_at FROM devices WHERE id = $1 FOR SHARE
+`
+
+// Archiving locks the device FOR UPDATE; reading it FOR SHARE here closes the window where an
+// address or cable is attached to a device that is being archived.
+func (q *Queries) GetDeviceShared(ctx context.Context, id uuid.UUID) (Device, error) {
+	row := q.db.QueryRow(ctx, getDeviceShared, id)
+	var i Device
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.AssetTag,
+		&i.SerialNumber,
+		&i.SerialVerified,
+		&i.TypeID,
+		&i.ManufacturerID,
+		&i.SiteID,
+		&i.Lifecycle,
+		&i.OwnerLabel,
+		&i.MountingNote,
+		&i.Notes,
+		&i.ArchivedAt,
+		&i.RowVersion,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getPrefix = `-- name: GetPrefix :one
 SELECT id, vrf_id, network, site_id, parent_id, status, role, description, row_version, created_at, updated_at FROM prefixes WHERE id = $1
 `
@@ -623,7 +709,7 @@ func (q *Queries) ListAddresses(ctx context.Context, arg ListAddressesParams) ([
 const listInterfaceAddresses = `-- name: ListInterfaceAddresses :many
 SELECT a.id, a.interface_id, host(a.address) AS address, p.network AS prefix, a.status, v.name AS vrf_name
 FROM ip_addresses a JOIN interfaces i ON i.id = a.interface_id JOIN prefixes p ON p.id = a.prefix_id JOIN vrfs v ON v.id = a.vrf_id
-WHERE i.device_id = $1 ORDER BY a.address LIMIT 2000
+WHERE i.device_id = $1 ORDER BY a.address
 `
 
 type ListInterfaceAddressesRow struct {
@@ -635,7 +721,7 @@ type ListInterfaceAddressesRow struct {
 	VrfName     string       `json:"vrf_name"`
 }
 
-// Addresses bound to the interfaces of one device, for the interface list.
+// Addresses bound to the interfaces of one device. No LIMIT: the per-device interface cap bounds it and a silent cut would look like missing data.
 func (q *Queries) ListInterfaceAddresses(ctx context.Context, deviceID uuid.UUID) ([]ListInterfaceAddressesRow, error) {
 	rows, err := q.db.Query(ctx, listInterfaceAddresses, deviceID)
 	if err != nil {
@@ -666,7 +752,7 @@ func (q *Queries) ListInterfaceAddresses(ctx context.Context, deviceID uuid.UUID
 const listInterfaceVlans = `-- name: ListInterfaceVlans :many
 SELECT iv.interface_id, iv.vlan_id, iv.mode, v.vid, v.name
 FROM interface_vlans iv JOIN vlans v ON v.id = iv.vlan_id JOIN interfaces i ON i.id = iv.interface_id
-WHERE i.device_id = $1 ORDER BY v.vid LIMIT 5000
+WHERE i.device_id = $1 ORDER BY v.vid
 `
 
 type ListInterfaceVlansRow struct {
@@ -708,8 +794,9 @@ SELECT p.id, p.vrf_id, v.name AS vrf_name, p.network, p.site_id, s.code AS site_
   p.description, p.row_version, p.created_at,
   (SELECT count(*) FROM prefixes c WHERE c.parent_id = p.id)::int AS child_count,
   (SELECT count(*) FROM ip_addresses a WHERE a.prefix_id = p.id)::int AS address_count,
-  p.network::text AS sort_key
-FROM prefixes p JOIN vrfs v ON v.id = p.vrf_id LEFT JOIN sites s ON s.id = p.site_id
+  p.network::text AS sort_key,
+  pp.site_id AS parent_site_id
+FROM prefixes p JOIN vrfs v ON v.id = p.vrf_id LEFT JOIN sites s ON s.id = p.site_id LEFT JOIN prefixes pp ON pp.id = p.parent_id
 WHERE ($1::boolean OR p.site_id = ANY($2::uuid[]))
   AND ($3::uuid IS NULL OR p.vrf_id = $3::uuid)
   AND ($4::uuid IS NULL OR p.site_id = $4::uuid)
@@ -754,6 +841,7 @@ type ListPrefixesRow struct {
 	ChildCount   int32        `json:"child_count"`
 	AddressCount int32        `json:"address_count"`
 	SortKey      string       `json:"sort_key"`
+	ParentSiteID *uuid.UUID   `json:"parent_site_id"`
 }
 
 func (q *Queries) ListPrefixes(ctx context.Context, arg ListPrefixesParams) ([]ListPrefixesRow, error) {
@@ -794,6 +882,7 @@ func (q *Queries) ListPrefixes(ctx context.Context, arg ListPrefixesParams) ([]L
 			&i.ChildCount,
 			&i.AddressCount,
 			&i.SortKey,
+			&i.ParentSiteID,
 		); err != nil {
 			return nil, err
 		}
@@ -807,7 +896,8 @@ func (q *Queries) ListPrefixes(ctx context.Context, arg ListPrefixesParams) ([]L
 
 const listVlans = `-- name: ListVlans :many
 SELECT v.id, v.site_id, s.code AS site_code, v.vid, v.name, v.description, v.row_version, v.created_at,
-  (SELECT count(*) FROM interface_vlans iv WHERE iv.vlan_id = v.id)::int AS interface_count,
+  (SELECT count(*) FROM interface_vlans iv JOIN interfaces i ON i.id = iv.interface_id WHERE iv.vlan_id = v.id
+     AND ($1::boolean OR COALESCE(i.site_id = ANY($2::uuid[]), false)))::int AS interface_count,
   (lpad(v.vid::text, 5, '0') || coalesce(s.code, ''))::text AS sort_key
 FROM vlans v LEFT JOIN sites s ON s.id = v.site_id
 WHERE ($1::boolean OR v.site_id IS NULL OR v.site_id = ANY($2::uuid[]))
@@ -921,9 +1011,15 @@ func (q *Queries) ListVlansOfInterface(ctx context.Context, interfaceID uuid.UUI
 
 const listVrfs = `-- name: ListVrfs :many
 SELECT v.id, v.name, v.description, v.is_default, v.row_version, v.created_at,
-  (SELECT count(*) FROM prefixes p WHERE p.vrf_id = v.id)::int AS prefix_count
+  (SELECT count(*) FROM prefixes p WHERE p.vrf_id = v.id
+     AND ($1::boolean OR COALESCE(p.site_id = ANY($2::uuid[]), false)))::int AS prefix_count
 FROM vrfs v ORDER BY v.is_default DESC, lower(v.name) LIMIT 500
 `
+
+type ListVrfsParams struct {
+	AllSites bool        `json:"all_sites"`
+	SiteIds  []uuid.UUID `json:"site_ids"`
+}
 
 type ListVrfsRow struct {
 	ID          uuid.UUID `json:"id"`
@@ -935,8 +1031,9 @@ type ListVrfsRow struct {
 	PrefixCount int32     `json:"prefix_count"`
 }
 
-func (q *Queries) ListVrfs(ctx context.Context) ([]ListVrfsRow, error) {
-	rows, err := q.db.Query(ctx, listVrfs)
+// prefix_count only counts prefixes the caller may read.
+func (q *Queries) ListVrfs(ctx context.Context, arg ListVrfsParams) ([]ListVrfsRow, error) {
+	rows, err := q.db.Query(ctx, listVrfs, arg.AllSites, arg.SiteIds)
 	if err != nil {
 		return nil, err
 	}
@@ -1101,6 +1198,10 @@ SELECT count(*) FILTER (WHERE a.status = 'reserved')::bigint AS reserved,
        count(*) FILTER (WHERE a.status <> 'reserved')::bigint AS used
 FROM ip_addresses a JOIN prefixes p ON p.id = $1::uuid
 WHERE a.vrf_id = p.vrf_id AND a.address <<= p.network
+  -- The prefix's own network/broadcast/anycast are already in "excluded"; a child /31 or /32 may sit on them.
+  AND NOT (
+    (family(p.network) = 4 AND masklen(p.network) <= 30 AND (host(a.address) = host(p.network) OR host(a.address) = host(broadcast(p.network))))
+    OR (family(p.network) = 6 AND masklen(p.network) <= 126 AND host(a.address) = host(p.network)))
 `
 
 type PrefixAddressCountsRow struct {
@@ -1150,8 +1251,9 @@ const prefixView = `-- name: PrefixView :one
 SELECT p.id, p.vrf_id, v.name AS vrf_name, p.network, p.site_id, s.code AS site_code, p.parent_id, p.status, p.role,
   p.description, p.row_version, p.created_at,
   (SELECT count(*) FROM prefixes c WHERE c.parent_id = p.id)::int AS child_count,
-  (SELECT count(*) FROM ip_addresses a WHERE a.prefix_id = p.id)::int AS address_count
-FROM prefixes p JOIN vrfs v ON v.id = p.vrf_id LEFT JOIN sites s ON s.id = p.site_id
+  (SELECT count(*) FROM ip_addresses a WHERE a.prefix_id = p.id)::int AS address_count,
+  pp.site_id AS parent_site_id
+FROM prefixes p JOIN vrfs v ON v.id = p.vrf_id LEFT JOIN sites s ON s.id = p.site_id LEFT JOIN prefixes pp ON pp.id = p.parent_id
 WHERE p.id = $1
 `
 
@@ -1170,6 +1272,7 @@ type PrefixViewRow struct {
 	CreatedAt    time.Time    `json:"created_at"`
 	ChildCount   int32        `json:"child_count"`
 	AddressCount int32        `json:"address_count"`
+	ParentSiteID *uuid.UUID   `json:"parent_site_id"`
 }
 
 func (q *Queries) PrefixView(ctx context.Context, id uuid.UUID) (PrefixViewRow, error) {
@@ -1190,6 +1293,7 @@ func (q *Queries) PrefixView(ctx context.Context, id uuid.UUID) (PrefixViewRow, 
 		&i.CreatedAt,
 		&i.ChildCount,
 		&i.AddressCount,
+		&i.ParentSiteID,
 	)
 	return i, err
 }
@@ -1393,9 +1497,16 @@ func (q *Queries) UpdateVrf(ctx context.Context, arg UpdateVrfParams) (Vrf, erro
 
 const vlanView = `-- name: VlanView :one
 SELECT v.id, v.site_id, s.code AS site_code, v.vid, v.name, v.description, v.row_version, v.created_at,
-  (SELECT count(*) FROM interface_vlans iv WHERE iv.vlan_id = v.id)::int AS interface_count
-FROM vlans v LEFT JOIN sites s ON s.id = v.site_id WHERE v.id = $1
+  (SELECT count(*) FROM interface_vlans iv JOIN interfaces i ON i.id = iv.interface_id WHERE iv.vlan_id = v.id
+     AND ($1::boolean OR COALESCE(i.site_id = ANY($2::uuid[]), false)))::int AS interface_count
+FROM vlans v LEFT JOIN sites s ON s.id = v.site_id WHERE v.id = $3::uuid
 `
+
+type VlanViewParams struct {
+	AllSites bool        `json:"all_sites"`
+	SiteIds  []uuid.UUID `json:"site_ids"`
+	ID       uuid.UUID   `json:"id"`
+}
 
 type VlanViewRow struct {
 	ID             uuid.UUID  `json:"id"`
@@ -1409,8 +1520,9 @@ type VlanViewRow struct {
 	InterfaceCount int32      `json:"interface_count"`
 }
 
-func (q *Queries) VlanView(ctx context.Context, id uuid.UUID) (VlanViewRow, error) {
-	row := q.db.QueryRow(ctx, vlanView, id)
+// interface_count only counts interfaces the caller may read.
+func (q *Queries) VlanView(ctx context.Context, arg VlanViewParams) (VlanViewRow, error) {
+	row := q.db.QueryRow(ctx, vlanView, arg.AllSites, arg.SiteIds, arg.ID)
 	var i VlanViewRow
 	err := row.Scan(
 		&i.ID,

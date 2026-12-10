@@ -19,8 +19,10 @@ SELECT * FROM vrfs WHERE id = $1 FOR NO KEY UPDATE;
 SELECT * FROM vrfs WHERE id = $1 FOR SHARE;
 
 -- name: ListVrfs :many
+-- prefix_count only counts prefixes the caller may read.
 SELECT v.id, v.name, v.description, v.is_default, v.row_version, v.created_at,
-  (SELECT count(*) FROM prefixes p WHERE p.vrf_id = v.id)::int AS prefix_count
+  (SELECT count(*) FROM prefixes p WHERE p.vrf_id = v.id
+     AND (sqlc.arg(all_sites)::boolean OR COALESCE(p.site_id = ANY(sqlc.arg(site_ids)::uuid[]), false)))::int AS prefix_count
 FROM vrfs v ORDER BY v.is_default DESC, lower(v.name) LIMIT 500;
 
 -- name: UpdateVrf :one
@@ -52,6 +54,18 @@ SELECT * FROM prefixes WHERE id = $1 FOR NO KEY UPDATE;
 SELECT * FROM prefixes
 WHERE vrf_id = $1 AND network >> sqlc.arg(network)::cidr
 ORDER BY masklen(network) DESC LIMIT 1;
+
+-- name: CountForeignReparentChildren :one
+-- Children that creating a prefix would move, and that the caller may not write.
+SELECT count(*)::int FROM prefixes x
+WHERE x.vrf_id = sqlc.arg(vrf_id)::uuid AND x.network << sqlc.arg(network)::cidr
+  AND x.parent_id IS NOT DISTINCT FROM sqlc.narg(old_parent)::uuid
+  AND NOT (sqlc.arg(all_sites)::boolean OR COALESCE(x.site_id = ANY(sqlc.arg(site_ids)::uuid[]), false));
+
+-- name: CountForeignReparentAddresses :one
+SELECT count(*)::int FROM ip_addresses x
+WHERE x.vrf_id = sqlc.arg(vrf_id)::uuid AND x.prefix_id = sqlc.arg(old_prefix)::uuid AND x.address <<= sqlc.arg(network)::cidr
+  AND NOT (sqlc.arg(all_sites)::boolean OR COALESCE(x.site_id = ANY(sqlc.arg(site_ids)::uuid[]), false));
 
 -- name: ReparentChildPrefixes :execrows
 -- Prefixes now inside the new prefix whose parent was the new prefix's parent.
@@ -88,8 +102,9 @@ SELECT count(*)::int FROM ip_addresses WHERE prefix_id = $1;
 SELECT p.id, p.vrf_id, v.name AS vrf_name, p.network, p.site_id, s.code AS site_code, p.parent_id, p.status, p.role,
   p.description, p.row_version, p.created_at,
   (SELECT count(*) FROM prefixes c WHERE c.parent_id = p.id)::int AS child_count,
-  (SELECT count(*) FROM ip_addresses a WHERE a.prefix_id = p.id)::int AS address_count
-FROM prefixes p JOIN vrfs v ON v.id = p.vrf_id LEFT JOIN sites s ON s.id = p.site_id
+  (SELECT count(*) FROM ip_addresses a WHERE a.prefix_id = p.id)::int AS address_count,
+  pp.site_id AS parent_site_id
+FROM prefixes p JOIN vrfs v ON v.id = p.vrf_id LEFT JOIN sites s ON s.id = p.site_id LEFT JOIN prefixes pp ON pp.id = p.parent_id
 WHERE p.id = $1;
 
 -- name: ListPrefixes :many
@@ -97,8 +112,9 @@ SELECT p.id, p.vrf_id, v.name AS vrf_name, p.network, p.site_id, s.code AS site_
   p.description, p.row_version, p.created_at,
   (SELECT count(*) FROM prefixes c WHERE c.parent_id = p.id)::int AS child_count,
   (SELECT count(*) FROM ip_addresses a WHERE a.prefix_id = p.id)::int AS address_count,
-  p.network::text AS sort_key
-FROM prefixes p JOIN vrfs v ON v.id = p.vrf_id LEFT JOIN sites s ON s.id = p.site_id
+  p.network::text AS sort_key,
+  pp.site_id AS parent_site_id
+FROM prefixes p JOIN vrfs v ON v.id = p.vrf_id LEFT JOIN sites s ON s.id = p.site_id LEFT JOIN prefixes pp ON pp.id = p.parent_id
 WHERE (sqlc.arg(all_sites)::boolean OR p.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
   AND (sqlc.narg(vrf_id)::uuid IS NULL OR p.vrf_id = sqlc.narg(vrf_id)::uuid)
   AND (sqlc.narg(site_id)::uuid IS NULL OR p.site_id = sqlc.narg(site_id)::uuid)
@@ -120,7 +136,11 @@ SELECT masklen(network)::int AS mask, count(*)::bigint AS n FROM prefixes WHERE 
 SELECT count(*) FILTER (WHERE a.status = 'reserved')::bigint AS reserved,
        count(*) FILTER (WHERE a.status <> 'reserved')::bigint AS used
 FROM ip_addresses a JOIN prefixes p ON p.id = sqlc.arg(prefix_id)::uuid
-WHERE a.vrf_id = p.vrf_id AND a.address <<= p.network;
+WHERE a.vrf_id = p.vrf_id AND a.address <<= p.network
+  -- The prefix's own network/broadcast/anycast are already in "excluded"; a child /31 or /32 may sit on them.
+  AND NOT (
+    (family(p.network) = 4 AND masklen(p.network) <= 30 AND (host(a.address) = host(p.network) OR host(a.address) = host(broadcast(p.network))))
+    OR (family(p.network) = 6 AND masklen(p.network) <= 126 AND host(a.address) = host(p.network)));
 
 -- ---- Addresses -------------------------------------------------------------
 
@@ -182,10 +202,15 @@ SELECT candidate::inet AS address FROM (
 ) c ORDER BY candidate LIMIT 1;
 
 -- name: ListInterfaceAddresses :many
--- Addresses bound to the interfaces of one device, for the interface list.
+-- Addresses bound to the interfaces of one device. No LIMIT: the per-device interface cap bounds it and a silent cut would look like missing data.
 SELECT a.id, a.interface_id, host(a.address) AS address, p.network AS prefix, a.status, v.name AS vrf_name
 FROM ip_addresses a JOIN interfaces i ON i.id = a.interface_id JOIN prefixes p ON p.id = a.prefix_id JOIN vrfs v ON v.id = a.vrf_id
-WHERE i.device_id = $1 ORDER BY a.address LIMIT 2000;
+WHERE i.device_id = $1 ORDER BY a.address;
+
+-- name: GetDeviceShared :one
+-- Archiving locks the device FOR UPDATE; reading it FOR SHARE here closes the window where an
+-- address or cable is attached to a device that is being archived.
+SELECT * FROM devices WHERE id = $1 FOR SHARE;
 
 -- name: CountDeviceAddresses :one
 SELECT count(*)::int FROM ip_addresses a JOIN interfaces i ON i.id = a.interface_id WHERE i.device_id = $1;
@@ -215,13 +240,16 @@ DELETE FROM vlans WHERE id = $1;
 SELECT count(*)::int FROM interface_vlans WHERE vlan_id = $1;
 
 -- name: VlanView :one
+-- interface_count only counts interfaces the caller may read.
 SELECT v.id, v.site_id, s.code AS site_code, v.vid, v.name, v.description, v.row_version, v.created_at,
-  (SELECT count(*) FROM interface_vlans iv WHERE iv.vlan_id = v.id)::int AS interface_count
-FROM vlans v LEFT JOIN sites s ON s.id = v.site_id WHERE v.id = $1;
+  (SELECT count(*) FROM interface_vlans iv JOIN interfaces i ON i.id = iv.interface_id WHERE iv.vlan_id = v.id
+     AND (sqlc.arg(all_sites)::boolean OR COALESCE(i.site_id = ANY(sqlc.arg(site_ids)::uuid[]), false)))::int AS interface_count
+FROM vlans v LEFT JOIN sites s ON s.id = v.site_id WHERE v.id = sqlc.arg(id)::uuid;
 
 -- name: ListVlans :many
 SELECT v.id, v.site_id, s.code AS site_code, v.vid, v.name, v.description, v.row_version, v.created_at,
-  (SELECT count(*) FROM interface_vlans iv WHERE iv.vlan_id = v.id)::int AS interface_count,
+  (SELECT count(*) FROM interface_vlans iv JOIN interfaces i ON i.id = iv.interface_id WHERE iv.vlan_id = v.id
+     AND (sqlc.arg(all_sites)::boolean OR COALESCE(i.site_id = ANY(sqlc.arg(site_ids)::uuid[]), false)))::int AS interface_count,
   (lpad(v.vid::text, 5, '0') || coalesce(s.code, ''))::text AS sort_key
 FROM vlans v LEFT JOIN sites s ON s.id = v.site_id
 WHERE (sqlc.arg(all_sites)::boolean OR v.site_id IS NULL OR v.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
@@ -234,7 +262,7 @@ LIMIT sqlc.arg(page_limit);
 -- name: ListInterfaceVlans :many
 SELECT iv.interface_id, iv.vlan_id, iv.mode, v.vid, v.name
 FROM interface_vlans iv JOIN vlans v ON v.id = iv.vlan_id JOIN interfaces i ON i.id = iv.interface_id
-WHERE i.device_id = $1 ORDER BY v.vid LIMIT 5000;
+WHERE i.device_id = $1 ORDER BY v.vid;
 
 -- name: ListVlansOfInterface :many
 SELECT iv.interface_id, iv.vlan_id, iv.mode, v.vid, v.name

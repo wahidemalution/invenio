@@ -10,7 +10,7 @@ import { EndPicker } from './ConnectionsPage'
 import { InterfacesTab } from './InterfacesTab'
 
 const iface = (over: Partial<Interface> = {}): Interface => ({
-  id: 'i1', device_id: 'd1', name: 'eth0', kind: 'rj45', enabled: true, mac_address: null, speed_mbps: 1000, description: null, row_version: 1, cable: null, ...over
+  id: 'i1', device_id: 'd1', name: 'eth0', kind: 'rj45', enabled: true, mac_address: null, speed_mbps: 1000, description: null, row_version: 1, cable: null, addresses: [], vlans: [], ...over
 })
 const device = { id: 'd1', name: 'srv-01' } as Device
 

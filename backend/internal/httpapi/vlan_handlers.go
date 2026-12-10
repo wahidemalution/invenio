@@ -86,7 +86,8 @@ func (a *api) loadVlan(w http.ResponseWriter, r *http.Request) (store.VlanViewRo
 	if !ok {
 		return store.VlanViewRow{}, false
 	}
-	m, err := a.d.Auth.Queries().VlanView(r.Context(), id)
+	all, sites := a.readScope(r)
+	m, err := a.d.Auth.Queries().VlanView(r.Context(), store.VlanViewParams{ID: id, AllSites: all, SiteIds: sites})
 	if err == pgx.ErrNoRows || (err == nil && !a.vlanReadable(r, m.SiteID)) {
 		notFound(w, r)
 		return m, false
@@ -159,7 +160,8 @@ func (a *api) createVlan(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if out, err = q.VlanView(r.Context(), v.ID); err != nil {
+		all, sites := a.readScope(r)
+		if out, err = q.VlanView(r.Context(), store.VlanViewParams{ID: v.ID, AllSites: all, SiteIds: sites}); err != nil {
 			return err
 		}
 		return a.recordAudit(r, q, "vlans.create", "vlan", v.ID, siteID, map[string]any{"vid": v.Vid, "name": v.Name})
@@ -204,7 +206,8 @@ func (a *api) updateVlan(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		var err error
-		if out, err = q.VlanView(r.Context(), cur.ID); err != nil {
+		all, sites := a.readScope(r)
+		if out, err = q.VlanView(r.Context(), store.VlanViewParams{ID: cur.ID, AllSites: all, SiteIds: sites}); err != nil {
 			return err
 		}
 		return a.recordAudit(r, q, "vlans.update", "vlan", cur.ID, cur.SiteID, map[string]any{"vid": cur.Vid, "name": name})
@@ -229,6 +232,9 @@ func (a *api) deleteVlan(w http.ResponseWriter, r *http.Request) {
 			return conflictErr("vlan_in_use", "Detach the VLAN from its interfaces first.", map[string]any{"interface_count": n})
 		}
 		if err := q.DeleteVlan(r.Context(), cur.ID); err != nil {
+			if c, name := pgViolation(err); c == "23503" && name == "interface_vlans_vlan_id_fkey" {
+				return conflictErr("vlan_in_use", "Detach the VLAN from its interfaces first.", nil)
+			}
 			return err
 		}
 		return a.recordAudit(r, q, "vlans.delete", "vlan", cur.ID, cur.SiteID, map[string]any{"vid": cur.Vid, "name": cur.Name})
@@ -305,7 +311,7 @@ func (a *api) setInterfaceVlans(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		dev, err := q.GetDevice(r.Context(), locked.DeviceID)
+		dev, err := q.GetDeviceShared(r.Context(), locked.DeviceID)
 		if err != nil {
 			return err
 		}
@@ -339,5 +345,9 @@ func (a *api) setInterfaceVlans(w http.ResponseWriter, r *http.Request) {
 		}
 		return a.recordAudit(r, q, "interfaces.set_vlans", "interface", locked.ID, &locked.SiteID, map[string]any{"name": locked.Name, "vlans": len(entries)})
 	})
+	if c, name := pgViolation(err); c == "23503" && name == "interface_vlans_vlan_id_fkey" {
+		// The VLAN was deleted between the check and the insert.
+		err = invalidErr("vlan_not_found", "A VLAN in the list no longer exists.", map[string]any{"field": "vlans"})
+	}
 	a.finishIPAM(w, r, err, http.StatusOK, func() any { return map[string]any{"vlans": out} })
 }

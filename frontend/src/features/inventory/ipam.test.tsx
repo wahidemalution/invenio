@@ -1,0 +1,161 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { routes } from '@/app/router'
+import type { PrefixUtilization } from '@/api/client'
+import { UtilizationPanel } from './PrefixesPage'
+
+const read = [{ permission: 'inventory.read', all_sites: true, site_ids: [] }]
+const write = [...read, { permission: 'inventory.write', all_sites: true, site_ids: [] }]
+
+function mockApi(permissions: typeof read, handlers: Record<string, unknown>) {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+    const path = input.split('?')[0] as string
+    if (path === '/api/v1/auth/me') return new Response(JSON.stringify({
+      user: { id: 'u1', username: 'admin', display_name: 'Admin', must_change_password: false, mfa_enabled: false },
+      session: { mfa_verified: true, mfa_pending: false, idle_expires_at: '2026-12-10T10:00:00Z', absolute_expires_at: '2026-12-10T20:00:00Z', reauth_at: null }, csrf_token: 't', permissions
+    }), { status: 200 })
+    if (path === '/api/v1/meta') return new Response(JSON.stringify({ display_timezone: 'Asia/Jakarta' }), { status: 200 })
+    if (path in handlers) {
+      const h = handlers[path]
+      return typeof h === 'number' ? new Response(JSON.stringify({ error: { code: 'internal_error', message: 'x', request_id: 'r' } }), { status: h }) : new Response(JSON.stringify(h), { status: 200 })
+    }
+    return new Response(JSON.stringify({ error: { code: 'not_found', message: 'x', request_id: 'r' } }), { status: 404 })
+  }))
+}
+function renderAt(path: string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><RouterProvider router={createMemoryRouter(routes, { initialEntries: [path] })} /></QueryClientProvider>)
+}
+beforeEach(() => { vi.unstubAllGlobals() })
+
+const page = <T,>(items: T[]) => ({ items, next_cursor: null })
+const vrfs = page([
+  { id: 'v1', name: 'Global', description: null, is_default: true, row_version: 1, prefix_count: 3, created_at: '2026-12-01T00:00:00Z' },
+  { id: 'v2', name: 'Manajemen', description: 'OOB', is_default: false, row_version: 1, prefix_count: 0, created_at: '2026-12-01T00:00:00Z' }
+])
+const pfx = (id: string, network: string, parent: string | null, over = {}) => ({
+  id, vrf_id: 'v1', vrf_name: 'Global', network, family: 4, site_id: null, site_code: null, parent_id: parent, status: 'active', role: null, description: null,
+  child_count: 0, address_count: 2, row_version: 1, created_at: '2026-12-01T00:00:00Z', ...over
+})
+
+describe('UtilizationPanel', () => {
+  const v6: PrefixUtilization = {
+    prefix_id: 'p', network: '2001:db8::/32', family: 6, size: '79228162514264337593543950336', excluded: '1', usable: '79228162514264337593543950335',
+    used: '3', reserved: '0', available: '79228162514264337593543950332', child_covered: '65536', child_count: 1, leaf: false, used_percent: 0
+  }
+  it('shows exact IPv6 digits and explains a parent prefix', () => {
+    render(<UtilizationPanel data={v6} />)
+    expect(screen.getByText((t, el) => el?.tagName === 'DD' && t.replace(/\D/g, '').startsWith('79228162514264337593543950336'))).toBeInTheDocument()
+    expect(screen.getAllByText(/× 10\^28/).length).toBeGreaterThan(0)
+    expect(screen.getByText(/Prefix induk/)).toBeInTheDocument()
+  })
+  it('shows a dash when the percentage is null and keeps real zeros', () => {
+    render(<UtilizationPanel data={{ ...v6, usable: '0', used: '0', available: '0', used_percent: null, leaf: true }} />)
+    expect(screen.getByText('—')).toBeInTheDocument()
+    expect(screen.queryByText(/Prefix induk/)).not.toBeInTheDocument()
+  })
+})
+
+describe('prefixes page', () => {
+  const data = { '/api/v1/ipam/vrfs': vrfs, '/api/v1/sites': page([]) }
+  it('indents children under their parent and offers allocation only on active leaves', async () => {
+    mockApi(write, { ...data, '/api/v1/ipam/prefixes': page([
+      pfx('a', '10.0.0.0/8', null, { child_count: 1 }), pfx('b', '10.1.0.0/16', 'a'), pfx('c', '10.2.0.0/16', null, { status: 'reserved' })]) })
+    renderAt('/ipam/prefixes')
+    const table = await screen.findByRole('table', { name: 'Prefix di VRF Global' })
+    const depth = (text: string) => within(table).getByText(text).closest('.tree-cell')?.getAttribute('data-depth')
+    expect(depth('10.0.0.0/8')).toBe('0')
+    expect(depth('10.1.0.0/16')).toBe('1')
+    expect(within(table).queryByRole('button', { name: 'Alokasikan alamat dari 10.0.0.0/8' })).not.toBeInTheDocument()
+    expect(within(table).getByRole('button', { name: 'Alokasikan alamat dari 10.1.0.0/16' })).toBeInTheDocument()
+    expect(within(table).queryByRole('button', { name: 'Alokasikan alamat dari 10.2.0.0/16' })).not.toBeInTheDocument()
+  })
+  it('loads utilization only for the row the user opens', async () => {
+    mockApi(read, { ...data, '/api/v1/ipam/prefixes': page([pfx('a', '10.0.0.0/24', null)]),
+      '/api/v1/ipam/prefixes/a/utilization': { prefix_id: 'a', network: '10.0.0.0/24', family: 4, size: '256', excluded: '2', usable: '254', used: '10', reserved: '4', available: '240', child_covered: '0', child_count: 0, leaf: true, used_percent: 5.51 } })
+    renderAt('/ipam/prefixes')
+    await userEvent.click(await screen.findByRole('button', { name: 'Utilisasi 10.0.0.0/24' }))
+    expect(await screen.findByText(/5,51%/)).toBeInTheDocument()
+    const calls = (fetch as unknown as { mock: { calls: string[][] } }).mock.calls.map(c => c[0])
+    expect(calls.filter(c => c?.includes('/utilization'))).toHaveLength(1)
+  })
+  it('hides every write control for a read-only user', async () => {
+    mockApi(read, { ...data, '/api/v1/ipam/prefixes': page([pfx('a', '10.0.0.0/24', null)]) })
+    renderAt('/ipam/prefixes')
+    await screen.findByRole('table', { name: 'Prefix di VRF Global' })
+    for (const name of [/Tambah prefix/, /Ubah prefix/, /Hapus prefix/, /Alokasikan/]) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+  })
+  it('shows empty and error states', async () => {
+    mockApi(read, { ...data, '/api/v1/ipam/prefixes': page([]) })
+    renderAt('/ipam/prefixes')
+    expect(await screen.findByText('Tidak ada prefix yang cocok dengan filter ini.')).toBeInTheDocument()
+  })
+  it('shows an error with retry', async () => {
+    mockApi(read, { ...data, '/api/v1/ipam/prefixes': 500 })
+    renderAt('/ipam/prefixes')
+    const alert = await screen.findByRole('alert')
+    expect(within(alert).getByRole('button', { name: 'Coba lagi' })).toBeInTheDocument()
+  })
+})
+
+describe('vlan and vrf page', () => {
+  it('protects the default VRF and shows Global for site-less VLANs', async () => {
+    mockApi(write, { '/api/v1/ipam/vrfs': vrfs, '/api/v1/sites': page([]),
+      '/api/v1/ipam/vlans': page([{ id: 'l1', site_id: null, site_code: null, vid: 100, name: 'servers', description: null, interface_count: 2, row_version: 1, created_at: '2026-12-01T00:00:00Z' }]) })
+    renderAt('/ipam/vlans')
+    const vrfTable = await screen.findByRole('table', { name: 'Daftar VRF' })
+    expect(within(vrfTable).getByRole('button', { name: 'Hapus VRF Global' })).toBeDisabled()
+    expect(within(vrfTable).getByRole('button', { name: 'Hapus VRF Manajemen' })).toBeEnabled()
+    expect(within(vrfTable).getByText('Bawaan')).toBeInTheDocument()
+    const vlanTable = await screen.findByRole('table', { name: 'Daftar VLAN' })
+    expect(within(vlanTable).getByText('Global')).toBeInTheDocument()
+  })
+  it('read-only users see no create, edit or delete buttons', async () => {
+    mockApi(read, { '/api/v1/ipam/vrfs': vrfs, '/api/v1/ipam/vlans': page([]), '/api/v1/sites': page([]) })
+    renderAt('/ipam/vlans')
+    await screen.findByRole('table', { name: 'Daftar VRF' })
+    expect(await screen.findByText('Belum ada VLAN dalam cakupan Anda.')).toBeInTheDocument()
+    for (const name of [/Tambah VRF/, /Tambah VLAN/, /Hapus VRF/, /Ubah VRF/]) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+  })
+})
+
+describe('addresses page', () => {
+  it('links the bound interface to its device and shows a dash when unbound', async () => {
+    const addr = (id: string, address: string, over = {}) => ({
+      id, vrf_id: 'v1', vrf_name: 'Global', prefix_id: 'p', prefix: '192.0.2.0/24', address, family: 4, status: 'active', description: null, site_id: null, site_code: null,
+      interface_id: null, interface_name: null, device_id: null, device_name: null, row_version: 1, created_at: '2026-12-01T00:00:00Z', ...over
+    })
+    mockApi(read, { '/api/v1/ipam/vrfs': vrfs, '/api/v1/sites': page([]), '/api/v1/ipam/prefixes': page([]),
+      '/api/v1/ipam/addresses': page([addr('a1', '192.0.2.1', { interface_id: 'i', interface_name: 'idrac', device_id: 'd1', device_name: 'srv-01' }), addr('a2', '192.0.2.2')]) })
+    renderAt('/ipam/addresses')
+    const table = await screen.findByRole('table', { name: 'Daftar alamat IP' })
+    expect(within(table).getByRole('link', { name: 'srv-01:idrac' })).toHaveAttribute('href', '/infrastructure/devices/d1')
+    expect(within(table).getAllByRole('cell').some(c => c.textContent === '—')).toBe(true)
+  })
+})
+
+describe('interface VLAN editor', () => {
+  it('blocks saving two untagged VLANs and shows addresses on the interface row', async () => {
+    const { InterfacesTab } = await import('./InterfacesTab')
+    const { MemoryRouter } = await import('react-router')
+    const iface = { id: 'i1', device_id: 'd1', name: 'eth0', kind: 'rj45', enabled: true, mac_address: null, speed_mbps: null, description: null, row_version: 1, cable: null,
+      addresses: [{ id: 'a1', address: '192.0.2.5', prefix: '192.0.2.0/24', status: 'active', vrf_name: 'Global' }], vlans: [] }
+    const vlan = (id: string, vid: number) => ({ id, site_id: null, site_code: null, vid, name: `v${vid}`, description: null, interface_count: 0, row_version: 1, created_at: '2026-12-01T00:00:00Z' })
+    mockApi(write, { '/api/v1/devices/d1/interfaces': page([iface]), '/api/v1/ipam/vlans': page([vlan('l1', 10), vlan('l2', 20)]) })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><MemoryRouter><InterfacesTab device={{ id: 'd1', name: 'srv-01', site_id: 's1' } as never} writable /></MemoryRouter></QueryClientProvider>)
+    expect(await screen.findByText('192.0.2.5')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Ubah VLAN antarmuka eth0' }))
+    const dialog = await screen.findByRole('dialog')
+    for (const vid of [10, 20]) {
+      await userEvent.click(await within(dialog).findByLabelText(new RegExp(`VLAN ${vid} `)))
+      await userEvent.selectOptions(within(dialog).getByLabelText(`Mode VLAN ${vid}`), 'untagged')
+    }
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('satu VLAN untagged')
+    expect(within(dialog).getByRole('button', { name: 'Simpan VLAN' })).toBeDisabled()
+  })
+})

@@ -3,9 +3,11 @@
 package httpapi
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net/url"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -554,7 +556,7 @@ func TestIPAMSiteIsolationAndPermissions(t *testing.T) {
 	expect(t, editor.do("POST", "/ipam/vlans", map[string]any{"vid": 7, "name": "global-by-editor"}), 403, "forbidden")
 	expect(t, editor.do("DELETE", "/ipam/vlans/"+gv, nil), 403, "forbidden")
 	// An address may not be created in another site's prefix through the editor either.
-	expect(t, editor.addr("10.51.0.20", nil), 404, "not_found")
+	expect(t, editor.addr("10.51.0.20", nil), 422, "address_no_prefix")
 	// Own site works end to end.
 	own := editor.allocate(pa, nil)
 	expect(t, own, 201, "")
@@ -687,5 +689,237 @@ func TestIPAMMutationsAreAudited(t *testing.T) {
 		if !got[want] {
 			t.Errorf("audit trail lacks %s", want)
 		}
+	}
+}
+
+// ---- Regression tests for the independent review of the first M3 commit ----
+
+func TestIPAMSiteWriterCannotTakeOverGlobalObjects(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	a := e.lab(admin, "TK-A")
+	editor := e.mkUser(admin, "editor.takeover", "inventory_admin", &a.site)
+	p24 := admin.prefix(t, "192.0.2.0/24", nil)
+	global10 := str(t, admin.addr("192.0.2.10", map[string]any{"status": "reserved"}), "id")
+	admin.prefix(t, "192.0.2.64/28", nil) // global child
+
+	// Enclosing a global address or a global child is refused and changes nothing.
+	expect(t, editor.do("POST", "/ipam/prefixes", map[string]any{"network": "192.0.2.0/28", "site_id": a.site}), 403, "forbidden")
+	expect(t, editor.do("POST", "/ipam/prefixes", map[string]any{"network": "192.0.2.64/27", "site_id": a.site}), 403, "forbidden")
+	if n := e.sqlCount(`SELECT count(*) FROM prefixes WHERE site_id IS NOT NULL`); n != 0 {
+		t.Fatalf("a refused request created %d prefixes", n)
+	}
+	r := admin.do("GET", "/ipam/addresses/"+global10, nil)
+	if r.body["site_id"] != nil || r.body["prefix_id"] != p24 {
+		t.Fatalf("the global address was touched: %s", r.raw)
+	}
+	// Without foreign objects inside, the site prefix is fine, and the hidden global parent is not revealed.
+	ok := editor.do("POST", "/ipam/prefixes", map[string]any{"network": "192.0.2.128/28", "site_id": a.site})
+	expect(t, ok, 201, "")
+	if ok.body["parent_id"] != nil {
+		t.Fatalf("the id of an unreadable parent leaked: %s", ok.raw)
+	}
+	for _, it := range items(t, editor.do("GET", "/ipam/prefixes", nil)) {
+		if it["parent_id"] != nil {
+			t.Fatalf("list leaked a parent id: %v", it)
+		}
+	}
+	if got := admin.do("GET", "/ipam/prefixes/"+str(t, ok, "id"), nil); got.body["parent_id"] != p24 {
+		t.Fatalf("admin must still see the parent: %s", got.raw)
+	}
+}
+
+func TestIPAMNoDataDependentAnswersBeforePermission(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	a, b := e.lab(admin, "NA-A"), e.lab(admin, "NA-B")
+	serverType, _ := e.types(admin)
+	devA, _ := admin.device(a, serverType, "dev-na-a")
+	devB, _ := admin.device(b, serverType, "dev-na-b")
+	admin.prefix(t, "10.70.0.0/24", map[string]any{"site_id": b.site})
+	admin.prefix(t, "10.71.0.0/24", nil)
+	admin.prefix(t, "10.72.0.0/24", map[string]any{"site_id": a.site})
+	ifA := ifaceIDs(t, admin, devA)["idrac"]
+	ifB := ifaceIDs(t, admin, devB)["idrac"]
+
+	// A user with no grants learns nothing; a viewer gets an audited 403.
+	nobody := e.client()
+	u := admin.do("POST", "/users", map[string]string{"username": "nobody.ipam", "display_name": "n", "temporary_password": "FAKE_PASSWORD_tmp_001"})
+	expect(t, u, 201, "")
+	expect(t, nobody.login("nobody.ipam", "FAKE_PASSWORD_tmp_001"), 200, "")
+	expect(t, nobody.do("POST", "/auth/password", map[string]string{"current_password": "FAKE_PASSWORD_tmp_001", "new_password": "FAKE_PASSWORD_new_001"}), 204, "")
+	viewer := e.mkUser(admin, "viewer.na", "viewer", &a.site)
+	for _, addr := range []string{"10.9.9.9", "10.70.0.5", "10.71.0.5"} {
+		expect(t, nobody.addr(addr, nil), 404, "not_found")
+		expect(t, viewer.addr(addr, nil), 403, "forbidden")
+	}
+
+	// A site editor cannot tell "no prefix" from "a prefix I cannot see".
+	editor := e.mkUser(admin, "editor.na", "inventory_admin", &a.site)
+	var messages []string
+	for _, addr := range []string{"10.9.9.9", "10.70.0.5", "10.71.0.5"} {
+		r := editor.addr(addr, nil)
+		expect(t, r, 422, "address_no_prefix")
+		messages = append(messages, r.raw[:strings.Index(r.raw, "request_id")])
+	}
+	if messages[0] != messages[1] || messages[1] != messages[2] {
+		t.Fatalf("answers differ and leak: %v", messages)
+	}
+	// Interfaces of other sites answer like missing ones and are not locked or described.
+	expect(t, editor.addr("10.72.0.5", map[string]any{"interface_id": ifB}), 422, "validation_failed")
+	expect(t, editor.addr("10.72.0.5", map[string]any{"interface_id": "00000000-0000-0000-0000-000000000009"}), 422, "validation_failed")
+	expect(t, editor.addr("10.72.0.5", map[string]any{"interface_id": ifA}), 201, "")
+}
+
+// An address must never end up bound to a device that is being archived.
+func TestIPAMArchiveVersusBindRace(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	l := e.lab(admin, "RACE")
+	serverType, _ := e.types(admin)
+	p := admin.prefix(t, "10.80.0.0/24", map[string]any{"site_id": l.site})
+	for i := 0; i < 12; i++ {
+		dev, v := admin.device(l, serverType, fmt.Sprintf("race-%02d", i))
+		iface := ifaceIDs(t, admin, dev)["idrac"]
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		var archive, bind resp
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			archive = admin.do("POST", "/devices/"+dev+"/archive", map[string]any{"row_version": v, "reason": "race"})
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			bind = admin.allocate(p, map[string]any{"interface_id": iface})
+		}()
+		close(start)
+		wg.Wait()
+		if archive.status >= 500 || bind.status >= 500 {
+			t.Fatalf("round %d: archive %d %s / bind %d %s", i, archive.status, archive.raw, bind.status, bind.raw)
+		}
+	}
+	if n := e.sqlCount(`SELECT count(*) FROM devices d WHERE d.archived_at IS NOT NULL AND EXISTS (
+		SELECT 1 FROM ip_addresses a JOIN interfaces i ON i.id = a.interface_id WHERE i.device_id = d.id)`); n != 0 {
+		t.Fatalf("%d archived devices still carry addresses", n)
+	}
+}
+
+func TestIPAMInterfaceListNeverTruncates(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	l := e.lab(admin, "BIG")
+	serverType, _ := e.types(admin)
+	dev, _ := admin.device(l, serverType, "big-switch")
+	for i := 1; i <= 25; i++ {
+		expect(t, admin.do("POST", "/devices/"+dev+"/interfaces", map[string]any{"name": fmt.Sprintf("xe-0/0/%d", i), "kind": "sfp_plus"}), 201, "")
+	}
+	ctx := contextBackground()
+	if _, err := e.admin.Exec(ctx, `INSERT INTO vlans (site_id, vid, name) SELECT $1, g, 'v' || g FROM generate_series(1, 200) g`, l.site); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.admin.Exec(ctx, `INSERT INTO interface_vlans (interface_id, vlan_id, mode)
+		SELECT i.id, v.id, 'tagged' FROM interfaces i CROSS JOIN vlans v WHERE i.device_id = $1 AND v.site_id = $2`, dev, l.site); err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	for _, it := range items(t, admin.do("GET", "/devices/"+dev+"/interfaces", nil)) {
+		total += len(it["vlans"].([]any))
+	}
+	if total != 27*200 {
+		t.Fatalf("the list returned %d memberships, want %d: it must never cut data silently", total, 27*200)
+	}
+}
+
+func TestIPAMUnbindingMayNotMakeAnAddressGlobal(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	a := e.lab(admin, "UB-A")
+	serverType, _ := e.types(admin)
+	dev, _ := admin.device(a, serverType, "ub-dev")
+	iface := ifaceIDs(t, admin, dev)["eth0"]
+	global := admin.prefix(t, "10.90.0.0/24", nil)
+	r := admin.allocate(global, map[string]any{"interface_id": iface})
+	expect(t, r, 201, "")
+	id := str(t, r, "id")
+	editor := e.mkUser(admin, "editor.unbind", "inventory_admin", &a.site)
+	// The owner sees it (it is on their interface) and gets a clear answer, not a misleading 404.
+	expect(t, editor.do("GET", "/ipam/addresses/"+id, nil), 200, "")
+	expect(t, editor.do("PATCH", "/ipam/addresses/"+id, map[string]any{"row_version": 1, "interface_id": nil}), 409, "address_would_become_global")
+	u := admin.do("PATCH", "/ipam/addresses/"+id, map[string]any{"row_version": 1, "interface_id": nil})
+	expect(t, u, 200, "")
+	if u.body["site_id"] != nil {
+		t.Fatal(u.raw)
+	}
+}
+
+func TestIPAMCountsOnlyCoverTheCallersScope(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	a, b := e.lab(admin, "CN-A"), e.lab(admin, "CN-B")
+	serverType, _ := e.types(admin)
+	devA, _ := admin.device(a, serverType, "cn-a")
+	devB, _ := admin.device(b, serverType, "cn-b")
+	admin.prefix(t, "10.91.0.0/24", map[string]any{"site_id": a.site})
+	admin.prefix(t, "10.92.0.0/24", map[string]any{"site_id": b.site})
+	admin.prefix(t, "10.93.0.0/24", nil)
+	g := expect2(t, admin.do("POST", "/ipam/vlans", map[string]any{"vid": 300, "name": "shared"}))
+	for _, d := range []string{devA, devB} {
+		expect(t, admin.do("PUT", "/interfaces/"+ifaceIDs(t, admin, d)["eth0"]+"/vlans", map[string]any{"vlans": []map[string]any{{"vlan_id": g, "mode": "tagged"}}}), 200, "")
+	}
+	editor := e.mkUser(admin, "editor.counts", "inventory_admin", &a.site)
+	count := func(c *client) (prefixes, ifaces int) {
+		for _, v := range items(t, c.do("GET", "/ipam/vrfs", nil)) {
+			if v["is_default"] == true {
+				prefixes = int(v["prefix_count"].(float64))
+			}
+		}
+		for _, v := range items(t, c.do("GET", "/ipam/vlans", nil)) {
+			if v["id"] == g {
+				ifaces = int(v["interface_count"].(float64))
+			}
+		}
+		return
+	}
+	if p, i := count(admin); p != 3 || i != 2 {
+		t.Fatalf("admin counts %d prefixes, %d interfaces", p, i)
+	}
+	if p, i := count(editor); p != 1 || i != 1 {
+		t.Fatalf("a site user must only count their own scope, got %d prefixes, %d interfaces", p, i)
+	}
+}
+
+func TestIPAMParentUtilizationNeverExceedsTheDenominator(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	parent := admin.prefix(t, "198.18.0.0/30", nil)
+	admin.prefix(t, "198.18.0.0/31", nil)
+	admin.prefix(t, "198.18.0.2/31", nil)
+	for _, a := range []string{"198.18.0.0", "198.18.0.1", "198.18.0.2", "198.18.0.3"} {
+		expect(t, admin.addr(a, nil), 201, "")
+	}
+	u := admin.do("GET", "/ipam/prefixes/"+parent+"/utilization", nil)
+	expect(t, u, 200, "")
+	if u.body["usable"] != "2" || u.body["used"] != "2" || u.body["available"] != "0" {
+		t.Fatalf("parent utilization: %s", u.raw)
+	}
+	if pct, _ := u.body["used_percent"].(float64); pct != 100 {
+		t.Fatalf("used_percent = %v, want 100", u.body["used_percent"])
+	}
+}
+
+func TestIPAMCraftedCursorsAreRejectedNotCrashed(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	admin.prefix(t, "192.0.2.0/24", nil)
+	id := "00000000-0000-0000-0000-000000000001"
+	for path, key := range map[string]string{
+		"/ipam/prefixes":  "10.0.0.5/8",
+		"/ipam/addresses": "fe80::1%eth0",
+	} {
+		cur := base64.RawURLEncoding.EncodeToString([]byte(key + "\x00" + id))
+		expect(t, admin.do("GET", path+"?cursor="+url.QueryEscape(cur), nil), 422, "validation_failed")
 	}
 }

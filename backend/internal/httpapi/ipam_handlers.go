@@ -65,6 +65,27 @@ func (a *api) needGlobalWrite(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
+// readScope is the caller's inventory.read scope, for queries that count or filter by site.
+func (a *api) readScope(r *http.Request) (bool, []uuid.UUID) {
+	_, p := authFrom(r.Context())
+	sc := p.ScopeFor(auth.PermInventoryRead)
+	return sc.All, nonNil(sc.Sites)
+}
+
+// needAnyWrite stops callers with no write grant at all before any data-dependent answer.
+func (a *api) needAnyWrite(w http.ResponseWriter, r *http.Request) bool {
+	_, p := authFrom(r.Context())
+	if p.CanAnywhere(auth.PermInventoryWrite) {
+		return true
+	}
+	if !p.CanAnywhere(auth.PermInventoryRead) {
+		notFound(w, r)
+		return false
+	}
+	a.deny(w, r, auth.PermInventoryWrite, nil)
+	return false
+}
+
 // txError is a deliberate answer produced inside a transaction.
 type txError struct {
 	status  int
@@ -97,7 +118,6 @@ var ipamConflicts = []dbConflict{
 	{"23514", "vlan_site_mismatch", "vlan_site_mismatch", "The VLAN belongs to another site than the interface."},
 	{"23514", "vrf_default_protected", "vrf_default_protected", "The default VRF cannot be deleted or changed this way."},
 	{"23503", "ip_addresses_interface_fk", "interface_changed", "The interface was changed or removed. Reload and try again."},
-	{"23503", "interface_vlans_vlan_id_fkey", "vlan_in_use", "The VLAN is attached to interfaces."},
 }
 
 // finishIPAM writes the success body or maps a transaction error, including
@@ -159,7 +179,8 @@ func (a *api) listVrfs(w http.ResponseWriter, r *http.Request) {
 		a.deny(w, r, auth.PermInventoryRead, nil)
 		return
 	}
-	rows, err := a.d.Auth.Queries().ListVrfs(r.Context())
+	all, sites := a.readScope(r)
+	rows, err := a.d.Auth.Queries().ListVrfs(r.Context(), store.ListVrfsParams{AllSites: all, SiteIds: sites})
 	if err != nil {
 		a.internal(w, r, err)
 		return
@@ -318,6 +339,15 @@ func idStr(id *uuid.UUID) *string {
 	return &s
 }
 
+// prefixDTO hides the parent id when the caller cannot read the parent (a global or other-site prefix).
+func (a *api) prefixDTO(r *http.Request, m store.PrefixViewRow) prefixDTO {
+	d := toPrefixDTO(m)
+	if m.ParentID != nil && !a.readable(r, m.ParentSiteID) {
+		d.ParentID = nil
+	}
+	return d
+}
+
 func toPrefixDTO(m store.PrefixViewRow) prefixDTO {
 	fam := 4
 	if m.Network.Addr().Is6() {
@@ -385,7 +415,7 @@ func (a *api) listPrefixes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if key != "" {
-		if _, err := netip.ParsePrefix(key); err != nil {
+		if _, err := ipam.ParsePrefix(key); err != nil {
 			invalid(w, r, "cursor", "The cursor is not valid. Start again from the first page.")
 			return
 		}
@@ -405,9 +435,9 @@ func (a *api) listPrefixes(w http.ResponseWriter, r *http.Request) {
 			out.NextCursor = &c
 			break
 		}
-		out.Items = append(out.Items, toPrefixDTO(store.PrefixViewRow{ID: m.ID, VrfID: m.VrfID, VrfName: m.VrfName, Network: m.Network, SiteID: m.SiteID,
+		out.Items = append(out.Items, a.prefixDTO(r, store.PrefixViewRow{ID: m.ID, VrfID: m.VrfID, VrfName: m.VrfName, Network: m.Network, SiteID: m.SiteID,
 			SiteCode: m.SiteCode, ParentID: m.ParentID, Status: m.Status, Role: m.Role, Description: m.Description, RowVersion: m.RowVersion,
-			CreatedAt: m.CreatedAt, ChildCount: m.ChildCount, AddressCount: m.AddressCount}))
+			CreatedAt: m.CreatedAt, ChildCount: m.ChildCount, AddressCount: m.AddressCount, ParentSiteID: m.ParentSiteID}))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -431,7 +461,7 @@ func (a *api) loadPrefix(w http.ResponseWriter, r *http.Request) (store.PrefixVi
 
 func (a *api) getPrefix(w http.ResponseWriter, r *http.Request) {
 	if m, ok := a.loadPrefix(w, r); ok {
-		writeJSON(w, http.StatusOK, toPrefixDTO(m))
+		writeJSON(w, http.StatusOK, a.prefixDTO(r, m))
 	}
 }
 
@@ -544,6 +574,26 @@ func (a *api) createPrefix(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		// Creating a prefix re-points existing children and addresses. The caller may only do that to objects
+		// they can write; otherwise a site writer could take over global ones (ADR-0006 item 1).
+		_, pr := authFrom(r.Context())
+		wsc := pr.ScopeFor(auth.PermInventoryWrite)
+		foreign, err := q.CountForeignReparentChildren(r.Context(), store.CountForeignReparentChildrenParams{VrfID: vrfID, Network: net, OldParent: parentID,
+			AllSites: wsc.All, SiteIds: nonNil(wsc.Sites)})
+		if err != nil {
+			return err
+		}
+		if parentID != nil {
+			n, err := q.CountForeignReparentAddresses(r.Context(), store.CountForeignReparentAddressesParams{VrfID: vrfID, OldPrefix: *parentID, Network: net,
+				AllSites: wsc.All, SiteIds: nonNil(wsc.Sites)})
+			if err != nil {
+				return err
+			}
+			foreign += n
+		}
+		if foreign > 0 {
+			return &txError{http.StatusForbidden, "forbidden", "This prefix would enclose objects outside your write scope.", nil}
+		}
 		// Keep "parent = most specific container": move what now lies inside the new prefix under it.
 		if _, err := q.ReparentChildPrefixes(r.Context(), store.ReparentChildPrefixesParams{NewParent: created.ID, VrfID: vrfID, Network: net, OldParent: parentID}); err != nil {
 			return err
@@ -558,7 +608,7 @@ func (a *api) createPrefix(w http.ResponseWriter, r *http.Request) {
 		}
 		return a.recordAudit(r, q, "prefixes.create", "prefix", created.ID, siteID, map[string]any{"network": net.String(), "vrf_id": vrfID.String()})
 	})
-	a.finishIPAM(w, r, err, http.StatusCreated, func() any { return toPrefixDTO(out) })
+	a.finishIPAM(w, r, err, http.StatusCreated, func() any { return a.prefixDTO(r, out) })
 }
 
 type updatePrefixRequest struct {
@@ -612,7 +662,7 @@ func (a *api) updatePrefix(w http.ResponseWriter, r *http.Request) {
 		}
 		return a.recordAudit(r, q, "prefixes.update", "prefix", cur.ID, cur.SiteID, map[string]any{"network": cur.Network.String(), "status": status})
 	})
-	a.finishIPAM(w, r, err, http.StatusOK, func() any { return toPrefixDTO(out) })
+	a.finishIPAM(w, r, err, http.StatusOK, func() any { return a.prefixDTO(r, out) })
 }
 
 func (a *api) deletePrefix(w http.ResponseWriter, r *http.Request) {
