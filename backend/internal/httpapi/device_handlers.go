@@ -220,10 +220,15 @@ func (a *api) createDevice(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		ifaces, err := q.InstantiateInterfaceTemplates(r.Context(), store.InstantiateInterfaceTemplatesParams{DeviceID: d.ID, SiteID: siteID, TypeID: typ.ID})
+		if err != nil {
+			return err
+		}
 		if out, err = q.DeviceView(r.Context(), d.ID); err != nil {
 			return err
 		}
-		return a.recordAudit(r, q, "devices.create", "device", d.ID, &siteID, map[string]any{"name": d.Name, "asset_tag": d.AssetTag, "type_id": typ.ID.String()})
+		return a.recordAudit(r, q, "devices.create", "device", d.ID, &siteID,
+			map[string]any{"name": d.Name, "asset_tag": d.AssetTag, "type_id": typ.ID.String(), "interfaces": len(ifaces)})
 	})
 	if deviceUniqueConflict(w, r, err) {
 		return

@@ -27,6 +27,23 @@ type AuditEvent struct {
 	Details       []byte      `json:"details"`
 }
 
+type Cable struct {
+	ID         uuid.UUID `json:"id"`
+	SiteID     uuid.UUID `json:"site_id"`
+	Label      *string   `json:"label"`
+	Status     string    `json:"status"`
+	RowVersion int32     `json:"row_version"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+type CableEndpoint struct {
+	CableID     uuid.UUID `json:"cable_id"`
+	Side        string    `json:"side"`
+	InterfaceID uuid.UUID `json:"interface_id"`
+	SiteID      uuid.UUID `json:"site_id"`
+}
+
 type Device struct {
 	ID             uuid.UUID  `json:"id"`
 	Name           string     `json:"name"`
@@ -66,6 +83,21 @@ type DeviceTypeInterfaceTemplate struct {
 	Kind         string    `json:"kind"`
 	SpeedMbps    *int32    `json:"speed_mbps"`
 	CreatedAt    time.Time `json:"created_at"`
+}
+
+type Interface struct {
+	ID          uuid.UUID `json:"id"`
+	DeviceID    uuid.UUID `json:"device_id"`
+	SiteID      uuid.UUID `json:"site_id"`
+	Name        string    `json:"name"`
+	Kind        string    `json:"kind"`
+	Enabled     bool      `json:"enabled"`
+	MacAddress  *string   `json:"mac_address"`
+	SpeedMbps   *int32    `json:"speed_mbps"`
+	Description *string   `json:"description"`
+	RowVersion  int32     `json:"row_version"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 type InventoryImport struct {

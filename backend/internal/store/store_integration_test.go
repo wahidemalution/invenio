@@ -104,3 +104,66 @@ func TestRuntimeRoleCannotModifySchemaIdentity(t *testing.T) {
 		t.Fatal("api role must not create tables")
 	}
 }
+
+// Migrating from the previous schema must keep existing rows (the plan asks
+// for clean and prior-schema runs). The M2 migrations are rolled back to the
+// M1 schema, M1-era rows are written, then everything is applied again.
+func TestMigrateFromPriorSchemaKeepsData(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	url := testDatabaseURL(t)
+	if _, err := MigrateUp(ctx, url); err != nil {
+		t.Fatal(err)
+	}
+	p, db, err := newProvider(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := p.DownTo(ctx, 2); err != nil {
+		t.Fatalf("down to the M1 schema: %v", err)
+	}
+	pool, err := Open(ctx, url, "dcim-test-prior")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	for _, tbl := range []string{"racks", "devices", "interfaces", "cables"} {
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_tables WHERE tablename = $1`, tbl).Scan(&n); err != nil || n != 0 {
+			t.Fatalf("table %s should not exist at schema version 2 (n=%d err=%v)", tbl, n, err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `TRUNCATE sites, users CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO sites (code, name) VALUES ('PRIOR-1', 'Existing site')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO users (username, display_name, password_hash) VALUES ('prior.user', 'Prior', 'x')`); err != nil {
+		t.Fatal(err)
+	}
+
+	applied, err := MigrateUp(ctx, url)
+	if err != nil {
+		t.Fatalf("migrate up from the prior schema: %v", err)
+	}
+	if len(applied) != 3 {
+		t.Fatalf("expected the three M2 migrations to apply, got %d", len(applied))
+	}
+	var half bool
+	if err := pool.QueryRow(ctx, `SELECT allow_half_depth FROM sites WHERE code = 'PRIOR-1'`).Scan(&half); err != nil || half {
+		t.Fatalf("existing site must survive with the conservative default (half=%v err=%v)", half, err)
+	}
+	var users int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE username = 'prior.user'`).Scan(&users); err != nil || users != 1 {
+		t.Fatalf("existing user lost (n=%d err=%v)", users, err)
+	}
+	// The new tables accept data tied to the old rows.
+	if _, err := pool.Exec(ctx, `INSERT INTO rooms (site_id, code, name) SELECT id, 'R1', 'Room' FROM sites WHERE code = 'PRIOR-1'`); err != nil {
+		t.Fatalf("M2 tables unusable after upgrade: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `TRUNCATE sites, users CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+}

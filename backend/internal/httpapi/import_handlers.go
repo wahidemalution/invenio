@@ -713,6 +713,9 @@ func (a *api) applyImportRow(r *http.Request, tx pgx.Tx, p *auth.Principal, row 
 				return err
 			}
 			outcome = "created"
+			if _, err := sq.InstantiateInterfaceTemplates(ctx, store.InstantiateInterfaceTemplatesParams{DeviceID: dev.ID, SiteID: plan.site.ID, TypeID: plan.typ.ID}); err != nil {
+				return err
+			}
 			if err := a.recordAudit(r, sq, "devices.create", "device", dev.ID, &plan.site.ID, map[string]any{"name": dev.Name, "source": "import"}); err != nil {
 				return err
 			}

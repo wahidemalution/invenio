@@ -378,6 +378,14 @@ func (s *Service) ArchiveDevice(ctx context.Context, in ArchiveInput, inTx func(
 		if dev.RowVersion != in.ExpectedVersion {
 			return errStale
 		}
+		cables, err := q.CountDeviceCables(ctx, dev.ID)
+		if err != nil {
+			return err
+		}
+		if cables > 0 {
+			return newErr(KindConflict, "device_has_cables", "Disconnect the device's cables before archiving it.",
+				map[string]any{"cable_count": cables})
+		}
 		pl, err := q.GetPlacementByDeviceForUpdate(ctx, dev.ID)
 		placed := err == nil
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {

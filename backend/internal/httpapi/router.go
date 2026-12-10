@@ -188,6 +188,17 @@ func (a *api) mount(r chi.Router) {
 			r.Post("/devices/{deviceID}/release-placement", a.releasePlacement)
 			r.Get("/devices/{deviceID}/placement-history", a.devicePlacementHistory)
 
+			r.Get("/devices/{deviceID}/interfaces", a.listDeviceInterfaces)
+			r.Post("/devices/{deviceID}/interfaces", a.createInterface)
+			r.Post("/devices/{deviceID}/interfaces/apply-template", a.applyInterfaceTemplates)
+			r.Patch("/interfaces/{interfaceID}", a.updateInterface)
+			r.Delete("/interfaces/{interfaceID}", a.deleteInterface)
+			r.Get("/cables", a.listCables)
+			r.Post("/cables", a.createCable)
+			r.Get("/cables/{cableID}", a.getCable)
+			r.Patch("/cables/{cableID}", a.updateCable)
+			r.Delete("/cables/{cableID}", a.deleteCable)
+
 			r.Post("/imports/inventory", a.stageInventoryImport)
 			r.Get("/imports/{importID}", a.getInventoryImport)
 			r.Post("/imports/{importID}/commit", a.commitInventoryImport)

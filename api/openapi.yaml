@@ -854,6 +854,151 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/InventoryImport' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/devices/{deviceID}/interfaces:
+    parameters:
+      - { name: deviceID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [devices]
+      operationId: listDeviceInterfaces
+      summary: Every interface of a device (at most 512), naturally sorted, with its cable and peer
+      responses:
+        '200':
+          description: All interfaces; next_cursor is always null.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InterfacePage' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [devices]
+      operationId: createInterface
+      summary: Add an interface (inventory.write for the site)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateInterfaceRequest' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Interface' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/devices/{deviceID}/interfaces/apply-template:
+    parameters:
+      - { name: deviceID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [devices]
+      operationId: applyInterfaceTemplates
+      summary: Add the device type's interface templates that are missing by name. Safe to repeat.
+      responses:
+        '200':
+          description: Number of interfaces created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [created]
+                properties:
+                  created: { type: integer }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/interfaces/{interfaceID}:
+    parameters:
+      - { name: interfaceID, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [devices]
+      operationId: updateInterface
+      summary: Versioned interface update
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateInterfaceRequest' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Interface' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [devices]
+      operationId: deleteInterface
+      summary: Delete an interface. 409 interface_connected while it has a cable.
+      responses:
+        '204': { description: Deleted. }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/cables:
+    get:
+      tags: [infrastructure]
+      operationId: listCables
+      summary: Cables in scope
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - { name: site_id, in: query, schema: { type: string, format: uuid } }
+        - { name: device_id, in: query, description: Cables with an end on this device., schema: { type: string, format: uuid } }
+        - { name: status, in: query, schema: { type: string, enum: [planned, connected] } }
+      responses:
+        '200':
+          description: Page of cables ordered by label.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CablePage' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [infrastructure]
+      operationId: createCable
+      summary: Connect two interfaces of the same site. 409 interface_connected, 422 cable_cross_site.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateCableRequest' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cable' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/cables/{cableID}:
+    parameters:
+      - { name: cableID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [infrastructure]
+      operationId: getCable
+      summary: One cable
+      responses:
+        '200':
+          description: Cable.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cable' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [infrastructure]
+      operationId: updateCable
+      summary: Versioned label and status change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateCableRequest' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cable' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [infrastructure]
+      operationId: deleteCable
+      summary: Disconnect and remove the cable; the change stays in the audit trail
+      responses:
+        '204': { description: Removed. }
+        default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     session:
@@ -1512,3 +1657,132 @@ components:
       properties:
         idempotency_key: { type: string, minLength: 8, maxLength: 128 }
         rows: { type: array, maxItems: 500, items: { type: integer }, description: Row numbers to apply; omit to apply every valid row. }
+    CablePeer:
+      type: object
+      required: [interface_id, interface_name, device_id, device_name]
+      properties:
+        interface_id: { type: string, format: uuid }
+        interface_name: { type: string }
+        device_id: { type: string, format: uuid }
+        device_name: { type: string }
+    InterfaceCable:
+      type: object
+      required: [id, label, status, peer]
+      properties:
+        id: { type: string, format: uuid }
+        label: { type: [string, 'null'] }
+        status: { type: string, enum: [planned, connected] }
+        peer: { oneOf: [{ $ref: '#/components/schemas/CablePeer' }, { type: 'null' }] }
+    Interface:
+      type: object
+      required: [id, device_id, name, kind, enabled, mac_address, speed_mbps, description, row_version, cable]
+      properties:
+        id: { type: string, format: uuid }
+        device_id: { type: string, format: uuid }
+        name: { type: string }
+        kind: { type: string, enum: [rj45, sfp, sfp_plus, sfp28, qsfp_plus, qsfp28, bmc, console, other] }
+        enabled: { type: boolean, description: Intended state set by an operator. Observed operational state is not recorded yet. }
+        mac_address: { type: [string, 'null'], description: Lowercase aa:bb:cc:dd:ee:ff. }
+        speed_mbps: { type: [integer, 'null'] }
+        description: { type: [string, 'null'] }
+        row_version: { type: integer }
+        cable: { oneOf: [{ $ref: '#/components/schemas/InterfaceCable' }, { type: 'null' }] }
+    InterfacePage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Interface' } }
+        next_cursor: { type: [string, 'null'] }
+    CreateInterfaceRequest:
+      type: object
+      additionalProperties: false
+      required: [name, kind]
+      properties:
+        name: { type: string, maxLength: 64 }
+        kind: { type: string, enum: [rj45, sfp, sfp_plus, sfp28, qsfp_plus, qsfp28, bmc, console, other] }
+        enabled: { type: boolean, default: true }
+        mac_address: { type: [string, 'null'] }
+        speed_mbps: { type: [integer, 'null'], minimum: 1 }
+        description: { type: [string, 'null'], maxLength: 200 }
+    UpdateInterfaceRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version]
+      properties:
+        row_version: { type: integer }
+        name: { type: string }
+        kind: { type: string, enum: [rj45, sfp, sfp_plus, sfp28, qsfp_plus, qsfp28, bmc, console, other] }
+        enabled: { type: boolean }
+        mac_address: { type: [string, 'null'] }
+        speed_mbps: { type: [integer, 'null'] }
+        description: { type: [string, 'null'] }
+    CableEnd:
+      type: object
+      required: [interface_id, interface_name, device_id, device_name]
+      properties:
+        interface_id: { type: string, format: uuid }
+        interface_name: { type: string }
+        device_id: { type: string, format: uuid }
+        device_name: { type: string }
+    Cable:
+      type: object
+      required: [id, site_id, label, status, row_version, a, b, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        site_id: { type: string, format: uuid }
+        label: { type: [string, 'null'] }
+        status: { type: string, enum: [planned, connected] }
+        row_version: { type: integer }
+        a: { $ref: '#/components/schemas/CableEnd' }
+        b: { $ref: '#/components/schemas/CableEnd' }
+        created_at: { type: string, format: date-time }
+    CablePage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Cable' } }
+        next_cursor: { type: [string, 'null'] }
+    CreateCableRequest:
+      type: object
+      additionalProperties: false
+      required: [a_interface_id, b_interface_id]
+      properties:
+        a_interface_id: { type: string, format: uuid }
+        b_interface_id: { type: string, format: uuid }
+        label: { type: [string, 'null'], maxLength: 100 }
+        status: { type: string, enum: [planned, connected], default: connected }
+    UpdateCableRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version]
+      properties:
+        row_version: { type: integer }
+        label: { type: [string, 'null'] }
+        status: { type: string, enum: [planned, connected] }
+    RackOccupiedDetails:
+      type: object
+      description: |
+        `error.details` of a 409 `rack_occupied` answer from placements and
+        reservations. Other stable 409/422 codes in this API: rack_code_taken,
+        room_code_taken, asset_tag_taken, serial_taken, device_name_taken,
+        device_type_taken, device_type_in_use, rack_has_occupancy, rack_not_empty,
+        placement_release_required, device_archived, device_has_cables,
+        interface_connected, interface_name_taken, cable_label_taken,
+        cable_cross_site, stale_version, import_already_committed, import_expired.
+      required: [rack_id, start_u, height_u, conflicts]
+      properties:
+        rack_id: { type: string, format: uuid }
+        start_u: { type: integer }
+        height_u: { type: integer }
+        conflicts:
+          type: array
+          items:
+            type: object
+            required: [face, start_u, end_u]
+            properties:
+              face: { type: string, enum: [front, rear] }
+              start_u: { type: integer }
+              end_u: { type: integer, description: Inclusive. }
+              device_id: { type: string, format: uuid }
+              device_name: { type: string }
+              reservation_reason: { type: string }
