@@ -8,8 +8,18 @@ import { can, RequireSession, useSession } from '@/features/auth/session'
 import { AccountPage } from '@/features/account/AccountPage'
 import { UserDetailPage, UsersPage } from '@/features/users/UsersPage'
 import { AuditPage } from '@/features/audit/AuditPage'
+import { SitesPage } from '@/features/inventory/SitesPage'
+import { RacksPage } from '@/features/inventory/RacksPage'
+import { RackDetailPage } from '@/features/inventory/RackDetailPage'
+import { DevicesPage } from '@/features/inventory/DevicesPage'
+import { DeviceDetailPage } from '@/features/inventory/DeviceDetailPage'
+import { ConnectionsPage } from '@/features/inventory/ConnectionsPage'
+import { DeviceTypesPage } from '@/features/inventory/DeviceTypesPage'
 
-const built = new Set(['/overview', '/settings/account', '/settings/users', '/settings/audit'])
+export const built = new Set([
+  '/overview', '/settings/account', '/settings/users', '/settings/audit',
+  '/infrastructure/sites', '/infrastructure/racks', '/infrastructure/devices', '/infrastructure/device-types', '/infrastructure/connections'
+])
 
 /** Friendly 403 view; the API enforces the same permission. */
 function RequirePermission({ anyOf }: { anyOf: string[] }) {
@@ -38,6 +48,15 @@ export const routes: RouteObject[] = [
         ] },
         { element: <RequirePermission anyOf={['audit.read', 'audit.read_site']} />, children: [
           { path: 'settings/audit', element: <AuditPage /> }
+        ] },
+        { element: <RequirePermission anyOf={['inventory.read']} />, children: [
+          { path: 'infrastructure/sites', element: <SitesPage /> },
+          { path: 'infrastructure/racks', element: <RacksPage /> },
+          { path: 'infrastructure/racks/:rackId', element: <RackDetailPage /> },
+          { path: 'infrastructure/devices', element: <DevicesPage /> },
+          { path: 'infrastructure/devices/:deviceId', element: <DeviceDetailPage /> },
+          { path: 'infrastructure/device-types', element: <DeviceTypesPage /> },
+          { path: 'infrastructure/connections', element: <ConnectionsPage /> }
         ] },
         ...navItems.filter(item => !built.has(item.to)).map(item => ({ path: item.to.slice(1), element: <PlannedPage /> })),
         { path: '*', element: <NotFoundPage /> }

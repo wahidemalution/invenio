@@ -3,7 +3,7 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { routes } from './router'
+import { built, routes } from './router'
 import { navItems } from './navigation'
 import { safeNext } from '@/features/auth/LoginPage'
 
@@ -64,7 +64,7 @@ describe('app shell', () => {
 
   it('every nav route resolves to a page, not the 404 view', async () => {
     mockFetch({})
-    for (const item of navItems.filter(i => i.milestone !== 'M0' && i.milestone !== 'M1')) {
+    for (const item of navItems.filter(i => !built.has(i.to))) {
       renderAt(item.to)
       expect(await screen.findByRole('heading', { level: 1, name: item.label })).toBeInTheDocument()
       expect(screen.getByText(new RegExp(`milestone ${item.milestone}`))).toBeInTheDocument()

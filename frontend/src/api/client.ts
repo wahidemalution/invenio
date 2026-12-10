@@ -11,6 +11,24 @@ export type UserDetail = S['UserDetail']
 export type Role = S['Role']
 export type Site = S['Site']
 export type AuditEvent = S['AuditEvent']
+export type Room = S['Room']
+export type Rack = S['Rack']
+export type RackElevation = S['RackElevation']
+export type ElevationPlacement = S['ElevationPlacement']
+export type ElevationUnplaced = S['ElevationUnplaced']
+export type Reservation = S['Reservation']
+export type DeviceType = S['DeviceType']
+export type InterfaceTemplate = S['InterfaceTemplate']
+export type Manufacturer = S['Manufacturer']
+export type Device = S['Device']
+export type DevicePlacement = S['DevicePlacement']
+export type PlacementHistoryEntry = S['PlacementHistoryEntry']
+export type InventoryImport = S['InventoryImport']
+export type ImportRow = S['ImportRow']
+export type Face = S['PlaceDeviceRequest']['face']
+export type Interface = S['Interface']
+export type Cable = S['Cable']
+export type CableStatus = Cable['status']
 export type Page<T> = { items: T[]; next_cursor: string | null }
 
 /** Error carrying the stable API error code, never raw server text. */
@@ -19,13 +37,15 @@ export class ApiError extends Error {
   readonly code: string
   readonly requestId?: string
   readonly field?: string
+  readonly details?: Record<string, unknown>
 
-  constructor(status: number, code: string, message: string, requestId?: string, field?: string) {
+  constructor(status: number, code: string, message: string, requestId?: string, field?: string, details?: Record<string, unknown>) {
     super(message)
     this.status = status
     this.code = code
     this.requestId = requestId
     this.field = field
+    this.details = details
   }
 }
 
@@ -34,15 +54,16 @@ export class ApiError extends Error {
 let csrfToken = ''
 export function setCsrfToken(token: string) { csrfToken = token }
 
-async function send<T>(method: string, path: string, init?: { body?: unknown; signal?: AbortSignal; allowStatus?: number[] }): Promise<T> {
+async function send<T>(method: string, path: string, init?: { body?: unknown; rawText?: string; signal?: AbortSignal; allowStatus?: number[] }): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' }
-  if (init?.body !== undefined) headers['Content-Type'] = 'application/json'
+  if (init?.rawText !== undefined) headers['Content-Type'] = 'text/csv'
+  else if (init?.body !== undefined) headers['Content-Type'] = 'application/json'
   if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken
   let res: Response
   try {
     res = await fetch(path, {
       method, credentials: 'same-origin', headers, signal: init?.signal,
-      body: init?.body === undefined ? undefined : JSON.stringify(init.body)
+      body: init?.rawText !== undefined ? init.rawText : init?.body === undefined ? undefined : JSON.stringify(init.body)
     })
   } catch {
     throw new ApiError(0, 'network_error', 'Server tidak dapat dihubungi.')
@@ -52,7 +73,7 @@ async function send<T>(method: string, path: string, init?: { body?: unknown; si
   if (res.ok || init?.allowStatus?.includes(res.status)) return body as T
   const err = (body as ErrorBody | null)?.error
   const field = typeof err?.details?.field === 'string' ? err.details.field : undefined
-  throw new ApiError(res.status, err?.code ?? 'http_error', err?.message ?? `Permintaan gagal (HTTP ${res.status}).`, err?.request_id, field)
+  throw new ApiError(res.status, err?.code ?? 'http_error', err?.message ?? `Permintaan gagal (HTTP ${res.status}).`, err?.request_id, field, err?.details)
 }
 
 export function getJSON<T>(path: string, init?: { signal?: AbortSignal; allowStatus?: number[] }): Promise<T> {
@@ -60,6 +81,8 @@ export function getJSON<T>(path: string, init?: { signal?: AbortSignal; allowSta
 }
 
 const post = <T>(path: string, body?: unknown) => send<T>('POST', path, { body })
+const patch = <T>(path: string, body: unknown) => send<T>('PATCH', path, { body })
+const enc = encodeURIComponent
 const q = (params: Record<string, string | undefined>) => {
   const s = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => !!e[1])).toString()
   return s ? `?${s}` : ''
@@ -87,5 +110,63 @@ export const api = {
   setDisabled: (id: string, disabled: boolean) => post<User>(`/api/v1/users/${encodeURIComponent(id)}/${disabled ? 'disable' : 'enable'}`),
   grantRole: (id: string, role_key: string, site_id: string | null) => post<{ id: string }>(`/api/v1/users/${encodeURIComponent(id)}/grants`, { role_key, site_id }),
   revokeRole: (id: string, grantId: string) => send<void>('DELETE', `/api/v1/users/${encodeURIComponent(id)}/grants/${encodeURIComponent(grantId)}`),
-  audit: (cursor?: string) => getJSON<Page<AuditEvent>>('/api/v1/audit' + q({ limit: '50', cursor }))
+  audit: (cursor?: string) => getJSON<Page<AuditEvent>>('/api/v1/audit' + q({ limit: '50', cursor })),
+
+  createSite: (body: S['CreateSiteRequest']) => post<Site>('/api/v1/sites', body),
+  updateSite: (id: string, body: S['UpdateSiteRequest']) => patch<Site>(`/api/v1/sites/${enc(id)}`, body),
+  rooms: (siteId?: string, cursor?: string) => getJSON<Page<Room>>('/api/v1/rooms' + q({ limit: '200', site_id: siteId, cursor })),
+  createRoom: (body: S['CreateRoomRequest']) => post<Room>('/api/v1/rooms', body),
+  updateRoom: (id: string, body: S['UpdateRoomRequest']) => patch<Room>(`/api/v1/rooms/${enc(id)}`, body),
+
+  racks: (f: { site_id?: string; room_id?: string; include_archived?: boolean }, cursor?: string) =>
+    getJSON<Page<Rack>>('/api/v1/racks' + q({ limit: '50', site_id: f.site_id, room_id: f.room_id, include_archived: f.include_archived ? 'true' : undefined, cursor })),
+  rack: (id: string) => getJSON<Rack>(`/api/v1/racks/${enc(id)}`),
+  createRack: (body: S['CreateRackRequest']) => post<Rack>('/api/v1/racks', body),
+  updateRack: (id: string, body: S['UpdateRackRequest']) => patch<Rack>(`/api/v1/racks/${enc(id)}`, body),
+  elevation: (id: string) => getJSON<RackElevation>(`/api/v1/racks/${enc(id)}/elevation`),
+  createReservation: (rackId: string, body: S['CreateReservationRequest']) => post<Reservation>(`/api/v1/racks/${enc(rackId)}/reservations`, body),
+  releaseReservation: (rackId: string, id: string) => post<Reservation>(`/api/v1/racks/${enc(rackId)}/reservations/${enc(id)}/release`),
+  rackHistory: (id: string, cursor?: string) => getJSON<Page<PlacementHistoryEntry>>(`/api/v1/racks/${enc(id)}/placement-history` + q({ limit: '50', cursor })),
+
+  manufacturers: () => getJSON<{ items: Manufacturer[] }>('/api/v1/manufacturers'),
+  deviceTypes: (cursor?: string) => getJSON<Page<DeviceType>>('/api/v1/device-types' + q({ limit: '200', cursor })),
+  deviceType: (id: string) => getJSON<DeviceType>(`/api/v1/device-types/${enc(id)}`),
+  createDeviceType: (body: S['CreateDeviceTypeRequest']) => post<DeviceType>('/api/v1/device-types', body),
+  updateDeviceType: (id: string, body: S['UpdateDeviceTypeRequest']) => patch<DeviceType>(`/api/v1/device-types/${enc(id)}`, body),
+
+  devices: (f: DeviceFilters, cursor?: string) => getJSON<Page<Device>>('/api/v1/devices' + q({
+    limit: '50', cursor, site_id: f.site_id, category: f.category, lifecycle: f.lifecycle, q: f.q,
+    unplaced: f.unplaced ? 'true' : undefined, include_archived: f.include_archived ? 'true' : undefined
+  })),
+  device: (id: string) => getJSON<Device>(`/api/v1/devices/${enc(id)}`),
+  createDevice: (body: S['CreateDeviceRequest']) => post<Device>('/api/v1/devices', body),
+  updateDevice: (id: string, body: S['UpdateDeviceRequest']) => patch<Device>(`/api/v1/devices/${enc(id)}`, body),
+  archiveDevice: (id: string, body: S['ArchiveDeviceRequest']) => post<Device>(`/api/v1/devices/${enc(id)}/archive`, body),
+  placeDevice: (id: string, body: S['PlaceDeviceRequest']) => post<S['PlaceDeviceResult']>(`/api/v1/devices/${enc(id)}/placements`, body),
+  releasePlacement: (id: string, body: S['ReleasePlacementRequest']) => post<Device>(`/api/v1/devices/${enc(id)}/release-placement`, body),
+  deviceHistory: (id: string, cursor?: string) => getJSON<Page<PlacementHistoryEntry>>(`/api/v1/devices/${enc(id)}/placement-history` + q({ limit: '50', cursor })),
+
+  interfaces: (deviceId: string) => getJSON<Page<Interface>>(`/api/v1/devices/${enc(deviceId)}/interfaces`),
+  createInterface: (deviceId: string, body: S['CreateInterfaceRequest']) => post<Interface>(`/api/v1/devices/${enc(deviceId)}/interfaces`, body),
+  applyTemplates: (deviceId: string) => post<{ created: number }>(`/api/v1/devices/${enc(deviceId)}/interfaces/apply-template`),
+  updateInterface: (id: string, body: S['UpdateInterfaceRequest']) => patch<Interface>(`/api/v1/interfaces/${enc(id)}`, body),
+  deleteInterface: (id: string) => send<void>('DELETE', `/api/v1/interfaces/${enc(id)}`),
+  cables: (f: { site_id?: string; device_id?: string; status?: string }, cursor?: string) =>
+    getJSON<Page<Cable>>('/api/v1/cables' + q({ limit: '50', cursor, site_id: f.site_id, device_id: f.device_id, status: f.status })),
+  createCable: (body: S['CreateCableRequest']) => post<Cable>('/api/v1/cables', body),
+  updateCable: (id: string, body: S['UpdateCableRequest']) => patch<Cable>(`/api/v1/cables/${enc(id)}`, body),
+  deleteCable: (id: string) => send<void>('DELETE', `/api/v1/cables/${enc(id)}`),
+
+  /** The CSV text is read in the browser and sent once; it is never kept. */
+  stageImport: (csv: string) => send<InventoryImport>('POST', '/api/v1/imports/inventory', { rawText: csv }),
+  commitImport: (id: string, body: S['CommitImportRequest']) => post<InventoryImport>(`/api/v1/imports/${enc(id)}/commit`, body)
+}
+
+export interface DeviceFilters {
+  site_id?: string
+  category?: string
+  lifecycle?: string
+  q?: string
+  unplaced?: boolean
+  include_archived?: boolean
 }

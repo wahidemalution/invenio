@@ -1,15 +1,15 @@
 # Progress
 
-Current milestone: **M1 complete** (2026-12-09), awaiting owner review. Next: **M2, DCIM inventory**.
+Current milestone: **M2 complete** (2026-12-10), awaiting owner review. Next: **M3, IPAM**.
 
 ## Milestones
 
 | Milestone | Status |
 |---|---|
 | M0 Bootstrap | Done, committed `a028a7f` |
-| M1 Auth and security | Done, uncommitted (awaiting owner review) |
-| M2 DCIM inventory | Next |
-| M3 IPAM | Not started |
+| M1 Auth and security | Done, committed `7a6991b` |
+| M2 DCIM inventory | Done (2026-12-10), awaiting owner review |
+| M3 IPAM | Next |
 | M4 Redfish onboarding | Not started |
 | M5 Monitoring engine | Not started |
 | M6 NOC operations | Not started |
@@ -82,6 +82,48 @@ Bugs found by the tests and fixed:
 - Logout sometimes landed on `/login?next=/overview`: the session query refetched while the route guard was still mounted. The UI now leaves the workspace before calling logout.
 - A login request cancelled by the browser was logged as a 500 error; now logged at info and not answered.
 
+## M2 work items
+
+| ID | Item | Status |
+|---|---|---|
+| W07 | Sites, rooms, racks, device types and interface templates (API and UI) | Done |
+| W08 | Device CRUD, keyset pagination, CSV import (staged preview, commit, idempotency) | Done |
+| W09 | Placement, move, release, reservations; overlap enforced by a GiST exclusion constraint | Done |
+| W10 | SVG rack elevation, placement history | Done |
+| W11 | Interfaces and cables (migration 00005, API, UI) | Done |
+
+## M2 test results (2026-12-10, actual)
+
+| Command | Result |
+|---|---|
+| `scripts/test.sh go-unit` | exit 0: mod verify, gofmt, vet, `sqlc diff` clean, race unit tests ok, govulncheck no vulnerabilities |
+| `scripts/test.sh go-integration` | exit 0, run twice in a row: store, auth, inventory, httpapi all `ok` |
+| `scripts/test.sh web-unit` | exit 0: 7 files, 109 tests passed (tsc, eslint, build included) |
+| `scripts/test-e2e.sh` | exit 0: 28 passed (12 smoke, 8 cables, 8 inventory) |
+
+Covered by integration tests: overlap rejection, 4-way concurrent placement and cable races (exactly one wins), move rollback, tenant/site isolation (T03), rack shrink and archive guards, reservations and lazy expiry, import idempotency (T13/T18), dry run, audit coverage, database constraints with the service bypassed, cable completeness enforced by a deferred trigger, and migration from the M1 schema with existing rows (`TestMigrateFromPriorSchemaKeepsData`).
+
+Found while running e2e (fixed): the move dialog said "dipasang" instead of "dipindahkan" in the preview because the dry run returns `kind: null`; the unit-test mock had hidden it. The e2e specs now grant `e2e.admin` the `inventory_admin` role first, because the bootstrap administrator is a security admin only (separation of duties).
+
+Not done or not verified:
+
+- Dark mode of the new pages was not inspected; contrast checker was not run on the new CSS.
+- Playwright has run only at 375px for overflow, with no screenshots reviewed for the connections page.
+- The migration-from-prior-schema test covers 2 to 5, not a production-sized dataset.
+
+## M2 decisions and deviations
+
+[ADR-0005](adr/0005-m2-schema-simplifications-and-sync-import.md): no `active` flag on placements, constrained site copies, synchronous import commit, device types writable only with global permission, cables within one site.
+
+## M2 risks and open items
+
+- Device types and manufacturers are global, so only a global `inventory.write` holder can edit them. A site-scoped inventory admin cannot.
+- Import commit is synchronous (max 500 rows, 1 MiB). Larger imports need the worker in a later milestone.
+- The rack list computes free units as height minus used minus reserved, which can be understated when a half-depth device and a reservation share a unit on different lanes. The rack detail page uses the exact `free_u` from the API. Add `free_u` to the list endpoint if exact numbers matter.
+- Interface `enabled` is intended state set by an operator. Observed link state is not recorded until M5.
+- Device picker in the cable dialog shows the first 50 matches without paging.
+- No GitHub remote CI run yet (still true from M0).
+
 ## Decisions
 
 - [ADR-0001](adr/0001-stack-and-pinned-versions.md): pinned versions; Go 1.27.5; TypeScript 5.9.3.
@@ -112,13 +154,12 @@ Corrective actions:
 - The API cannot list BMC credential metadata because RLS hides those rows; M4 adds a metadata table or view without ciphertext.
 - No QR code for TOTP enrolment (manual key and otpauth URI only), to avoid a new dependency; can be added if the owner wants it.
 
-## Next: M2 (DCIM inventory)
+## Next: M3 (IPAM)
 
 Plan section 15.1:
 
-- W07: sites, rooms, racks, device types.
-- W08: device CRUD and import.
-- W09: placement and reservation constraints (no overlapping U, enforced in the database).
-- W10: SVG rack detail and history, following the mockup.
-- W11: interfaces and cables.
-- Gate: server and switch rack inventory fully usable; overlap, race and move-rollback tests pass.
+- W12: VRF, prefix, address and VLAN schema and API.
+- W13: allocator, assignments, UI with utilization.
+- Gate: IPv4/IPv6 containment and race tests pass; a BMC IP is linked to inventory.
+
+Start with the OpenAPI contract, then the migration.

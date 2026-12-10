@@ -238,7 +238,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Versioned site update (inventory.write for that site) */
+        patch: operations["updateSite"];
         trace?: never;
     };
     "/api/v1/roles": {
@@ -412,6 +413,487 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rooms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rooms in scope, ordered by code */
+        get: operations["listRooms"];
+        put?: never;
+        /** Create a room (inventory.write for the site) */
+        post: operations["createRoom"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rooms/{roomID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Versioned room rename */
+        patch: operations["updateRoom"];
+        trace?: never;
+    };
+    "/api/v1/racks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Racks in scope with utilization */
+        get: operations["listRacks"];
+        put?: never;
+        /** Create a rack (inventory.write for the room's site) */
+        post: operations["createRack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/racks/{rackID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rackID: string;
+            };
+            cookie?: never;
+        };
+        /** One rack with utilization */
+        get: operations["getRack"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Versioned rack update. 409 rack_has_occupancy when shrinking below occupied units; 409 rack_not_empty when archiving a used rack. */
+        patch: operations["updateRack"];
+        trace?: never;
+    };
+    "/api/v1/racks/{rackID}/elevation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rackID: string;
+            };
+            cookie?: never;
+        };
+        /** Physical lanes, reservations, U ranges and device summaries */
+        get: operations["getRackElevation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/racks/{rackID}/reservations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rackID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reserve rack units. 409 rack_occupied with conflict details. */
+        post: operations["createReservation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/racks/{rackID}/reservations/{reservationID}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rackID: string;
+                reservationID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Release a reservation */
+        post: operations["releaseReservation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/racks/{rackID}/placement-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rackID: string;
+            };
+            cookie?: never;
+        };
+        /** Placements, moves and releases that touched this rack, newest first */
+        get: operations["listRackPlacementHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/manufacturers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Manufacturers (shared catalogue) */
+        get: operations["listManufacturers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/device-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Device types ordered by manufacturer and model */
+        get: operations["listDeviceTypes"];
+        put?: never;
+        /** Create a device type (global inventory.write, ADR-0005) */
+        post: operations["createDeviceType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/device-types/{typeID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                typeID: string;
+            };
+            cookie?: never;
+        };
+        /** One device type with its interface templates */
+        get: operations["getDeviceType"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Versioned update. height_u and depth are locked (409 device_type_in_use) while non-archived devices use the type. */
+        patch: operations["updateDeviceType"];
+        trace?: never;
+    };
+    "/api/v1/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Devices in scope, ordered by name */
+        get: operations["listDevices"];
+        put?: never;
+        /** Create a device (inventory.write for the site) */
+        post: operations["createDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{deviceID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        /** One device; 404 when missing or out of scope */
+        get: operations["getDevice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Versioned update. Site, type and placement are not changed here. */
+        patch: operations["updateDevice"];
+        trace?: never;
+    };
+    "/api/v1/devices/{deviceID}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decommission and archive; history is kept. A placed device needs confirm_release_placement. */
+        post: operations["archiveDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{deviceID}/placements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Place or move a device in one transaction. 409 rack_occupied (with conflicts) leaves the old position untouched. dry_run only validates. */
+        post: operations["placeDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{deviceID}/release-placement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take a device out of its rack, keeping the device */
+        post: operations["releasePlacement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{deviceID}/placement-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        /** Placement history of one device, newest first */
+        get: operations["listDevicePlacementHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stage a CSV (Content-Type text/csv, at most 1 MiB and 500 rows) and
+         *     return a row-by-row preview. Nothing is changed until commit. The
+         *     file is not stored. Columns: site_code, name, manufacturer, model,
+         *     asset_tag, serial_number, serial_verified, lifecycle, owner_label,
+         *     mounting_note, notes, room_code, rack_code, start_u, face. Rack columns
+         *     apply only to a device that is not placed yet.
+         */
+        post: operations["stageInventoryImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{importID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importID: string;
+            };
+            cookie?: never;
+        };
+        /** Preview or result of an import you staged */
+        get: operations["getInventoryImport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{importID}/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply selected valid rows in one transaction (ADR-0005). Repeating the same idempotency key returns the stored result. */
+        post: operations["commitInventoryImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{deviceID}/interfaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        /** Every interface of a device (at most 512), naturally sorted, with its cable and peer */
+        get: operations["listDeviceInterfaces"];
+        put?: never;
+        /** Add an interface (inventory.write for the site) */
+        post: operations["createInterface"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{deviceID}/interfaces/apply-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add the device type's interface templates that are missing by name. Safe to repeat. */
+        post: operations["applyInterfaceTemplates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/interfaces/{interfaceID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interfaceID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an interface. 409 interface_connected while it has a cable. */
+        delete: operations["deleteInterface"];
+        options?: never;
+        head?: never;
+        /** Versioned interface update */
+        patch: operations["updateInterface"];
+        trace?: never;
+    };
+    "/api/v1/cables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cables in scope */
+        get: operations["listCables"];
+        put?: never;
+        /** Connect two interfaces of the same site. 409 interface_connected, 422 cable_cross_site. */
+        post: operations["createCable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cables/{cableID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cableID: string;
+            };
+            cookie?: never;
+        };
+        /** One cable */
+        get: operations["getCable"];
+        put?: never;
+        post?: never;
+        /** Disconnect and remove the cable; the change stays in the audit trail */
+        delete: operations["deleteCable"];
+        options?: never;
+        head?: never;
+        /** Versioned label and status change */
+        patch: operations["updateCable"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -517,6 +999,7 @@ export interface components {
             address: string | null;
             /** @enum {string} */
             status: "planned" | "active" | "decommissioned";
+            allow_half_depth: boolean;
             row_version: number;
             /** Format: date-time */
             created_at: string;
@@ -622,6 +1105,539 @@ export interface components {
                     [key: string]: unknown;
                 };
             };
+        };
+        UpdateSiteRequest: {
+            row_version: number;
+            name?: string;
+            timezone?: string;
+            address?: string | null;
+            /** @enum {string} */
+            status?: "planned" | "active" | "decommissioned";
+            /** @description Site policy; when false every device occupies both lanes. */
+            allow_half_depth?: boolean;
+        };
+        Room: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            site_id: string;
+            code: string;
+            name: string;
+            row_version: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        CreateRoomRequest: {
+            /** Format: uuid */
+            site_id: string;
+            /** @description Uppercased by the server. */
+            code: string;
+            name: string;
+        };
+        UpdateRoomRequest: {
+            row_version: number;
+            name: string;
+        };
+        RoomPage: {
+            items: components["schemas"]["Room"][];
+            next_cursor: string | null;
+        };
+        Rack: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            site_id: string;
+            /** Format: uuid */
+            room_id: string;
+            room_code: string;
+            room_name: string;
+            code: string;
+            name: string;
+            height_u: number;
+            /** @description Manually entered rating */
+            rated_power_w: number | null;
+            width_mm: number | null;
+            depth_mm: number | null;
+            /** @enum {string} */
+            numbering: "bottom_up" | "top_down";
+            /** @enum {string} */
+            status: "active" | "archived";
+            row_version: number;
+            /** @description Units occupied by devices on at least one lane. */
+            used_u: number;
+            /** @description Units held by active reservations. */
+            reserved_u: number;
+            device_count: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        CreateRackRequest: {
+            /** Format: uuid */
+            room_id: string;
+            code: string;
+            name: string;
+            height_u: number;
+            rated_power_w?: number | null;
+            width_mm?: number | null;
+            depth_mm?: number | null;
+            /**
+             * @default bottom_up
+             * @enum {string}
+             */
+            numbering: "bottom_up" | "top_down";
+        };
+        UpdateRackRequest: {
+            row_version: number;
+            name?: string;
+            height_u?: number;
+            rated_power_w?: number | null;
+            width_mm?: number | null;
+            depth_mm?: number | null;
+            /** @enum {string} */
+            numbering?: "bottom_up" | "top_down";
+            /** @enum {string} */
+            status?: "active" | "archived";
+        };
+        RackPage: {
+            items: components["schemas"]["Rack"][];
+            next_cursor: string | null;
+        };
+        ElevationPlacement: {
+            /** Format: uuid */
+            placement_id: string;
+            /** Format: uuid */
+            device_id: string;
+            device_name: string;
+            lifecycle: string;
+            asset_tag: string | null;
+            manufacturer_name: string;
+            type_model: string;
+            category: string;
+            /** @description Lowest occupied U. */
+            start_u: number;
+            height_u: number;
+            /** @enum {string} */
+            face: "front" | "rear" | "full";
+        };
+        ElevationUnplaced: {
+            /** Format: uuid */
+            device_id: string;
+            device_name: string;
+            lifecycle: string;
+            mounting_note: string | null;
+            type_model: string;
+            category: string;
+            manufacturer_name: string;
+        };
+        RackElevation: {
+            rack: components["schemas"]["Rack"];
+            placements: components["schemas"]["ElevationPlacement"][];
+            reservations: components["schemas"]["Reservation"][];
+            /** @description 0U and non-rack devices of the rack's site that carry a mounting note. */
+            non_rack_devices: components["schemas"]["ElevationUnplaced"][];
+            /** @description Units with no device and no reservation on either lane. */
+            free_u: number;
+        };
+        Reservation: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            rack_id: string;
+            start_u: number;
+            height_u: number;
+            /** @enum {string} */
+            face: "front" | "rear" | "full";
+            reason: string;
+            /** Format: date-time */
+            expires_at: string | null;
+            /** @enum {string} */
+            status: "active" | "released" | "expired";
+            /** Format: date-time */
+            created_at: string;
+        };
+        CreateReservationRequest: {
+            start_u: number;
+            height_u: number;
+            /** @enum {string} */
+            face: "front" | "rear" | "full";
+            reason: string;
+            /** Format: date-time */
+            expires_at?: string | null;
+        };
+        Manufacturer: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        InterfaceTemplate: {
+            name: string;
+            /** @enum {string} */
+            kind: "rj45" | "sfp" | "sfp_plus" | "sfp28" | "qsfp_plus" | "qsfp28" | "bmc" | "console" | "other";
+            speed_mbps: number | null;
+        };
+        DeviceType: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            manufacturer_id: string;
+            manufacturer_name: string;
+            model: string;
+            /** @enum {string} */
+            category: "server" | "switch" | "pdu" | "storage" | "other";
+            /** @description 0 means 0U or non-rack; it never occupies rack units. */
+            height_u: number;
+            /** @enum {string} */
+            depth: "full" | "half";
+            notes: string | null;
+            row_version: number;
+            /** @description Non-archived devices of this type. */
+            device_count: number;
+            template_count: number;
+            /** @description Filled by the detail endpoint; empty in lists. */
+            interface_templates: components["schemas"]["InterfaceTemplate"][];
+        };
+        CreateDeviceTypeRequest: {
+            /** @description Name; created when new. */
+            manufacturer: string;
+            model: string;
+            /** @enum {string} */
+            category: "server" | "switch" | "pdu" | "storage" | "other";
+            height_u: number;
+            /**
+             * @default full
+             * @enum {string}
+             */
+            depth: "full" | "half";
+            notes?: string | null;
+            interface_templates?: components["schemas"]["InterfaceTemplate"][];
+        };
+        UpdateDeviceTypeRequest: {
+            row_version: number;
+            model?: string;
+            /** @enum {string} */
+            category?: "server" | "switch" | "pdu" | "storage" | "other";
+            height_u?: number;
+            /** @enum {string} */
+            depth?: "full" | "half";
+            notes?: string | null;
+            /** @description When present */
+            interface_templates?: components["schemas"]["InterfaceTemplate"][];
+        };
+        DeviceTypePage: {
+            items: components["schemas"]["DeviceType"][];
+            next_cursor: string | null;
+        };
+        DevicePlacement: {
+            /** Format: uuid */
+            rack_id: string;
+            rack_code: string;
+            rack_name: string;
+            room_code: string;
+            start_u: number;
+            height_u: number;
+            /** @enum {string} */
+            face: "front" | "rear" | "full";
+        };
+        Device: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            asset_tag: string | null;
+            serial_number: string | null;
+            serial_verified: boolean;
+            /** Format: uuid */
+            site_id: string;
+            site_code: string;
+            /** Format: uuid */
+            type_id: string;
+            manufacturer_name: string;
+            type_model: string;
+            /** @enum {string} */
+            category: "server" | "switch" | "pdu" | "storage" | "other";
+            type_height_u: number;
+            /** @enum {string} */
+            type_depth: "full" | "half";
+            /** @enum {string} */
+            lifecycle: "planned" | "active" | "maintenance" | "decommissioned";
+            owner_label: string | null;
+            mounting_note: string | null;
+            notes: string | null;
+            /** Format: date-time */
+            archived_at: string | null;
+            row_version: number;
+            placement: components["schemas"]["DevicePlacement"] | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        CreateDeviceRequest: {
+            /** Format: uuid */
+            site_id: string;
+            /** Format: uuid */
+            type_id: string;
+            name: string;
+            asset_tag?: string | null;
+            serial_number?: string | null;
+            /** @default false */
+            serial_verified: boolean;
+            /**
+             * @default planned
+             * @enum {string}
+             */
+            lifecycle: "planned" | "active" | "maintenance";
+            owner_label?: string | null;
+            mounting_note?: string | null;
+            notes?: string | null;
+        };
+        UpdateDeviceRequest: {
+            row_version: number;
+            name?: string;
+            asset_tag?: string | null;
+            serial_number?: string | null;
+            serial_verified?: boolean;
+            /** @enum {string} */
+            lifecycle?: "planned" | "active" | "maintenance";
+            owner_label?: string | null;
+            mounting_note?: string | null;
+            notes?: string | null;
+        };
+        DevicePage: {
+            items: components["schemas"]["Device"][];
+            next_cursor: string | null;
+        };
+        ArchiveDeviceRequest: {
+            row_version: number;
+            reason: string;
+            /** @default false */
+            confirm_release_placement: boolean;
+        };
+        PlaceDeviceRequest: {
+            /** Format: uuid */
+            rack_id: string;
+            /** @description Lowest U the device occupies. */
+            start_u: number;
+            /**
+             * @default full
+             * @enum {string}
+             */
+            face: "front" | "rear" | "full";
+            /** @description Expected device version. */
+            row_version: number;
+            reason: string;
+            /** @default false */
+            dry_run: boolean;
+        };
+        PlaceDeviceResult: {
+            dry_run: boolean;
+            /** @enum {string|null} */
+            kind: "place" | "move" | null;
+            device: components["schemas"]["Device"] | null;
+        };
+        ReleasePlacementRequest: {
+            row_version: number;
+            reason: string;
+        };
+        PlacementHistoryEntry: {
+            /** Format: int64 */
+            id: number;
+            /** Format: uuid */
+            device_id: string;
+            device_name: string | null;
+            /** @enum {string} */
+            kind: "place" | "move" | "release";
+            /** Format: uuid */
+            from_rack_id: string | null;
+            from_rack_code: string | null;
+            from_start_u: number | null;
+            from_height_u: number | null;
+            from_face: string | null;
+            /** Format: uuid */
+            to_rack_id: string | null;
+            to_rack_code: string | null;
+            to_start_u: number | null;
+            to_height_u: number | null;
+            to_face: string | null;
+            reason: string;
+            actor_username: string | null;
+            /** Format: date-time */
+            occurred_at: string;
+        };
+        PlacementHistoryPage: {
+            items: components["schemas"]["PlacementHistoryEntry"][];
+            next_cursor: string | null;
+        };
+        ImportRowIssue: {
+            field: string;
+            code: string;
+            message: string;
+        };
+        ImportRow: {
+            /** @description 1-based data row (header excluded). */
+            row: number;
+            /** @enum {string} */
+            action: "create" | "update" | "unchanged" | "invalid";
+            name: string;
+            site_code: string;
+            asset_tag: string | null;
+            issues: components["schemas"]["ImportRowIssue"][];
+            changed_fields: string[];
+            /** @description True after commit when this row changed the database. */
+            applied: boolean;
+            /** @description After commit: created, updated, unchanged, skipped or failed. */
+            outcome: string | null;
+        };
+        InventoryImport: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "previewed" | "committed" | "expired";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            committed_at?: string | null;
+            summary: {
+                total: number;
+                create: number;
+                update: number;
+                unchanged: number;
+                invalid: number;
+            };
+            rows: components["schemas"]["ImportRow"][];
+        };
+        CommitImportRequest: {
+            idempotency_key: string;
+            /** @description Row numbers to apply; omit to apply every valid row. */
+            rows?: number[];
+        };
+        CablePeer: {
+            /** Format: uuid */
+            interface_id: string;
+            interface_name: string;
+            /** Format: uuid */
+            device_id: string;
+            device_name: string;
+        };
+        InterfaceCable: {
+            /** Format: uuid */
+            id: string;
+            label: string | null;
+            /** @enum {string} */
+            status: "planned" | "connected";
+            peer: components["schemas"]["CablePeer"] | null;
+        };
+        Interface: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            device_id: string;
+            name: string;
+            /** @enum {string} */
+            kind: "rj45" | "sfp" | "sfp_plus" | "sfp28" | "qsfp_plus" | "qsfp28" | "bmc" | "console" | "other";
+            /** @description Intended state set by an operator. Observed operational state is not recorded yet. */
+            enabled: boolean;
+            /** @description Lowercase aa:bb:cc:dd:ee:ff. */
+            mac_address: string | null;
+            speed_mbps: number | null;
+            description: string | null;
+            row_version: number;
+            cable: components["schemas"]["InterfaceCable"] | null;
+        };
+        InterfacePage: {
+            items: components["schemas"]["Interface"][];
+            next_cursor: string | null;
+        };
+        CreateInterfaceRequest: {
+            name: string;
+            /** @enum {string} */
+            kind: "rj45" | "sfp" | "sfp_plus" | "sfp28" | "qsfp_plus" | "qsfp28" | "bmc" | "console" | "other";
+            /** @default true */
+            enabled: boolean;
+            mac_address?: string | null;
+            speed_mbps?: number | null;
+            description?: string | null;
+        };
+        UpdateInterfaceRequest: {
+            row_version: number;
+            name?: string;
+            /** @enum {string} */
+            kind?: "rj45" | "sfp" | "sfp_plus" | "sfp28" | "qsfp_plus" | "qsfp28" | "bmc" | "console" | "other";
+            enabled?: boolean;
+            mac_address?: string | null;
+            speed_mbps?: number | null;
+            description?: string | null;
+        };
+        CableEnd: {
+            /** Format: uuid */
+            interface_id: string;
+            interface_name: string;
+            /** Format: uuid */
+            device_id: string;
+            device_name: string;
+        };
+        Cable: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            site_id: string;
+            label: string | null;
+            /** @enum {string} */
+            status: "planned" | "connected";
+            row_version: number;
+            a: components["schemas"]["CableEnd"];
+            b: components["schemas"]["CableEnd"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        CablePage: {
+            items: components["schemas"]["Cable"][];
+            next_cursor: string | null;
+        };
+        CreateCableRequest: {
+            /** Format: uuid */
+            a_interface_id: string;
+            /** Format: uuid */
+            b_interface_id: string;
+            label?: string | null;
+            /**
+             * @default connected
+             * @enum {string}
+             */
+            status: "planned" | "connected";
+        };
+        UpdateCableRequest: {
+            row_version: number;
+            label?: string | null;
+            /** @enum {string} */
+            status?: "planned" | "connected";
+        };
+        /**
+         * @description `error.details` of a 409 `rack_occupied` answer from placements and
+         *     reservations. Other stable 409/422 codes in this API: rack_code_taken,
+         *     room_code_taken, asset_tag_taken, serial_taken, device_name_taken,
+         *     device_type_taken, device_type_in_use, rack_has_occupancy, rack_not_empty,
+         *     placement_release_required, device_archived, device_has_cables,
+         *     interface_connected, interface_name_taken, cable_label_taken,
+         *     cable_cross_site, stale_version, import_already_committed, import_expired.
+         */
+        RackOccupiedDetails: {
+            /** Format: uuid */
+            rack_id: string;
+            start_u: number;
+            height_u: number;
+            conflicts: {
+                /** @enum {string} */
+                face: "front" | "rear";
+                start_u: number;
+                /** @description Inclusive. */
+                end_u: number;
+                /** Format: uuid */
+                device_id?: string;
+                device_name?: string;
+                reservation_reason?: string;
+            }[];
         };
     };
     responses: {
@@ -972,6 +1988,31 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    updateSite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSiteRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Site"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listRoles: {
         parameters: {
             query?: never;
@@ -1206,6 +2247,950 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listRooms: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+                site_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of rooms. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoomPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createRoom: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRoomRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Room"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateRoom: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                roomID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRoomRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Room"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listRacks: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+                site_id?: string;
+                room_id?: string;
+                include_archived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of racks ordered by code. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RackPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createRack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRackRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rack"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getRack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rackID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rack. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rack"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateRack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rackID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRackRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rack"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getRackElevation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rackID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Elevation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RackElevation"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createReservation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rackID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateReservationRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Reservation"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    releaseReservation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rackID: string;
+                reservationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Released. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Reservation"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listRackPlacementHistory: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                rackID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacementHistoryPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listManufacturers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All manufacturers by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Manufacturer"][];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listDeviceTypes: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of device types. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceTypePage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createDeviceType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDeviceTypeRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceType"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getDeviceType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                typeID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Device type. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceType"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateDeviceType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                typeID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDeviceTypeRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceType"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listDevices: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+                site_id?: string;
+                rack_id?: string;
+                category?: "server" | "switch" | "pdu" | "storage" | "other";
+                lifecycle?: "planned" | "active" | "maintenance" | "decommissioned";
+                /** @description Substring of name */
+                q?: string;
+                unplaced?: boolean;
+                include_archived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of devices. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DevicePage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDeviceRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Device"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Device. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Device"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDeviceRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Device"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    archiveDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveDeviceRequest"];
+            };
+        };
+        responses: {
+            /** @description Archived. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Device"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    placeDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaceDeviceRequest"];
+            };
+        };
+        responses: {
+            /** @description Placed, moved or validated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceDeviceResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    releasePlacement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleasePlacementRequest"];
+            };
+        };
+        responses: {
+            /** @description Released. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Device"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listDevicePlacementHistory: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacementHistoryPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    stageInventoryImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "text/csv": string;
+            };
+        };
+        responses: {
+            /** @description Preview. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryImport"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getInventoryImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Import. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryImport"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    commitInventoryImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommitImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Committed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryImport"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listDeviceInterfaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All interfaces; next_cursor is always null. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterfacePage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createInterface: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInterfaceRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Interface"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    applyInterfaceTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Number of interfaces created. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        created: number;
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteInterface: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interfaceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateInterface: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interfaceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateInterfaceRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Interface"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listCables: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+                site_id?: string;
+                /** @description Cables with an end on this device. */
+                device_id?: string;
+                status?: "planned" | "connected";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of cables ordered by label. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CablePage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createCable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCableRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cable"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getCable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cableID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cable. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cable"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteCable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cableID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateCable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cableID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateCableRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cable"];
                 };
             };
             default: components["responses"]["Error"];
