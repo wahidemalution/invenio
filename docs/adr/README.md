@@ -12,5 +12,6 @@ here **before** it is implemented.
 | [0003](0003-docker-first-development-and-db-roles.md) | Docker-first development, secret files, DB roles | Accepted |
 | [0004](0004-hpke-envelope-for-bmc-credentials.md) | HPKE-wrapped envelopes for BMC credentials, separate MFA key | Accepted (deviation) |
 | [0005](0005-m2-schema-simplifications-and-sync-import.md) | M2 schema simplifications, synchronous import commit | Accepted (deviation) |
+| [0006](0006-m3-ipam-scope-and-allocation-rules.md) | M3 IPAM scope, visibility and allocation rules | Accepted (deviation) |
 
 Template: Context, Options, Decision, Consequences.

@@ -102,6 +102,10 @@ func setup(t *testing.T) *env {
 		secret_envelopes, user_role_grants, users, sites, manufacturers CASCADE`); err != nil {
 		t.Fatal(err)
 	}
+	// Prefixes, addresses and VLANs went with sites; only the default VRF survives a reset.
+	if _, err := admin.Exec(ctx, `DELETE FROM vrfs WHERE NOT is_default`); err != nil {
+		t.Fatal(err)
+	}
 	api, err := store.Open(ctx, apiURL, "dcim-test-api")
 	if err != nil {
 		t.Fatal(err)

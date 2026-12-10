@@ -100,6 +100,12 @@ type Interface struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
+type InterfaceVlan struct {
+	InterfaceID uuid.UUID `json:"interface_id"`
+	VlanID      uuid.UUID `json:"vlan_id"`
+	Mode        string    `json:"mode"`
+}
+
 type InventoryImport struct {
 	ID             uuid.UUID  `json:"id"`
 	CreatedBy      uuid.UUID  `json:"created_by"`
@@ -111,6 +117,20 @@ type InventoryImport struct {
 	CreatedAt      time.Time  `json:"created_at"`
 	ExpiresAt      time.Time  `json:"expires_at"`
 	CommittedAt    *time.Time `json:"committed_at"`
+}
+
+type IpAddress struct {
+	ID          uuid.UUID  `json:"id"`
+	VrfID       uuid.UUID  `json:"vrf_id"`
+	PrefixID    uuid.UUID  `json:"prefix_id"`
+	Address     netip.Addr `json:"address"`
+	Status      string     `json:"status"`
+	InterfaceID *uuid.UUID `json:"interface_id"`
+	SiteID      *uuid.UUID `json:"site_id"`
+	Description *string    `json:"description"`
+	RowVersion  int32      `json:"row_version"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
 type Manufacturer struct {
@@ -156,6 +176,20 @@ type PlacementHistory struct {
 	Reason      string     `json:"reason"`
 	ActorUserID *uuid.UUID `json:"actor_user_id"`
 	OccurredAt  time.Time  `json:"occurred_at"`
+}
+
+type Prefix struct {
+	ID          uuid.UUID    `json:"id"`
+	VrfID       uuid.UUID    `json:"vrf_id"`
+	Network     netip.Prefix `json:"network"`
+	SiteID      *uuid.UUID   `json:"site_id"`
+	ParentID    *uuid.UUID   `json:"parent_id"`
+	Status      string       `json:"status"`
+	Role        *string      `json:"role"`
+	Description *string      `json:"description"`
+	RowVersion  int32        `json:"row_version"`
+	CreatedAt   time.Time    `json:"created_at"`
+	UpdatedAt   time.Time    `json:"updated_at"`
 }
 
 type Rack struct {
@@ -306,4 +340,25 @@ type UserRoleGrant struct {
 	SiteID    *uuid.UUID `json:"site_id"`
 	GrantedBy *uuid.UUID `json:"granted_by"`
 	CreatedAt time.Time  `json:"created_at"`
+}
+
+type Vlan struct {
+	ID          uuid.UUID  `json:"id"`
+	SiteID      *uuid.UUID `json:"site_id"`
+	Vid         int32      `json:"vid"`
+	Name        string     `json:"name"`
+	Description *string    `json:"description"`
+	RowVersion  int32      `json:"row_version"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+type Vrf struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	Description *string   `json:"description"`
+	IsDefault   bool      `json:"is_default"`
+	RowVersion  int32     `json:"row_version"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }

@@ -148,8 +148,12 @@ func TestMigrateFromPriorSchemaKeepsData(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migrate up from the prior schema: %v", err)
 	}
-	if len(applied) != 3 {
-		t.Fatalf("expected the three M2 migrations to apply, got %d", len(applied))
+	if len(applied) != 4 {
+		t.Fatalf("expected migrations 3 to 6 to apply, got %d", len(applied))
+	}
+	var defaults int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM vrfs WHERE is_default`).Scan(&defaults); err != nil || defaults != 1 {
+		t.Fatalf("the default VRF must exist exactly once after upgrade (n=%d err=%v)", defaults, err)
 	}
 	var half bool
 	if err := pool.QueryRow(ctx, `SELECT allow_half_depth FROM sites WHERE code = 'PRIOR-1'`).Scan(&half); err != nil || half {

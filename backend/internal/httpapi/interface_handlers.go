@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"sort"
@@ -43,6 +44,56 @@ type interfaceDTO struct {
 	Description *string            `json:"description"`
 	RowVersion  int32              `json:"row_version"`
 	Cable       *interfaceCableDTO `json:"cable"`
+	Addresses   []ifaceAddressDTO  `json:"addresses"`
+	Vlans       []membershipDTO    `json:"vlans"`
+}
+
+type ifaceAddressDTO struct {
+	ID      string `json:"id"`
+	Address string `json:"address"`
+	Prefix  string `json:"prefix"`
+	Status  string `json:"status"`
+	VrfName string `json:"vrf_name"`
+}
+
+// decorated builds the DTO of one interface with its addresses and VLANs.
+func decorated(ctx context.Context, q *store.Queries, m store.GetInterfaceViewRow) (interfaceDTO, error) {
+	d := []interfaceDTO{toInterfaceDTO(m)}
+	if err := decorate(ctx, q, m.DeviceID, d); err != nil {
+		return interfaceDTO{}, err
+	}
+	return d[0], nil
+}
+
+// decorate attaches bound addresses and VLAN membership to interfaces of one device.
+func decorate(ctx context.Context, q *store.Queries, deviceID uuid.UUID, dtos []interfaceDTO) error {
+	addrs, err := q.ListInterfaceAddresses(ctx, deviceID)
+	if err != nil {
+		return err
+	}
+	vlans, err := q.ListInterfaceVlans(ctx, deviceID)
+	if err != nil {
+		return err
+	}
+	byIface := map[string]int{}
+	for i := range dtos {
+		dtos[i].Addresses, dtos[i].Vlans = []ifaceAddressDTO{}, []membershipDTO{}
+		byIface[dtos[i].ID] = i
+	}
+	for _, a := range addrs {
+		if a.InterfaceID == nil {
+			continue
+		}
+		if i, ok := byIface[a.InterfaceID.String()]; ok {
+			dtos[i].Addresses = append(dtos[i].Addresses, ifaceAddressDTO{ID: a.ID.String(), Address: a.Address, Prefix: a.Prefix.String(), Status: a.Status, VrfName: a.VrfName})
+		}
+	}
+	for _, v := range vlans {
+		if i, ok := byIface[v.InterfaceID.String()]; ok {
+			dtos[i].Vlans = append(dtos[i].Vlans, membershipDTO{VlanID: v.VlanID.String(), VID: v.Vid, Name: v.Name, Mode: v.Mode})
+		}
+	}
+	return nil
 }
 
 func toInterfaceDTO(m store.GetInterfaceViewRow) interfaceDTO {
@@ -107,6 +158,10 @@ func (a *api) listDeviceInterfaces(w http.ResponseWriter, r *http.Request) {
 		out = append(out, toInterfaceDTO(store.GetInterfaceViewRow(m)))
 	}
 	sort.SliceStable(out, func(i, j int) bool { return naturalLess(out[i].Name, out[j].Name) })
+	if err := decorate(r.Context(), a.d.Auth.Queries(), d.ID, out); err != nil {
+		a.internal(w, r, err)
+		return
+	}
 	// Bounded by maxInterfacesPerDevice, so one page always holds everything.
 	writeJSON(w, http.StatusOK, page[interfaceDTO]{Items: out})
 }
@@ -178,6 +233,7 @@ func (a *api) createInterface(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out store.GetInterfaceViewRow
+	var dto interfaceDTO
 	err := a.inTx(r, func(q *store.Queries) error {
 		n, err := q.CountDeviceInterfaces(r.Context(), d.ID)
 		if err != nil {
@@ -194,12 +250,15 @@ func (a *api) createInterface(w http.ResponseWriter, r *http.Request) {
 		if out, err = q.GetInterfaceView(r.Context(), i.ID); err != nil {
 			return err
 		}
+		if dto, err = decorated(r.Context(), q, out); err != nil {
+			return err
+		}
 		return a.recordAudit(r, q, "interfaces.create", "interface", i.ID, &d.SiteID, map[string]any{"device": d.Name, "name": i.Name})
 	})
 	if conflictOn(w, r, err, "interfaces_name_unique", "interface_name_taken", "This device already has an interface with this name.", nil) {
 		return
 	}
-	a.finish(w, r, err, http.StatusCreated, func() any { return toInterfaceDTO(out) })
+	a.finish(w, r, err, http.StatusCreated, func() any { return dto })
 }
 
 func (a *api) applyInterfaceTemplates(w http.ResponseWriter, r *http.Request) {
@@ -287,6 +346,7 @@ func (a *api) updateInterface(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out store.GetInterfaceViewRow
+	var dto interfaceDTO
 	err := a.inTx(r, func(q *store.Queries) error {
 		dev, err := q.GetDevice(r.Context(), cur.DeviceID)
 		if err != nil {
@@ -305,6 +365,9 @@ func (a *api) updateInterface(w http.ResponseWriter, r *http.Request) {
 		if out, err = q.GetInterfaceView(r.Context(), cur.ID); err != nil {
 			return err
 		}
+		if dto, err = decorated(r.Context(), q, out); err != nil {
+			return err
+		}
 		return a.recordAudit(r, q, "interfaces.update", "interface", cur.ID, &cur.SiteID, map[string]any{"name": f.Name, "enabled": f.Enabled})
 	})
 	if err == errArchivedDevice {
@@ -314,7 +377,7 @@ func (a *api) updateInterface(w http.ResponseWriter, r *http.Request) {
 	if conflictOn(w, r, err, "interfaces_name_unique", "interface_name_taken", "This device already has an interface with this name.", nil) {
 		return
 	}
-	a.finish(w, r, err, http.StatusOK, func() any { return toInterfaceDTO(out) })
+	a.finish(w, r, err, http.StatusOK, func() any { return dto })
 }
 
 type archivedDeviceError struct{}
@@ -340,6 +403,13 @@ func (a *api) deleteInterface(w http.ResponseWriter, r *http.Request) {
 		if view.CableID != nil {
 			return errInterfaceConnected
 		}
+		addrs, err := q.CountInterfaceAddresses(r.Context(), &locked.ID)
+		if err != nil {
+			return err
+		}
+		if addrs > 0 {
+			return conflictErr("interface_has_addresses", "Release the IP addresses of this interface before deleting it.", map[string]any{"address_count": addrs})
+		}
 		if err := q.DeleteInterface(r.Context(), locked.ID); err != nil {
 			return err
 		}
@@ -349,11 +419,14 @@ func (a *api) deleteInterface(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, http.StatusConflict, "interface_connected", "Disconnect the cable before deleting this interface.", nil)
 		return
 	}
-	if c, _ := pgViolation(err); c == "23503" {
+	if c, name := pgViolation(err); c == "23503" && name == "ip_addresses_interface_fk" {
+		WriteError(w, r, http.StatusConflict, "interface_has_addresses", "Release the IP addresses of this interface before deleting it.", nil)
+		return
+	} else if c == "23503" {
 		WriteError(w, r, http.StatusConflict, "interface_connected", "Disconnect the cable before deleting this interface.", nil)
 		return
 	}
-	a.finish(w, r, err, http.StatusNoContent, func() any { return nil })
+	a.finishIPAM(w, r, err, http.StatusNoContent, func() any { return nil })
 }
 
 type interfaceConnectedError struct{}

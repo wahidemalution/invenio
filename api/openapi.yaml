@@ -20,6 +20,7 @@ tags:
   - name: auth
   - name: sites
   - name: infrastructure
+  - name: ipam
   - name: devices
   - name: imports
   - name: users
@@ -999,6 +1000,343 @@ paths:
       responses:
         '204': { description: Removed. }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/ipam/vrfs:
+    get:
+      tags: [ipam]
+      operationId: listVrfs
+      summary: VRFs (reference data readable by every inventory reader; at most 500)
+      responses:
+        '200':
+          description: All VRFs, default first; next_cursor is always null.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VrfPage' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [ipam]
+      operationId: createVrf
+      summary: Create a VRF (global inventory.write)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateVrfRequest' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Vrf' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/ipam/vrfs/{vrfID}:
+    parameters:
+      - { name: vrfID, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [ipam]
+      operationId: updateVrf
+      summary: Versioned rename or description change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateVrfRequest' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Vrf' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [ipam]
+      operationId: deleteVrf
+      summary: Delete an empty, non-default VRF. 409 vrf_not_empty, vrf_default_protected.
+      responses:
+        '204': { description: Deleted. }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/ipam/prefixes:
+    get:
+      tags: [ipam]
+      operationId: listPrefixes
+      summary: Prefixes in scope, ordered by network (IPv4 before IPv6)
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - { name: vrf_id, in: query, schema: { type: string, format: uuid } }
+        - { name: site_id, in: query, schema: { type: string, format: uuid } }
+        - { name: parent_id, in: query, schema: { type: string, format: uuid } }
+        - { name: family, in: query, schema: { type: string, enum: ['4', '6'] } }
+        - { name: status, in: query, schema: { type: string, enum: [active, reserved, deprecated] } }
+        - { name: contains, in: query, description: Prefixes that contain this IP address., schema: { type: string } }
+        - { name: q, in: query, description: Network text prefix or description substring., schema: { type: string } }
+      responses:
+        '200':
+          description: Page of prefixes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PrefixPage' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [ipam]
+      operationId: createPrefix
+      summary: Create a prefix. The parent is the most specific containing prefix of the VRF and is set by the server.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePrefixRequest' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Prefix' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/ipam/prefixes/{prefixID}:
+    parameters:
+      - { name: prefixID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [ipam]
+      operationId: getPrefix
+      summary: One prefix
+      responses:
+        '200':
+          description: Prefix.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Prefix' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [ipam]
+      operationId: updatePrefix
+      summary: Versioned status, role and description change. Network, VRF and site never change.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdatePrefixRequest' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Prefix' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [ipam]
+      operationId: deletePrefix
+      summary: Delete a prefix without children or addresses. 409 prefix_has_children, prefix_has_addresses.
+      responses:
+        '204': { description: Deleted. }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/ipam/prefixes/{prefixID}/utilization:
+    parameters:
+      - { name: prefixID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [ipam]
+      operationId: getPrefixUtilization
+      summary: Exact counts as decimal strings; every address is counted once
+      responses:
+        '200':
+          description: Utilization.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PrefixUtilization' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/ipam/prefixes/{prefixID}/allocate:
+    parameters:
+      - { name: prefixID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [ipam]
+      operationId: allocateAddress
+      summary: Take the lowest free usable address of an active leaf prefix (transactional)
+      description: |
+        409 prefix_not_active, prefix_not_leaf, prefix_full, address_site_mismatch,
+        device_archived, allocation_contended (retry later).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AllocateRequest' }
+      responses:
+        '201':
+          description: Allocated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IpAddress' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/ipam/addresses:
+    get:
+      tags: [ipam]
+      operationId: listAddresses
+      summary: Addresses in scope, ordered by address
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - { name: vrf_id, in: query, schema: { type: string, format: uuid } }
+        - { name: prefix_id, in: query, schema: { type: string, format: uuid } }
+        - { name: site_id, in: query, schema: { type: string, format: uuid } }
+        - { name: interface_id, in: query, schema: { type: string, format: uuid } }
+        - { name: device_id, in: query, schema: { type: string, format: uuid } }
+        - { name: status, in: query, schema: { type: string, enum: [active, reserved, deprecated] } }
+        - { name: unassigned, in: query, description: Only addresses not bound to an interface., schema: { type: boolean } }
+        - { name: q, in: query, description: Address text prefix or description substring., schema: { type: string } }
+      responses:
+        '200':
+          description: Page of addresses.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IpAddressPage' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [ipam]
+      operationId: createAddress
+      summary: Create a host address inside an existing prefix of the VRF
+      description: |
+        422 address_no_prefix, address_unusable. 409 address_taken, address_site_mismatch, device_archived.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateAddressRequest' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IpAddress' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/ipam/addresses/{addressID}:
+    parameters:
+      - { name: addressID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [ipam]
+      operationId: getAddress
+      summary: One address
+      responses:
+        '200':
+          description: Address.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IpAddress' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [ipam]
+      operationId: updateAddress
+      summary: Versioned status, description and interface binding change (interface_id null unbinds)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateAddressRequest' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IpAddress' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [ipam]
+      operationId: deleteAddress
+      summary: Delete an address
+      responses:
+        '204': { description: Deleted. }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/ipam/vlans:
+    get:
+      tags: [ipam]
+      operationId: listVlans
+      summary: VLANs in scope plus global VLANs, ordered by VLAN ID
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - { name: site_id, in: query, schema: { type: string, format: uuid } }
+        - { name: q, in: query, description: Exact VLAN ID or name substring., schema: { type: string } }
+      responses:
+        '200':
+          description: Page of VLANs.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VlanPage' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [ipam]
+      operationId: createVlan
+      summary: Create a VLAN (site_id omitted means global, which needs global inventory.write)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateVlanRequest' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Vlan' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/ipam/vlans/{vlanID}:
+    parameters:
+      - { name: vlanID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [ipam]
+      operationId: getVlan
+      summary: One VLAN
+      responses:
+        '200':
+          description: VLAN.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Vlan' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [ipam]
+      operationId: updateVlan
+      summary: Versioned name and description change. VLAN ID and site never change.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateVlanRequest' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Vlan' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [ipam]
+      operationId: deleteVlan
+      summary: Delete a VLAN not attached to interfaces. 409 vlan_in_use.
+      responses:
+        '204': { description: Deleted. }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/interfaces/{interfaceID}/vlans:
+    parameters:
+      - { name: interfaceID, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [devices]
+      operationId: setInterfaceVlans
+      summary: Replace the VLAN membership of an interface (at most one untagged)
+      description: 409 vlan_site_mismatch, device_archived. 422 vlan_not_found.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetInterfaceVlansRequest' }
+      responses:
+        '200':
+          description: The new membership.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [vlans]
+                properties:
+                  vlans: { type: array, items: { $ref: '#/components/schemas/InterfaceVlan' } }
+        default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     session:
@@ -1675,7 +2013,7 @@ components:
         peer: { oneOf: [{ $ref: '#/components/schemas/CablePeer' }, { type: 'null' }] }
     Interface:
       type: object
-      required: [id, device_id, name, kind, enabled, mac_address, speed_mbps, description, row_version, cable]
+      required: [id, device_id, name, kind, enabled, mac_address, speed_mbps, description, row_version, cable, addresses, vlans]
       properties:
         id: { type: string, format: uuid }
         device_id: { type: string, format: uuid }
@@ -1687,6 +2025,8 @@ components:
         description: { type: [string, 'null'] }
         row_version: { type: integer }
         cable: { oneOf: [{ $ref: '#/components/schemas/InterfaceCable' }, { type: 'null' }] }
+        addresses: { type: array, items: { $ref: '#/components/schemas/InterfaceAddress' } }
+        vlans: { type: array, items: { $ref: '#/components/schemas/InterfaceVlan' } }
     InterfacePage:
       type: object
       required: [items, next_cursor]
@@ -1786,3 +2126,224 @@ components:
               device_id: { type: string, format: uuid }
               device_name: { type: string }
               reservation_reason: { type: string }
+    IpamStatus:
+      type: string
+      enum: [active, reserved, deprecated]
+    Vrf:
+      type: object
+      required: [id, name, description, is_default, row_version, prefix_count, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        is_default: { type: boolean }
+        row_version: { type: integer }
+        prefix_count: { type: integer }
+        created_at: { type: string, format: date-time }
+    VrfPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Vrf' } }
+        next_cursor: { type: [string, 'null'] }
+    CreateVrfRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 64 }
+        description: { type: [string, 'null'], maxLength: 200 }
+    UpdateVrfRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version]
+      properties:
+        row_version: { type: integer }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+    Prefix:
+      type: object
+      required: [id, vrf_id, vrf_name, network, family, site_id, site_code, parent_id, status, role, description, child_count, address_count, row_version, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        vrf_id: { type: string, format: uuid }
+        vrf_name: { type: string }
+        network: { type: string, description: Canonical CIDR, for example 192.0.2.0/24. }
+        family: { type: integer, enum: [4, 6] }
+        site_id: { type: [string, 'null'], format: uuid, description: null means global (visible only with a global grant). }
+        site_code: { type: [string, 'null'] }
+        parent_id: { type: [string, 'null'], format: uuid, description: Most specific containing prefix of the same VRF. }
+        status: { $ref: '#/components/schemas/IpamStatus' }
+        role: { type: [string, 'null'] }
+        description: { type: [string, 'null'] }
+        child_count: { type: integer }
+        address_count: { type: integer, description: Addresses that belong directly to this prefix. }
+        row_version: { type: integer }
+        created_at: { type: string, format: date-time }
+    PrefixPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Prefix' } }
+        next_cursor: { type: [string, 'null'] }
+    CreatePrefixRequest:
+      type: object
+      additionalProperties: false
+      required: [network]
+      properties:
+        vrf_id: { type: [string, 'null'], format: uuid, description: Defaults to the default VRF. }
+        network: { type: string, description: 'Canonical CIDR without host bits; /0 and IPv4-mapped IPv6 are rejected.' }
+        site_id: { type: [string, 'null'], format: uuid }
+        status: { $ref: '#/components/schemas/IpamStatus' }
+        role: { type: [string, 'null'], maxLength: 64 }
+        description: { type: [string, 'null'], maxLength: 200 }
+    UpdatePrefixRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version]
+      properties:
+        row_version: { type: integer }
+        status: { $ref: '#/components/schemas/IpamStatus' }
+        role: { type: [string, 'null'] }
+        description: { type: [string, 'null'] }
+    PrefixUtilization:
+      type: object
+      description: |
+        All counts are decimal strings (IPv6 sizes exceed 64 bits). Each address is counted once.
+        available = usable - used - reserved. child_covered is the size of direct children and is not subtracted again.
+      required: [prefix_id, network, family, size, excluded, usable, used, reserved, available, child_covered, child_count, leaf, used_percent]
+      properties:
+        prefix_id: { type: string, format: uuid }
+        network: { type: string }
+        family: { type: integer, enum: [4, 6] }
+        size: { type: string }
+        excluded: { type: string, description: Network and broadcast (IPv4 up to /30) or anycast (IPv6 up to /126). }
+        usable: { type: string }
+        used: { type: string, description: Active and deprecated addresses in the range. }
+        reserved: { type: string }
+        available: { type: string }
+        child_covered: { type: string }
+        child_count: { type: integer }
+        leaf: { type: boolean }
+        used_percent: { type: [number, 'null'], description: '(used + reserved) / usable, two decimals; null when usable is 0.' }
+    IpAddress:
+      type: object
+      required: [id, vrf_id, vrf_name, prefix_id, prefix, address, family, status, description, site_id, site_code, interface_id, interface_name, device_id, device_name, row_version, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        vrf_id: { type: string, format: uuid }
+        vrf_name: { type: string }
+        prefix_id: { type: string, format: uuid }
+        prefix: { type: string }
+        address: { type: string, description: Host address without prefix length. }
+        family: { type: integer, enum: [4, 6] }
+        status: { $ref: '#/components/schemas/IpamStatus' }
+        description: { type: [string, 'null'] }
+        site_id: { type: [string, 'null'], format: uuid }
+        site_code: { type: [string, 'null'] }
+        interface_id: { type: [string, 'null'], format: uuid }
+        interface_name: { type: [string, 'null'] }
+        device_id: { type: [string, 'null'], format: uuid }
+        device_name: { type: [string, 'null'] }
+        row_version: { type: integer }
+        created_at: { type: string, format: date-time }
+    IpAddressPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/IpAddress' } }
+        next_cursor: { type: [string, 'null'] }
+    CreateAddressRequest:
+      type: object
+      additionalProperties: false
+      required: [address]
+      properties:
+        vrf_id: { type: [string, 'null'], format: uuid }
+        address: { type: string }
+        status: { $ref: '#/components/schemas/IpamStatus' }
+        interface_id: { type: [string, 'null'], format: uuid }
+        description: { type: [string, 'null'], maxLength: 200 }
+    UpdateAddressRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version]
+      properties:
+        row_version: { type: integer }
+        status: { $ref: '#/components/schemas/IpamStatus' }
+        description: { type: [string, 'null'] }
+        interface_id: { type: [string, 'null'], format: uuid }
+    AllocateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        status: { $ref: '#/components/schemas/IpamStatus' }
+        description: { type: [string, 'null'], maxLength: 200 }
+        interface_id: { type: [string, 'null'], format: uuid }
+    Vlan:
+      type: object
+      required: [id, site_id, site_code, vid, name, description, interface_count, row_version, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        site_id: { type: [string, 'null'], format: uuid, description: null means global. }
+        site_code: { type: [string, 'null'] }
+        vid: { type: integer, minimum: 1, maximum: 4094 }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        interface_count: { type: integer }
+        row_version: { type: integer }
+        created_at: { type: string, format: date-time }
+    VlanPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Vlan' } }
+        next_cursor: { type: [string, 'null'] }
+    CreateVlanRequest:
+      type: object
+      additionalProperties: false
+      required: [vid, name]
+      properties:
+        site_id: { type: [string, 'null'], format: uuid }
+        vid: { type: integer, minimum: 1, maximum: 4094 }
+        name: { type: string, maxLength: 64 }
+        description: { type: [string, 'null'], maxLength: 200 }
+    UpdateVlanRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version]
+      properties:
+        row_version: { type: integer }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+    InterfaceVlan:
+      type: object
+      required: [vlan_id, vid, name, mode]
+      properties:
+        vlan_id: { type: string, format: uuid }
+        vid: { type: integer }
+        name: { type: string }
+        mode: { type: string, enum: [tagged, untagged] }
+    InterfaceAddress:
+      type: object
+      required: [id, address, prefix, status, vrf_name]
+      properties:
+        id: { type: string, format: uuid }
+        address: { type: string }
+        prefix: { type: string }
+        status: { $ref: '#/components/schemas/IpamStatus' }
+        vrf_name: { type: string }
+    SetInterfaceVlansRequest:
+      type: object
+      additionalProperties: false
+      required: [vlans]
+      properties:
+        vlans:
+          type: array
+          maxItems: 200
+          items:
+            type: object
+            additionalProperties: false
+            required: [vlan_id, mode]
+            properties:
+              vlan_id: { type: string, format: uuid }
+              mode: { type: string, enum: [tagged, untagged] }
