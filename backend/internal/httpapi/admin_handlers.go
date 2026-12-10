@@ -23,19 +23,21 @@ import (
 // ---- Sites (minimal for M1 site scoping; M2 extends) -----------------------
 
 type siteDTO struct {
-	ID         string    `json:"id"`
-	Code       string    `json:"code"`
-	Name       string    `json:"name"`
-	Timezone   string    `json:"timezone"`
-	Address    *string   `json:"address"`
-	Status     string    `json:"status"`
-	RowVersion int32     `json:"row_version"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID       string  `json:"id"`
+	Code     string  `json:"code"`
+	Name     string  `json:"name"`
+	Timezone string  `json:"timezone"`
+	Address  *string `json:"address"`
+	Status   string  `json:"status"`
+	// AllowHalfDepth is the site policy for half-depth equipment.
+	AllowHalfDepth bool      `json:"allow_half_depth"`
+	RowVersion     int32     `json:"row_version"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
 func toSiteDTO(s store.Site) siteDTO {
 	return siteDTO{ID: s.ID.String(), Code: s.Code, Name: s.Name, Timezone: s.Timezone, Address: s.Address,
-		Status: s.Status, RowVersion: s.RowVersion, CreatedAt: s.CreatedAt}
+		Status: s.Status, AllowHalfDepth: s.AllowHalfDepth, RowVersion: s.RowVersion, CreatedAt: s.CreatedAt}
 }
 
 func (a *api) listSites(w http.ResponseWriter, r *http.Request) {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type AuditEvent struct {
@@ -24,6 +25,66 @@ type AuditEvent struct {
 	RequestID     *string     `json:"request_id"`
 	Ip            *netip.Addr `json:"ip"`
 	Details       []byte      `json:"details"`
+}
+
+type Device struct {
+	ID             uuid.UUID  `json:"id"`
+	Name           string     `json:"name"`
+	AssetTag       *string    `json:"asset_tag"`
+	SerialNumber   *string    `json:"serial_number"`
+	SerialVerified bool       `json:"serial_verified"`
+	TypeID         uuid.UUID  `json:"type_id"`
+	ManufacturerID uuid.UUID  `json:"manufacturer_id"`
+	SiteID         uuid.UUID  `json:"site_id"`
+	Lifecycle      string     `json:"lifecycle"`
+	OwnerLabel     *string    `json:"owner_label"`
+	MountingNote   *string    `json:"mounting_note"`
+	Notes          *string    `json:"notes"`
+	ArchivedAt     *time.Time `json:"archived_at"`
+	RowVersion     int32      `json:"row_version"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+}
+
+type DeviceType struct {
+	ID             uuid.UUID `json:"id"`
+	ManufacturerID uuid.UUID `json:"manufacturer_id"`
+	Model          string    `json:"model"`
+	Category       string    `json:"category"`
+	HeightU        int32     `json:"height_u"`
+	Depth          string    `json:"depth"`
+	Notes          *string   `json:"notes"`
+	RowVersion     int32     `json:"row_version"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+type DeviceTypeInterfaceTemplate struct {
+	ID           uuid.UUID `json:"id"`
+	DeviceTypeID uuid.UUID `json:"device_type_id"`
+	Name         string    `json:"name"`
+	Kind         string    `json:"kind"`
+	SpeedMbps    *int32    `json:"speed_mbps"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+type InventoryImport struct {
+	ID             uuid.UUID  `json:"id"`
+	CreatedBy      uuid.UUID  `json:"created_by"`
+	Status         string     `json:"status"`
+	Rows           []byte     `json:"rows"`
+	Summary        []byte     `json:"summary"`
+	Result         []byte     `json:"result"`
+	IdempotencyKey *string    `json:"idempotency_key"`
+	CreatedAt      time.Time  `json:"created_at"`
+	ExpiresAt      time.Time  `json:"expires_at"`
+	CommittedAt    *time.Time `json:"committed_at"`
+}
+
+type Manufacturer struct {
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type MfaRecoveryCode struct {
@@ -48,6 +109,77 @@ type Permission struct {
 	Description string `json:"description"`
 }
 
+type PlacementHistory struct {
+	ID          int64      `json:"id"`
+	DeviceID    uuid.UUID  `json:"device_id"`
+	Kind        string     `json:"kind"`
+	FromRackID  *uuid.UUID `json:"from_rack_id"`
+	FromStartU  *int32     `json:"from_start_u"`
+	FromHeightU *int32     `json:"from_height_u"`
+	FromFace    *string    `json:"from_face"`
+	ToRackID    *uuid.UUID `json:"to_rack_id"`
+	ToStartU    *int32     `json:"to_start_u"`
+	ToHeightU   *int32     `json:"to_height_u"`
+	ToFace      *string    `json:"to_face"`
+	Reason      string     `json:"reason"`
+	ActorUserID *uuid.UUID `json:"actor_user_id"`
+	OccurredAt  time.Time  `json:"occurred_at"`
+}
+
+type Rack struct {
+	ID          uuid.UUID `json:"id"`
+	RoomID      uuid.UUID `json:"room_id"`
+	SiteID      uuid.UUID `json:"site_id"`
+	Code        string    `json:"code"`
+	Name        string    `json:"name"`
+	HeightU     int32     `json:"height_u"`
+	RatedPowerW *int32    `json:"rated_power_w"`
+	WidthMm     *int32    `json:"width_mm"`
+	DepthMm     *int32    `json:"depth_mm"`
+	Numbering   string    `json:"numbering"`
+	Status      string    `json:"status"`
+	RowVersion  int32     `json:"row_version"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type RackOccupancy struct {
+	ID            uuid.UUID                 `json:"id"`
+	RackID        uuid.UUID                 `json:"rack_id"`
+	Face          string                    `json:"face"`
+	OccupiedU     pgtype.Range[pgtype.Int4] `json:"occupied_u"`
+	PlacementID   *uuid.UUID                `json:"placement_id"`
+	ReservationID *uuid.UUID                `json:"reservation_id"`
+}
+
+type RackPlacement struct {
+	ID        uuid.UUID  `json:"id"`
+	DeviceID  uuid.UUID  `json:"device_id"`
+	RackID    uuid.UUID  `json:"rack_id"`
+	SiteID    uuid.UUID  `json:"site_id"`
+	StartU    int32      `json:"start_u"`
+	HeightU   int32      `json:"height_u"`
+	Face      string     `json:"face"`
+	PlacedBy  *uuid.UUID `json:"placed_by"`
+	CreatedAt time.Time  `json:"created_at"`
+}
+
+type RackReservation struct {
+	ID         uuid.UUID  `json:"id"`
+	RackID     uuid.UUID  `json:"rack_id"`
+	SiteID     uuid.UUID  `json:"site_id"`
+	StartU     int32      `json:"start_u"`
+	HeightU    int32      `json:"height_u"`
+	Face       string     `json:"face"`
+	Reason     string     `json:"reason"`
+	ExpiresAt  *time.Time `json:"expires_at"`
+	Status     string     `json:"status"`
+	CreatedBy  *uuid.UUID `json:"created_by"`
+	CreatedAt  time.Time  `json:"created_at"`
+	ReleasedAt *time.Time `json:"released_at"`
+	ReleasedBy *uuid.UUID `json:"released_by"`
+}
+
 type Role struct {
 	ID          uuid.UUID `json:"id"`
 	Key         string    `json:"key"`
@@ -58,6 +190,16 @@ type Role struct {
 type RolePermission struct {
 	RoleID        uuid.UUID `json:"role_id"`
 	PermissionKey string    `json:"permission_key"`
+}
+
+type Room struct {
+	ID         uuid.UUID `json:"id"`
+	SiteID     uuid.UUID `json:"site_id"`
+	Code       string    `json:"code"`
+	Name       string    `json:"name"`
+	RowVersion int32     `json:"row_version"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 type SchemaIdentity struct {
@@ -97,15 +239,16 @@ type Session struct {
 }
 
 type Site struct {
-	ID         uuid.UUID `json:"id"`
-	Code       string    `json:"code"`
-	Name       string    `json:"name"`
-	Timezone   string    `json:"timezone"`
-	Address    *string   `json:"address"`
-	Status     string    `json:"status"`
-	RowVersion int32     `json:"row_version"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	ID             uuid.UUID `json:"id"`
+	Code           string    `json:"code"`
+	Name           string    `json:"name"`
+	Timezone       string    `json:"timezone"`
+	Address        *string   `json:"address"`
+	Status         string    `json:"status"`
+	RowVersion     int32     `json:"row_version"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	AllowHalfDepth bool      `json:"allow_half_depth"`
 }
 
 type User struct {

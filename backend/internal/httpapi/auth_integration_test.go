@@ -99,7 +99,7 @@ func setup(t *testing.T) *env {
 	}
 	t.Cleanup(admin.Close)
 	if _, err := admin.Exec(ctx, `TRUNCATE audit_events, sessions, mfa_recovery_codes, mfa_totp,
-		secret_envelopes, user_role_grants, users, sites CASCADE`); err != nil {
+		secret_envelopes, user_role_grants, users, sites, manufacturers CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	api, err := store.Open(ctx, apiURL, "dcim-test-api")

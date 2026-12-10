@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"invenio/backend/internal/auth"
+	"invenio/backend/internal/inventory"
 	"invenio/backend/internal/version"
 )
 
@@ -39,6 +40,7 @@ type Deps struct {
 
 type api struct {
 	d           Deps
+	inv         *inventory.Service
 	loginIP     *limiter
 	mfaAttempts *limiter
 	sensitive   *limiter
@@ -55,6 +57,7 @@ func NewRouter(d Deps) http.Handler {
 
 	a := &api{
 		d:           d,
+		inv:         inventory.NewService(d.Pool),
 		loginIP:     newLimiter(10, time.Minute),
 		mfaAttempts: newLimiter(5, 15*time.Minute),
 		sensitive:   newLimiter(10, 15*time.Minute),
@@ -153,9 +156,41 @@ func (a *api) mount(r chi.Router) {
 
 			r.Get("/sites", a.listSites)
 			r.Get("/sites/{siteID}", a.getSite)
+			r.Patch("/sites/{siteID}", a.updateSite)
 			r.With(a.requireGlobal(auth.PermInventoryWrite)).Post("/sites", a.createSite)
 
 			r.Get("/audit", a.listAudit)
+
+			r.Get("/rooms", a.listRooms)
+			r.Post("/rooms", a.createRoom)
+			r.Patch("/rooms/{roomID}", a.updateRoom)
+			r.Get("/racks", a.listRacks)
+			r.Post("/racks", a.createRack)
+			r.Get("/racks/{rackID}", a.getRack)
+			r.Patch("/racks/{rackID}", a.updateRack)
+			r.Get("/racks/{rackID}/elevation", a.rackElevation)
+			r.Post("/racks/{rackID}/reservations", a.createReservation)
+			r.Post("/racks/{rackID}/reservations/{reservationID}/release", a.releaseReservation)
+			r.Get("/racks/{rackID}/placement-history", a.rackPlacementHistory)
+
+			r.Get("/manufacturers", a.listManufacturers)
+			r.Get("/device-types", a.listDeviceTypes)
+			r.Get("/device-types/{typeID}", a.getDeviceType)
+			r.With(a.requireGlobal(auth.PermInventoryWrite)).Post("/device-types", a.createDeviceType)
+			r.With(a.requireGlobal(auth.PermInventoryWrite)).Patch("/device-types/{typeID}", a.updateDeviceType)
+
+			r.Get("/devices", a.listDevices)
+			r.Post("/devices", a.createDevice)
+			r.Get("/devices/{deviceID}", a.getDevice)
+			r.Patch("/devices/{deviceID}", a.updateDevice)
+			r.Post("/devices/{deviceID}/archive", a.archiveDevice)
+			r.Post("/devices/{deviceID}/placements", a.placeDevice)
+			r.Post("/devices/{deviceID}/release-placement", a.releasePlacement)
+			r.Get("/devices/{deviceID}/placement-history", a.devicePlacementHistory)
+
+			r.Post("/imports/inventory", a.stageInventoryImport)
+			r.Get("/imports/{importID}", a.getInventoryImport)
+			r.Post("/imports/{importID}/commit", a.commitInventoryImport)
 
 			r.Group(func(r chi.Router) {
 				r.Use(a.requireGlobal(auth.PermUsersManage))

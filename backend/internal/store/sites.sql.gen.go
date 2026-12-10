@@ -14,7 +14,7 @@ import (
 const createSite = `-- name: CreateSite :one
 INSERT INTO sites (code, name, timezone, address, status)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, code, name, timezone, address, status, row_version, created_at, updated_at
+RETURNING id, code, name, timezone, address, status, row_version, created_at, updated_at, allow_half_depth
 `
 
 type CreateSiteParams struct {
@@ -44,12 +44,13 @@ func (q *Queries) CreateSite(ctx context.Context, arg CreateSiteParams) (Site, e
 		&i.RowVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AllowHalfDepth,
 	)
 	return i, err
 }
 
 const getSite = `-- name: GetSite :one
-SELECT id, code, name, timezone, address, status, row_version, created_at, updated_at FROM sites WHERE id = $1
+SELECT id, code, name, timezone, address, status, row_version, created_at, updated_at, allow_half_depth FROM sites WHERE id = $1
 `
 
 func (q *Queries) GetSite(ctx context.Context, id uuid.UUID) (Site, error) {
@@ -65,12 +66,13 @@ func (q *Queries) GetSite(ctx context.Context, id uuid.UUID) (Site, error) {
 		&i.RowVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AllowHalfDepth,
 	)
 	return i, err
 }
 
 const listSites = `-- name: ListSites :many
-SELECT id, code, name, timezone, address, status, row_version, created_at, updated_at FROM sites
+SELECT id, code, name, timezone, address, status, row_version, created_at, updated_at, allow_half_depth FROM sites
 WHERE ($1::boolean OR id = ANY($2::uuid[]))
   AND code > $3
 ORDER BY code
@@ -109,6 +111,7 @@ func (q *Queries) ListSites(ctx context.Context, arg ListSitesParams) ([]Site, e
 			&i.RowVersion,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.AllowHalfDepth,
 		); err != nil {
 			return nil, err
 		}

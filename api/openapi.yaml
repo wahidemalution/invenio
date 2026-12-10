@@ -19,6 +19,9 @@ tags:
   - name: system
   - name: auth
   - name: sites
+  - name: infrastructure
+  - name: devices
+  - name: imports
   - name: users
   - name: audit
 security:
@@ -232,6 +235,22 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Site' }
         default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [sites]
+      operationId: updateSite
+      summary: Versioned site update (inventory.write for that site)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateSiteRequest' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Site' }
+        default: { $ref: '#/components/responses/Error' }
   /api/v1/roles:
     get:
       tags: [users]
@@ -380,6 +399,461 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AuditPage' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/rooms:
+    get:
+      tags: [infrastructure]
+      operationId: listRooms
+      summary: Rooms in scope, ordered by code
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - { name: site_id, in: query, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Page of rooms.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoomPage' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [infrastructure]
+      operationId: createRoom
+      summary: Create a room (inventory.write for the site)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateRoomRequest' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Room' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/rooms/{roomID}:
+    parameters:
+      - { name: roomID, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [infrastructure]
+      operationId: updateRoom
+      summary: Versioned room rename
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateRoomRequest' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Room' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/racks:
+    get:
+      tags: [infrastructure]
+      operationId: listRacks
+      summary: Racks in scope with utilization
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - { name: site_id, in: query, schema: { type: string, format: uuid } }
+        - { name: room_id, in: query, schema: { type: string, format: uuid } }
+        - { name: include_archived, in: query, schema: { type: boolean, default: false } }
+      responses:
+        '200':
+          description: Page of racks ordered by code.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RackPage' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [infrastructure]
+      operationId: createRack
+      summary: Create a rack (inventory.write for the room's site)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateRackRequest' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Rack' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/racks/{rackID}:
+    parameters:
+      - { name: rackID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [infrastructure]
+      operationId: getRack
+      summary: One rack with utilization
+      responses:
+        '200':
+          description: Rack.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Rack' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [infrastructure]
+      operationId: updateRack
+      summary: Versioned rack update. 409 rack_has_occupancy when shrinking below occupied units; 409 rack_not_empty when archiving a used rack.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateRackRequest' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Rack' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/racks/{rackID}/elevation:
+    parameters:
+      - { name: rackID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [infrastructure]
+      operationId: getRackElevation
+      summary: Physical lanes, reservations, U ranges and device summaries
+      responses:
+        '200':
+          description: Elevation.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RackElevation' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/racks/{rackID}/reservations:
+    parameters:
+      - { name: rackID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [infrastructure]
+      operationId: createReservation
+      summary: Reserve rack units. 409 rack_occupied with conflict details.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateReservationRequest' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reservation' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/racks/{rackID}/reservations/{reservationID}/release:
+    parameters:
+      - { name: rackID, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: reservationID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [infrastructure]
+      operationId: releaseReservation
+      summary: Release a reservation
+      responses:
+        '200':
+          description: Released.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Reservation' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/racks/{rackID}/placement-history:
+    parameters:
+      - { name: rackID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [infrastructure]
+      operationId: listRackPlacementHistory
+      summary: Placements, moves and releases that touched this rack, newest first
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Page of history.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlacementHistoryPage' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/manufacturers:
+    get:
+      tags: [infrastructure]
+      operationId: listManufacturers
+      summary: Manufacturers (shared catalogue)
+      responses:
+        '200':
+          description: All manufacturers by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Manufacturer' } }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/device-types:
+    get:
+      tags: [infrastructure]
+      operationId: listDeviceTypes
+      summary: Device types ordered by manufacturer and model
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Page of device types.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceTypePage' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [infrastructure]
+      operationId: createDeviceType
+      summary: Create a device type (global inventory.write, ADR-0005)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateDeviceTypeRequest' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceType' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/device-types/{typeID}:
+    parameters:
+      - { name: typeID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [infrastructure]
+      operationId: getDeviceType
+      summary: One device type with its interface templates
+      responses:
+        '200':
+          description: Device type.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceType' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [infrastructure]
+      operationId: updateDeviceType
+      summary: Versioned update. height_u and depth are locked (409 device_type_in_use) while non-archived devices use the type.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateDeviceTypeRequest' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceType' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/devices:
+    get:
+      tags: [devices]
+      operationId: listDevices
+      summary: Devices in scope, ordered by name
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - { name: site_id, in: query, schema: { type: string, format: uuid } }
+        - { name: rack_id, in: query, schema: { type: string, format: uuid } }
+        - { name: category, in: query, schema: { type: string, enum: [server, switch, pdu, storage, other] } }
+        - { name: lifecycle, in: query, schema: { type: string, enum: [planned, active, maintenance, decommissioned] } }
+        - { name: q, in: query, description: Substring of name, asset tag or serial., schema: { type: string, maxLength: 100 } }
+        - { name: unplaced, in: query, schema: { type: boolean, default: false } }
+        - { name: include_archived, in: query, schema: { type: boolean, default: false } }
+      responses:
+        '200':
+          description: Page of devices.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DevicePage' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [devices]
+      operationId: createDevice
+      summary: Create a device (inventory.write for the site)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateDeviceRequest' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Device' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/devices/{deviceID}:
+    parameters:
+      - { name: deviceID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [devices]
+      operationId: getDevice
+      summary: One device; 404 when missing or out of scope
+      responses:
+        '200':
+          description: Device.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Device' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [devices]
+      operationId: updateDevice
+      summary: Versioned update. Site, type and placement are not changed here.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateDeviceRequest' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Device' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/devices/{deviceID}/archive:
+    parameters:
+      - { name: deviceID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [devices]
+      operationId: archiveDevice
+      summary: Decommission and archive; history is kept. A placed device needs confirm_release_placement.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ArchiveDeviceRequest' }
+      responses:
+        '200':
+          description: Archived.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Device' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/devices/{deviceID}/placements:
+    parameters:
+      - { name: deviceID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [devices]
+      operationId: placeDevice
+      summary: Place or move a device in one transaction. 409 rack_occupied (with conflicts) leaves the old position untouched. dry_run only validates.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlaceDeviceRequest' }
+      responses:
+        '200':
+          description: Placed, moved or validated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlaceDeviceResult' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/devices/{deviceID}/release-placement:
+    parameters:
+      - { name: deviceID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [devices]
+      operationId: releasePlacement
+      summary: Take a device out of its rack, keeping the device
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReleasePlacementRequest' }
+      responses:
+        '200':
+          description: Released.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Device' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/devices/{deviceID}/placement-history:
+    parameters:
+      - { name: deviceID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [devices]
+      operationId: listDevicePlacementHistory
+      summary: Placement history of one device, newest first
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Page of history.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlacementHistoryPage' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/imports/inventory:
+    post:
+      tags: [imports]
+      operationId: stageInventoryImport
+      summary: |
+        Stage a CSV (Content-Type text/csv, at most 1 MiB and 500 rows) and
+        return a row-by-row preview. Nothing is changed until commit. The
+        file is not stored. Columns: site_code, name, manufacturer, model,
+        asset_tag, serial_number, serial_verified, lifecycle, owner_label,
+        mounting_note, notes, room_code, rack_code, start_u, face. Rack columns
+        apply only to a device that is not placed yet.
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema: { type: string }
+      responses:
+        '201':
+          description: Preview.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InventoryImport' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/imports/{importID}:
+    parameters:
+      - { name: importID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [imports]
+      operationId: getInventoryImport
+      summary: Preview or result of an import you staged
+      responses:
+        '200':
+          description: Import.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InventoryImport' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/imports/{importID}/commit:
+    parameters:
+      - { name: importID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [imports]
+      operationId: commitInventoryImport
+      summary: Apply selected valid rows in one transaction (ADR-0005). Repeating the same idempotency key returns the stored result.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CommitImportRequest' }
+      responses:
+        '200':
+          description: Committed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InventoryImport' }
+        default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     session:
@@ -519,7 +993,7 @@ components:
         code: { type: string, description: Required when MFA is enabled. }
     Site:
       type: object
-      required: [id, code, name, timezone, address, status, row_version, created_at]
+      required: [id, code, name, timezone, address, status, allow_half_depth, row_version, created_at]
       properties:
         id: { type: string, format: uuid }
         code: { type: string, pattern: '^[A-Z0-9][A-Z0-9-]{0,31}$' }
@@ -527,6 +1001,7 @@ components:
         timezone: { type: string, examples: [Asia/Jakarta] }
         address: { type: [string, 'null'] }
         status: { type: string, enum: [planned, active, decommissioned] }
+        allow_half_depth: { type: boolean }
         row_version: { type: integer }
         created_at: { type: string, format: date-time }
     CreateSiteRequest:
@@ -646,3 +1121,394 @@ components:
             details:
               type: object
               additionalProperties: true
+    UpdateSiteRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version]
+      properties:
+        row_version: { type: integer }
+        name: { type: string, maxLength: 200 }
+        timezone: { type: string }
+        address: { type: [string, 'null'] }
+        status: { type: string, enum: [planned, active, decommissioned] }
+        allow_half_depth: { type: boolean, description: Site policy; when false every device occupies both lanes. }
+    Room:
+      type: object
+      required: [id, site_id, code, name, row_version, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        site_id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        row_version: { type: integer }
+        created_at: { type: string, format: date-time }
+    CreateRoomRequest:
+      type: object
+      additionalProperties: false
+      required: [site_id, code, name]
+      properties:
+        site_id: { type: string, format: uuid }
+        code: { type: string, description: Uppercased by the server. }
+        name: { type: string, maxLength: 200 }
+    UpdateRoomRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version, name]
+      properties:
+        row_version: { type: integer }
+        name: { type: string, maxLength: 200 }
+    RoomPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Room' } }
+        next_cursor: { type: [string, 'null'] }
+    Rack:
+      type: object
+      required: [id, site_id, room_id, room_code, room_name, code, name, height_u, rated_power_w, width_mm, depth_mm, numbering, status, row_version, used_u, reserved_u, device_count, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        site_id: { type: string, format: uuid }
+        room_id: { type: string, format: uuid }
+        room_code: { type: string }
+        room_name: { type: string }
+        code: { type: string }
+        name: { type: string }
+        height_u: { type: integer }
+        rated_power_w: { type: [integer, 'null'], description: Manually entered rating, not a measurement. }
+        width_mm: { type: [integer, 'null'] }
+        depth_mm: { type: [integer, 'null'] }
+        numbering: { type: string, enum: [bottom_up, top_down] }
+        status: { type: string, enum: [active, archived] }
+        row_version: { type: integer }
+        used_u: { type: integer, description: Units occupied by devices on at least one lane. }
+        reserved_u: { type: integer, description: Units held by active reservations. }
+        device_count: { type: integer }
+        created_at: { type: string, format: date-time }
+    CreateRackRequest:
+      type: object
+      additionalProperties: false
+      required: [room_id, code, name, height_u]
+      properties:
+        room_id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        height_u: { type: integer, minimum: 1, maximum: 100 }
+        rated_power_w: { type: [integer, 'null'], minimum: 1 }
+        width_mm: { type: [integer, 'null'] }
+        depth_mm: { type: [integer, 'null'] }
+        numbering: { type: string, enum: [bottom_up, top_down], default: bottom_up }
+    UpdateRackRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version]
+      properties:
+        row_version: { type: integer }
+        name: { type: string }
+        height_u: { type: integer, minimum: 1, maximum: 100 }
+        rated_power_w: { type: [integer, 'null'] }
+        width_mm: { type: [integer, 'null'] }
+        depth_mm: { type: [integer, 'null'] }
+        numbering: { type: string, enum: [bottom_up, top_down] }
+        status: { type: string, enum: [active, archived] }
+    RackPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Rack' } }
+        next_cursor: { type: [string, 'null'] }
+    ElevationPlacement:
+      type: object
+      required: [placement_id, device_id, device_name, lifecycle, asset_tag, manufacturer_name, type_model, category, start_u, height_u, face]
+      properties:
+        placement_id: { type: string, format: uuid }
+        device_id: { type: string, format: uuid }
+        device_name: { type: string }
+        lifecycle: { type: string }
+        asset_tag: { type: [string, 'null'] }
+        manufacturer_name: { type: string }
+        type_model: { type: string }
+        category: { type: string }
+        start_u: { type: integer, description: Lowest occupied U. }
+        height_u: { type: integer }
+        face: { type: string, enum: [front, rear, full] }
+    ElevationUnplaced:
+      type: object
+      required: [device_id, device_name, lifecycle, mounting_note, type_model, category, manufacturer_name]
+      properties:
+        device_id: { type: string, format: uuid }
+        device_name: { type: string }
+        lifecycle: { type: string }
+        mounting_note: { type: [string, 'null'] }
+        type_model: { type: string }
+        category: { type: string }
+        manufacturer_name: { type: string }
+    RackElevation:
+      type: object
+      required: [rack, placements, reservations, non_rack_devices, free_u]
+      properties:
+        rack: { $ref: '#/components/schemas/Rack' }
+        placements: { type: array, items: { $ref: '#/components/schemas/ElevationPlacement' } }
+        reservations: { type: array, items: { $ref: '#/components/schemas/Reservation' } }
+        non_rack_devices: { type: array, items: { $ref: '#/components/schemas/ElevationUnplaced' }, description: 0U and non-rack devices of the rack's site that carry a mounting note. }
+        free_u: { type: integer, description: Units with no device and no reservation on either lane. }
+    Reservation:
+      type: object
+      required: [id, rack_id, start_u, height_u, face, reason, expires_at, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        rack_id: { type: string, format: uuid }
+        start_u: { type: integer }
+        height_u: { type: integer }
+        face: { type: string, enum: [front, rear, full] }
+        reason: { type: string }
+        expires_at: { type: [string, 'null'], format: date-time }
+        status: { type: string, enum: [active, released, expired] }
+        created_at: { type: string, format: date-time }
+    CreateReservationRequest:
+      type: object
+      additionalProperties: false
+      required: [start_u, height_u, face, reason]
+      properties:
+        start_u: { type: integer, minimum: 1 }
+        height_u: { type: integer, minimum: 1 }
+        face: { type: string, enum: [front, rear, full] }
+        reason: { type: string, maxLength: 500 }
+        expires_at: { type: [string, 'null'], format: date-time }
+    Manufacturer:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+    InterfaceTemplate:
+      type: object
+      required: [name, kind, speed_mbps]
+      properties:
+        name: { type: string, maxLength: 64 }
+        kind: { type: string, enum: [rj45, sfp, sfp_plus, sfp28, qsfp_plus, qsfp28, bmc, console, other] }
+        speed_mbps: { type: [integer, 'null'], minimum: 1 }
+    DeviceType:
+      type: object
+      required: [id, manufacturer_id, manufacturer_name, model, category, height_u, depth, notes, row_version, device_count, template_count, interface_templates]
+      properties:
+        id: { type: string, format: uuid }
+        manufacturer_id: { type: string, format: uuid }
+        manufacturer_name: { type: string }
+        model: { type: string }
+        category: { type: string, enum: [server, switch, pdu, storage, other] }
+        height_u: { type: integer, minimum: 0, description: 0 means 0U or non-rack; it never occupies rack units. }
+        depth: { type: string, enum: [full, half] }
+        notes: { type: [string, 'null'] }
+        row_version: { type: integer }
+        device_count: { type: integer, description: Non-archived devices of this type. }
+        template_count: { type: integer }
+        interface_templates: { type: array, items: { $ref: '#/components/schemas/InterfaceTemplate' }, description: Filled by the detail endpoint; empty in lists. }
+    CreateDeviceTypeRequest:
+      type: object
+      additionalProperties: false
+      required: [manufacturer, model, category, height_u]
+      properties:
+        manufacturer: { type: string, maxLength: 100, description: Name; created when new. }
+        model: { type: string, maxLength: 200 }
+        category: { type: string, enum: [server, switch, pdu, storage, other] }
+        height_u: { type: integer, minimum: 0, maximum: 100 }
+        depth: { type: string, enum: [full, half], default: full }
+        notes: { type: [string, 'null'], maxLength: 1000 }
+        interface_templates: { type: array, maxItems: 256, items: { $ref: '#/components/schemas/InterfaceTemplate' } }
+    UpdateDeviceTypeRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version]
+      properties:
+        row_version: { type: integer }
+        model: { type: string }
+        category: { type: string, enum: [server, switch, pdu, storage, other] }
+        height_u: { type: integer, minimum: 0, maximum: 100 }
+        depth: { type: string, enum: [full, half] }
+        notes: { type: [string, 'null'] }
+        interface_templates: { type: array, maxItems: 256, items: { $ref: '#/components/schemas/InterfaceTemplate' }, description: When present, replaces all templates. Existing device interfaces are not changed. }
+    DeviceTypePage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/DeviceType' } }
+        next_cursor: { type: [string, 'null'] }
+    DevicePlacement:
+      type: object
+      required: [rack_id, rack_code, rack_name, room_code, start_u, height_u, face]
+      properties:
+        rack_id: { type: string, format: uuid }
+        rack_code: { type: string }
+        rack_name: { type: string }
+        room_code: { type: string }
+        start_u: { type: integer }
+        height_u: { type: integer }
+        face: { type: string, enum: [front, rear, full] }
+    Device:
+      type: object
+      required: [id, name, asset_tag, serial_number, serial_verified, site_id, site_code, type_id, manufacturer_name, type_model, category, type_height_u, type_depth, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, placement, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        asset_tag: { type: [string, 'null'] }
+        serial_number: { type: [string, 'null'] }
+        serial_verified: { type: boolean }
+        site_id: { type: string, format: uuid }
+        site_code: { type: string }
+        type_id: { type: string, format: uuid }
+        manufacturer_name: { type: string }
+        type_model: { type: string }
+        category: { type: string, enum: [server, switch, pdu, storage, other] }
+        type_height_u: { type: integer }
+        type_depth: { type: string, enum: [full, half] }
+        lifecycle: { type: string, enum: [planned, active, maintenance, decommissioned] }
+        owner_label: { type: [string, 'null'] }
+        mounting_note: { type: [string, 'null'] }
+        notes: { type: [string, 'null'] }
+        archived_at: { type: [string, 'null'], format: date-time }
+        row_version: { type: integer }
+        placement: { oneOf: [{ $ref: '#/components/schemas/DevicePlacement' }, { type: 'null' }] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    CreateDeviceRequest:
+      type: object
+      additionalProperties: false
+      required: [site_id, type_id, name]
+      properties:
+        site_id: { type: string, format: uuid }
+        type_id: { type: string, format: uuid }
+        name: { type: string, maxLength: 200 }
+        asset_tag: { type: [string, 'null'], maxLength: 64 }
+        serial_number: { type: [string, 'null'], maxLength: 128 }
+        serial_verified: { type: boolean, default: false }
+        lifecycle: { type: string, enum: [planned, active, maintenance], default: planned }
+        owner_label: { type: [string, 'null'], maxLength: 200 }
+        mounting_note: { type: [string, 'null'], maxLength: 500 }
+        notes: { type: [string, 'null'], maxLength: 2000 }
+    UpdateDeviceRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version]
+      properties:
+        row_version: { type: integer }
+        name: { type: string }
+        asset_tag: { type: [string, 'null'] }
+        serial_number: { type: [string, 'null'] }
+        serial_verified: { type: boolean }
+        lifecycle: { type: string, enum: [planned, active, maintenance] }
+        owner_label: { type: [string, 'null'] }
+        mounting_note: { type: [string, 'null'] }
+        notes: { type: [string, 'null'] }
+    DevicePage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Device' } }
+        next_cursor: { type: [string, 'null'] }
+    ArchiveDeviceRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version, reason]
+      properties:
+        row_version: { type: integer }
+        reason: { type: string, maxLength: 500 }
+        confirm_release_placement: { type: boolean, default: false }
+    PlaceDeviceRequest:
+      type: object
+      additionalProperties: false
+      required: [rack_id, start_u, row_version, reason]
+      properties:
+        rack_id: { type: string, format: uuid }
+        start_u: { type: integer, minimum: 1, description: Lowest U the device occupies. }
+        face: { type: string, enum: [front, rear, full], default: full }
+        row_version: { type: integer, description: Expected device version. }
+        reason: { type: string, maxLength: 500 }
+        dry_run: { type: boolean, default: false }
+    PlaceDeviceResult:
+      type: object
+      required: [dry_run, kind, device]
+      properties:
+        dry_run: { type: boolean }
+        kind: { type: [string, 'null'], enum: [place, move, null] }
+        device: { oneOf: [{ $ref: '#/components/schemas/Device' }, { type: 'null' }] }
+    ReleasePlacementRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version, reason]
+      properties:
+        row_version: { type: integer }
+        reason: { type: string, maxLength: 500 }
+    PlacementHistoryEntry:
+      type: object
+      required: [id, device_id, device_name, kind, from_rack_id, from_rack_code, from_start_u, from_height_u, from_face, to_rack_id, to_rack_code, to_start_u, to_height_u, to_face, reason, actor_username, occurred_at]
+      properties:
+        id: { type: integer, format: int64 }
+        device_id: { type: string, format: uuid }
+        device_name: { type: [string, 'null'] }
+        kind: { type: string, enum: [place, move, release] }
+        from_rack_id: { type: [string, 'null'], format: uuid }
+        from_rack_code: { type: [string, 'null'] }
+        from_start_u: { type: [integer, 'null'] }
+        from_height_u: { type: [integer, 'null'] }
+        from_face: { type: [string, 'null'] }
+        to_rack_id: { type: [string, 'null'], format: uuid }
+        to_rack_code: { type: [string, 'null'] }
+        to_start_u: { type: [integer, 'null'] }
+        to_height_u: { type: [integer, 'null'] }
+        to_face: { type: [string, 'null'] }
+        reason: { type: string }
+        actor_username: { type: [string, 'null'] }
+        occurred_at: { type: string, format: date-time }
+    PlacementHistoryPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/PlacementHistoryEntry' } }
+        next_cursor: { type: [string, 'null'] }
+    ImportRowIssue:
+      type: object
+      required: [field, code, message]
+      properties:
+        field: { type: string }
+        code: { type: string }
+        message: { type: string }
+    ImportRow:
+      type: object
+      required: [row, action, name, site_code, asset_tag, issues, changed_fields, applied, outcome]
+      properties:
+        row: { type: integer, description: 1-based data row (header excluded). }
+        action: { type: string, enum: [create, update, unchanged, invalid] }
+        name: { type: string }
+        site_code: { type: string }
+        asset_tag: { type: [string, 'null'] }
+        issues: { type: array, items: { $ref: '#/components/schemas/ImportRowIssue' } }
+        changed_fields: { type: array, items: { type: string } }
+        applied: { type: boolean, description: True after commit when this row changed the database. }
+        outcome: { type: [string, 'null'], description: 'After commit: created, updated, unchanged, skipped or failed.' }
+    InventoryImport:
+      type: object
+      required: [id, status, created_at, expires_at, summary, rows]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [previewed, committed, expired] }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        committed_at: { type: [string, 'null'], format: date-time }
+        summary:
+          type: object
+          required: [total, create, update, unchanged, invalid]
+          properties:
+            total: { type: integer }
+            create: { type: integer }
+            update: { type: integer }
+            unchanged: { type: integer }
+            invalid: { type: integer }
+        rows: { type: array, items: { $ref: '#/components/schemas/ImportRow' } }
+    CommitImportRequest:
+      type: object
+      additionalProperties: false
+      required: [idempotency_key]
+      properties:
+        idempotency_key: { type: string, minLength: 8, maxLength: 128 }
+        rows: { type: array, maxItems: 500, items: { type: integer }, description: Row numbers to apply; omit to apply every valid row. }
