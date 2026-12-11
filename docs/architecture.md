@@ -83,6 +83,7 @@ power control.
 | `POWER_CONTROL_ENABLED` | `false` | Read from M7 |
 | `FORCE_ACTIONS_ENABLED` | `false` | Requires power control |
 | `COLLECTOR_WORKERS` | `20` | 1–500 |
+| `COLLECTOR_ONBOARDING_WORKERS` | `4` | 1–50 (concurrent BMC test jobs, ADR-0007) |
 | `METRICS_RAW_RETENTION_DAYS` | `14` | 1–3650 |
 | `TRUSTED_PROXY_CIDRS` | empty | Comma-separated prefixes |
 | `SHUTDOWN_GRACE_PERIOD` | `15s` | |

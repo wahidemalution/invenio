@@ -70,14 +70,15 @@ func TestForceRequiresPowerControl(t *testing.T) {
 
 func TestInvalidValues(t *testing.T) {
 	cases := map[string]string{
-		"APP_ENV":               "staging",
-		"LOG_LEVEL":             "verbose",
-		"DISPLAY_TIMEZONE":      "Mars/Olympus",
-		"POWER_CONTROL_ENABLED": "maybe",
-		"COLLECTOR_WORKERS":     "0",
-		"TRUSTED_PROXY_CIDRS":   "10.0.0.0/33",
-		"APP_PUBLIC_URL":        "not a url",
-		"SHUTDOWN_GRACE_PERIOD": "-1s",
+		"APP_ENV":                      "staging",
+		"LOG_LEVEL":                    "verbose",
+		"DISPLAY_TIMEZONE":             "Mars/Olympus",
+		"POWER_CONTROL_ENABLED":        "maybe",
+		"COLLECTOR_WORKERS":            "0",
+		"COLLECTOR_ONBOARDING_WORKERS": "51",
+		"TRUSTED_PROXY_CIDRS":          "10.0.0.0/33",
+		"APP_PUBLIC_URL":               "not a url",
+		"SHUTDOWN_GRACE_PERIOD":        "-1s",
 	}
 	for k, v := range cases {
 		t.Run(k, func(t *testing.T) {

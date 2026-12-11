@@ -2,7 +2,7 @@
 //
 //	dcim api          REST API and health endpoints
 //	dcim worker       background jobs, alerts, retention (jobs arrive in M5/M6)
-//	dcim collector    Redfish polling (BMC traffic arrives in M4; none in M0)
+//	dcim collector    BMC onboarding test jobs (M4); polling follows in M5
 //	dcim migrate up   apply pending SQL migrations
 //	dcim migrate status
 //	dcim admin bootstrap -username NAME [-display NAME]   first admin; password on stdin
@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -29,6 +30,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"invenio/backend/internal/auth"
+	"invenio/backend/internal/collector"
 	"invenio/backend/internal/config"
 	"invenio/backend/internal/httpapi"
 	"invenio/backend/internal/logging"
@@ -139,22 +141,25 @@ func runAPI(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	return process.Serve(ctx, log, process.NewServer(cfg.HTTPAddr, h), cfg.ShutdownGracePeriod)
 }
 
-// runBackground is the M0 skeleton for the worker and collector roles: it
-// connects to the database, reports liveness and heartbeats. It performs no
-// BMC traffic and executes no jobs yet.
+// runBackground runs the worker and collector roles: it connects to the
+// database, reports liveness and heartbeats. The collector also runs BMC
+// onboarding test jobs (M4); the worker has no jobs yet.
 func runBackground(ctx context.Context, cfg *config.Config, log *slog.Logger, role string) error {
 	if err := cfg.RequireDatabase(); err != nil {
 		return err
 	}
+	var bmcKeys secrets.KeyWrapper
 	// Only the collector receives the BMC private key. It fails closed if
 	// the key is missing or does not parse (ADR-0004).
 	if role == "collector" {
 		if err := config.RequireKeyFile("BMC_PRIVATE_KEY_FILE", cfg.BMCPrivateKeyFile, os.ReadFile); err != nil {
 			return err
 		}
-		if _, err := loadBMCWrapper(cfg.BMCPublicKeyFile, cfg.BMCPrivateKeyFile); err != nil {
+		w, err := loadBMCWrapper(cfg.BMCPublicKeyFile, cfg.BMCPrivateKeyFile)
+		if err != nil {
 			return err
 		}
+		bmcKeys = w
 	}
 	pool, err := store.OpenWithRetry(ctx, log, cfg.DatabaseURL, "dcim-"+role)
 	if err != nil {
@@ -165,7 +170,14 @@ func runBackground(ctx context.Context, cfg *config.Config, log *slog.Logger, ro
 	log.Info("starting",
 		slog.String("version", version.Version),
 		slog.String("env", string(cfg.Env)),
-		slog.String("note", "M0 skeleton: no jobs and no BMC requests"))
+		slog.String("role", role))
+
+	if role == "collector" {
+		opt := collector.DefaultOptions()
+		opt.Owner = hostOwner()
+		opt.Workers = cfg.OnboardingWorkers
+		go func() { _ = collector.NewRunner(pool, bmcKeys, log, opt).Run(ctx) }()
+	}
 
 	const interval = 15 * time.Second
 	health := process.NewHealth(4 * interval)
@@ -250,6 +262,15 @@ func healthcheck(args []string) int {
 // loadBMCWrapper builds the BMC credential key wrapper. With only a public
 // key it can encrypt; with a private key it can also decrypt. The public key
 // is derived from the private key when its file is not given.
+// hostOwner names this collector process in job leases.
+func hostOwner() string {
+	h, err := os.Hostname()
+	if err != nil || h == "" {
+		h = "collector"
+	}
+	return h + "-" + strconv.Itoa(os.Getpid())
+}
+
 func loadBMCWrapper(pubPath, privPath string) (*secrets.HPKEWrapper, error) {
 	var priv *ecdh.PrivateKey
 	if privPath != "" {

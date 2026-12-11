@@ -47,6 +47,8 @@ type Config struct {
 	PowerControlEnabled bool
 	ForceActionsEnabled bool
 	CollectorWorkers    int
+	// OnboardingWorkers bounds concurrent BMC test jobs (ADR-0007).
+	OnboardingWorkers   int
 	MetricsRawRetention int
 	TrustedProxyCIDRs   []netip.Prefix
 	ShutdownGracePeriod time.Duration
@@ -161,6 +163,10 @@ func LoadFrom(getenv Getenv, readFile ReadFile) (*Config, error) {
 	c.CollectorWorkers, err = parseIntRange(get("COLLECTOR_WORKERS", "20"), 1, 500)
 	if err != nil {
 		errs = append(errs, fmt.Errorf("COLLECTOR_WORKERS: %w", err))
+	}
+	c.OnboardingWorkers, err = parseIntRange(get("COLLECTOR_ONBOARDING_WORKERS", "4"), 1, 50)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("COLLECTOR_ONBOARDING_WORKERS: %w", err))
 	}
 	c.MetricsRawRetention, err = parseIntRange(get("METRICS_RAW_RETENTION_DAYS", "14"), 1, 3650)
 	if err != nil {
