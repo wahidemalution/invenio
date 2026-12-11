@@ -14,6 +14,7 @@ import { formatTime, useDisplayTimezone } from '@/lib/time'
 import { categoryLabel, faceLabel, unitRange } from './elevation'
 import { InterfacesTab } from './InterfacesTab'
 import { BmcTab } from '@/features/bmc/BmcTab'
+import { HealthTab } from '@/features/monitoring/HealthTab'
 import { DeviceDialog } from './DeviceDialog'
 import { HistoryTable } from './HistoryTable'
 import { MoveDialog, ReleaseDialog } from './MoveDialog'
@@ -95,7 +96,7 @@ export function DeviceDetailPage() {
       </div>}
     </div>
     <Tabs value={tab} onValueChange={setTab}>
-      <TabsList aria-label="Bagian perangkat"><TabsTrigger value="summary">Ringkasan</TabsTrigger><TabsTrigger value="location">Lokasi &amp; riwayat</TabsTrigger><TabsTrigger value="interfaces">Antarmuka</TabsTrigger><TabsTrigger value="bmc">BMC</TabsTrigger></TabsList>
+      <TabsList aria-label="Bagian perangkat"><TabsTrigger value="summary">Ringkasan</TabsTrigger><TabsTrigger value="location">Lokasi &amp; riwayat</TabsTrigger><TabsTrigger value="interfaces">Antarmuka</TabsTrigger><TabsTrigger value="health">Kesehatan</TabsTrigger><TabsTrigger value="bmc">BMC</TabsTrigger></TabsList>
       <TabsContent value="summary"><Section title="Ringkasan">
         <dl className="facts section-body" aria-label="Data perangkat">
           <div><dt>Nama</dt><dd>{d.name}</dd></div>
@@ -134,6 +135,7 @@ export function DeviceDetailPage() {
         </Section>
       </TabsContent>
       <TabsContent value="interfaces"><InterfacesTab device={d} writable={writable} /></TabsContent>
+      <TabsContent value="health"><HealthTab device={d} /></TabsContent>
       <TabsContent value="bmc"><BmcTab device={d} /></TabsContent>
     </Tabs>
     {dialog === 'edit' && <DeviceDialog device={d} onClose={() => setDialog(null)} />}

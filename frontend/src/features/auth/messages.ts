@@ -48,6 +48,8 @@ const byCode: Record<string, string> = {
   endpoint_exists: 'Perangkat ini sudah punya BMC.',
   host_port_in_use: 'Alamat dan port BMC ini sudah dipakai perangkat lain.',
   bmc_not_configured: 'Perangkat ini belum punya BMC.',
+  sync_rate_limited: 'Sinkronisasi sudah diminta kurang dari 60 detik lalu. Tunggu sebentar.',
+  monitoring_disabled: 'Pemantauan belum aktif untuk perangkat ini.',
   not_ready: 'Pemantauan baru bisa diaktifkan setelah uji berhasil dan identitas terverifikasi.',
   review_stale: 'Ada hasil uji yang lebih baru. Muat ulang lalu tinjau hasil terbaru.',
   invalid_system: 'Pilih salah satu sistem dari hasil uji terakhir.',

@@ -43,6 +43,18 @@ export type BmcTestResult = S['BmcTestResult']
 export type BmcConnectivity = S['BmcConnectivity']
 export type BmcImportBatch = S['BmcImportBatch']
 export type BmcImportRow = S['BmcImportRow']
+export type DeviceMonitoring = S['DeviceMonitoring']
+export type Health = S['Health']
+export type Freshness = S['Freshness']
+export type PowerState = S['PowerState']
+export type Reading = S['Reading']
+export type ComponentGroups = S['ComponentGroups']
+export type HardwareComponent = S['Component']
+export type ComponentChange = S['ComponentChange']
+export type HardwareEvent = S['HardwareEvent']
+export type PowerTransition = S['PowerTransition']
+export type HealthRow = S['HealthRow']
+export type CollectorStatus = S['CollectorStatus']
 export type Page<T> = { items: T[]; next_cursor: string | null }
 
 /** Error carrying the stable API error code, never raw server text. */
@@ -228,7 +240,17 @@ export const api = {
   createBmcImport: (form: FormData) => send<BmcImportBatch>('POST', '/api/v1/bmc/imports', { form }),
   bmcImport: (id: string) => getJSON<BmcImportBatch>(`/api/v1/bmc/imports/${enc(id)}`),
   commitBmcImport: (id: string) => post<BmcImportBatch>(`/api/v1/bmc/imports/${enc(id)}/commit`),
-  cancelBmcImport: (id: string) => send<void>('DELETE', `/api/v1/bmc/imports/${enc(id)}`)
+  cancelBmcImport: (id: string) => send<void>('DELETE', `/api/v1/bmc/imports/${enc(id)}`),
+
+  deviceMonitoring: (deviceId: string) => getJSON<DeviceMonitoring>(`/api/v1/devices/${enc(deviceId)}/monitoring`),
+  syncDeviceMonitoring: (deviceId: string) => post<S['SyncAccepted']>(`/api/v1/devices/${enc(deviceId)}/monitoring/sync`),
+  deviceComponents: (deviceId: string) => getJSON<ComponentGroups>(`/api/v1/devices/${enc(deviceId)}/components`),
+  componentChanges: (deviceId: string, cursor?: string) => getJSON<Page<ComponentChange>>(`/api/v1/devices/${enc(deviceId)}/component-changes` + q({ limit: '20', cursor })),
+  deviceEvents: (deviceId: string, cursor?: string) => getJSON<Page<HardwareEvent>>(`/api/v1/devices/${enc(deviceId)}/events` + q({ limit: '20', cursor })),
+  powerTransitions: (deviceId: string, cursor?: string) => getJSON<Page<PowerTransition>>(`/api/v1/devices/${enc(deviceId)}/power-transitions` + q({ limit: '20', cursor })),
+  monitoringHealth: (f: { site_id?: string }, cursor?: string) => getJSON<Page<HealthRow>>('/api/v1/monitoring/health' + q({ limit: '100', ...f, cursor })),
+  monitoringEvents: (f: { site_id?: string; severity?: string }, cursor?: string) => getJSON<Page<HardwareEvent>>('/api/v1/monitoring/events' + q({ limit: '50', ...f, cursor })),
+  collectorStatus: () => getJSON<CollectorStatus>('/api/v1/monitoring/collector')
 }
 
 export interface DeviceFilters {
