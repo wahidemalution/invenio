@@ -127,6 +127,42 @@ func (q *Queries) CountDeviceBmcEndpoints(ctx context.Context, deviceID uuid.UUI
 	return column_1, err
 }
 
+const createBmcImportBatch = `-- name: CreateBmcImportBatch :one
+
+INSERT INTO bmc_import_batches (site_id, tls_mode, tls_ca_pem, created_by, expires_at)
+VALUES ($1, $2, $3, $4, now() + interval '1 hour') RETURNING id, site_id, tls_mode, tls_ca_pem, status, created_by, created_at, expires_at, finished_at
+`
+
+type CreateBmcImportBatchParams struct {
+	SiteID    uuid.UUID  `json:"site_id"`
+	TlsMode   string     `json:"tls_mode"`
+	TlsCaPem  *string    `json:"tls_ca_pem"`
+	CreatedBy *uuid.UUID `json:"created_by"`
+}
+
+// ---- Bulk CSV import (ADR-0007 rule 9) --------------------------------------
+func (q *Queries) CreateBmcImportBatch(ctx context.Context, arg CreateBmcImportBatchParams) (BmcImportBatch, error) {
+	row := q.db.QueryRow(ctx, createBmcImportBatch,
+		arg.SiteID,
+		arg.TlsMode,
+		arg.TlsCaPem,
+		arg.CreatedBy,
+	)
+	var i BmcImportBatch
+	err := row.Scan(
+		&i.ID,
+		&i.SiteID,
+		&i.TlsMode,
+		&i.TlsCaPem,
+		&i.Status,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
 const createManagementCidr = `-- name: CreateManagementCidr :one
 INSERT INTO management_cidrs (site_id, cidr, port, description, created_by)
 VALUES ($1, $2, $3, $4, $5) RETURNING id, site_id, cidr, port, description, created_by, created_at
@@ -215,6 +251,44 @@ func (q *Queries) EnqueueBmcJob(ctx context.Context, arg EnqueueBmcJobParams) (B
 		&i.FinishedAt,
 	)
 	return i, err
+}
+
+const expiredBmcImportBatches = `-- name: ExpiredBmcImportBatches :many
+SELECT id FROM bmc_import_batches WHERE status = 'preview' AND expires_at < now() ORDER BY expires_at LIMIT 100 FOR UPDATE SKIP LOCKED
+`
+
+func (q *Queries) ExpiredBmcImportBatches(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, expiredBmcImportBatches)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const finishBmcImportBatch = `-- name: FinishBmcImportBatch :exec
+UPDATE bmc_import_batches SET status = $2, finished_at = now() WHERE id = $1 AND status = 'preview'
+`
+
+type FinishBmcImportBatchParams struct {
+	ID     uuid.UUID `json:"id"`
+	Status string    `json:"status"`
+}
+
+func (q *Queries) FinishBmcImportBatch(ctx context.Context, arg FinishBmcImportBatchParams) error {
+	_, err := q.db.Exec(ctx, finishBmcImportBatch, arg.ID, arg.Status)
+	return err
 }
 
 const getActiveBmcJob = `-- name: GetActiveBmcJob :one
@@ -395,6 +469,67 @@ func (q *Queries) GetBmcEndpointByDevice(ctx context.Context, deviceID uuid.UUID
 	return i, err
 }
 
+const getBmcEndpointByHostPort = `-- name: GetBmcEndpointByHostPort :one
+SELECT id, device_id, site_id, host, port, tls_mode, tls_ca_pem, tls_server_name, tls_pin_sha256, credential_id, status, monitoring_enabled, connectivity, identity, capabilities, system_uri, last_job_id, reviewed_job_id, archived_at, row_version, created_by, created_at, updated_at FROM bmc_endpoints WHERE host = $1 AND port = $2 AND archived_at IS NULL
+`
+
+type GetBmcEndpointByHostPortParams struct {
+	Host netip.Addr `json:"host"`
+	Port int32      `json:"port"`
+}
+
+func (q *Queries) GetBmcEndpointByHostPort(ctx context.Context, arg GetBmcEndpointByHostPortParams) (BmcEndpoint, error) {
+	row := q.db.QueryRow(ctx, getBmcEndpointByHostPort, arg.Host, arg.Port)
+	var i BmcEndpoint
+	err := row.Scan(
+		&i.ID,
+		&i.DeviceID,
+		&i.SiteID,
+		&i.Host,
+		&i.Port,
+		&i.TlsMode,
+		&i.TlsCaPem,
+		&i.TlsServerName,
+		&i.TlsPinSha256,
+		&i.CredentialID,
+		&i.Status,
+		&i.MonitoringEnabled,
+		&i.Connectivity,
+		&i.Identity,
+		&i.Capabilities,
+		&i.SystemUri,
+		&i.LastJobID,
+		&i.ReviewedJobID,
+		&i.ArchivedAt,
+		&i.RowVersion,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getBmcImportBatch = `-- name: GetBmcImportBatch :one
+SELECT id, site_id, tls_mode, tls_ca_pem, status, created_by, created_at, expires_at, finished_at FROM bmc_import_batches WHERE id = $1
+`
+
+func (q *Queries) GetBmcImportBatch(ctx context.Context, id uuid.UUID) (BmcImportBatch, error) {
+	row := q.db.QueryRow(ctx, getBmcImportBatch, id)
+	var i BmcImportBatch
+	err := row.Scan(
+		&i.ID,
+		&i.SiteID,
+		&i.TlsMode,
+		&i.TlsCaPem,
+		&i.Status,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
 const getBmcJob = `-- name: GetBmcJob :one
 SELECT id, endpoint_id, site_id, kind, status, fence, lease_owner, lease_expires_at, attempts, endpoint_row_version, credential_version, result, requested_by, created_at, started_at, finished_at FROM bmc_jobs WHERE id = $1
 `
@@ -540,6 +675,44 @@ func (q *Queries) InsertBmcEndpoint(ctx context.Context, arg InsertBmcEndpointPa
 	return i, err
 }
 
+const insertBmcImportRow = `-- name: InsertBmcImportRow :exec
+INSERT INTO bmc_import_rows (batch_id, row_no, asset_tag, hostname, bmc_ip, bmc_port, username, tls_pin_sha256, secret_id, device_id, outcome, message_code)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+`
+
+type InsertBmcImportRowParams struct {
+	BatchID      uuid.UUID   `json:"batch_id"`
+	RowNo        int32       `json:"row_no"`
+	AssetTag     *string     `json:"asset_tag"`
+	Hostname     *string     `json:"hostname"`
+	BmcIp        *netip.Addr `json:"bmc_ip"`
+	BmcPort      *int32      `json:"bmc_port"`
+	Username     *string     `json:"username"`
+	TlsPinSha256 []byte      `json:"tls_pin_sha256"`
+	SecretID     *uuid.UUID  `json:"secret_id"`
+	DeviceID     *uuid.UUID  `json:"device_id"`
+	Outcome      string      `json:"outcome"`
+	MessageCode  *string     `json:"message_code"`
+}
+
+func (q *Queries) InsertBmcImportRow(ctx context.Context, arg InsertBmcImportRowParams) error {
+	_, err := q.db.Exec(ctx, insertBmcImportRow,
+		arg.BatchID,
+		arg.RowNo,
+		arg.AssetTag,
+		arg.Hostname,
+		arg.BmcIp,
+		arg.BmcPort,
+		arg.Username,
+		arg.TlsPinSha256,
+		arg.SecretID,
+		arg.DeviceID,
+		arg.Outcome,
+		arg.MessageCode,
+	)
+	return err
+}
+
 const insertStagedSecretEnvelope = `-- name: InsertStagedSecretEnvelope :exec
 INSERT INTO secret_envelopes (id, version, purpose, alg, key_id, wrapped_dek, nonce, ciphertext, status)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'staged')
@@ -674,6 +847,44 @@ func (q *Queries) ListBmcEndpoints(ctx context.Context, arg ListBmcEndpointsPara
 	return items, nil
 }
 
+const listBmcImportRows = `-- name: ListBmcImportRows :many
+SELECT batch_id, row_no, asset_tag, hostname, bmc_ip, bmc_port, username, tls_pin_sha256, secret_id, device_id, endpoint_id, outcome, message_code FROM bmc_import_rows WHERE batch_id = $1 ORDER BY row_no
+`
+
+func (q *Queries) ListBmcImportRows(ctx context.Context, batchID uuid.UUID) ([]BmcImportRow, error) {
+	rows, err := q.db.Query(ctx, listBmcImportRows, batchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BmcImportRow
+	for rows.Next() {
+		var i BmcImportRow
+		if err := rows.Scan(
+			&i.BatchID,
+			&i.RowNo,
+			&i.AssetTag,
+			&i.Hostname,
+			&i.BmcIp,
+			&i.BmcPort,
+			&i.Username,
+			&i.TlsPinSha256,
+			&i.SecretID,
+			&i.DeviceID,
+			&i.EndpointID,
+			&i.Outcome,
+			&i.MessageCode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listManagementCidrs = `-- name: ListManagementCidrs :many
 
 SELECT m.id, m.site_id, m.cidr, m.port, m.description, m.created_by, m.created_at, s.code AS site_code FROM management_cidrs m JOIN sites s ON s.id = m.site_id
@@ -760,6 +971,27 @@ func (q *Queries) LockBmcEndpoint(ctx context.Context, id uuid.UUID) (BmcEndpoin
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const lockBmcImportBatch = `-- name: LockBmcImportBatch :one
+SELECT id, site_id, tls_mode, tls_ca_pem, status, created_by, created_at, expires_at, finished_at FROM bmc_import_batches WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockBmcImportBatch(ctx context.Context, id uuid.UUID) (BmcImportBatch, error) {
+	row := q.db.QueryRow(ctx, lockBmcImportBatch, id)
+	var i BmcImportBatch
+	err := row.Scan(
+		&i.ID,
+		&i.SiteID,
+		&i.TlsMode,
+		&i.TlsCaPem,
+		&i.Status,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.FinishedAt,
 	)
 	return i, err
 }
@@ -887,6 +1119,29 @@ func (q *Queries) SetBmcEndpointLastJob(ctx context.Context, arg SetBmcEndpointL
 	return err
 }
 
+const setBmcImportRowResult = `-- name: SetBmcImportRowResult :exec
+UPDATE bmc_import_rows SET outcome = $3, message_code = $4, endpoint_id = $5 WHERE batch_id = $1 AND row_no = $2
+`
+
+type SetBmcImportRowResultParams struct {
+	BatchID     uuid.UUID  `json:"batch_id"`
+	RowNo       int32      `json:"row_no"`
+	Outcome     string     `json:"outcome"`
+	MessageCode *string    `json:"message_code"`
+	EndpointID  *uuid.UUID `json:"endpoint_id"`
+}
+
+func (q *Queries) SetBmcImportRowResult(ctx context.Context, arg SetBmcImportRowResultParams) error {
+	_, err := q.db.Exec(ctx, setBmcImportRowResult,
+		arg.BatchID,
+		arg.RowNo,
+		arg.Outcome,
+		arg.MessageCode,
+		arg.EndpointID,
+	)
+	return err
+}
+
 const setBmcMonitoring = `-- name: SetBmcMonitoring :one
 UPDATE bmc_endpoints SET monitoring_enabled = $2, row_version = row_version + 1, updated_at = now()
 WHERE id = $1 AND row_version = $3 AND archived_at IS NULL RETURNING id, device_id, site_id, host, port, tls_mode, tls_ca_pem, tls_server_name, tls_pin_sha256, credential_id, status, monitoring_enabled, connectivity, identity, capabilities, system_uri, last_job_id, reviewed_job_id, archived_at, row_version, created_by, created_at, updated_at
@@ -929,6 +1184,74 @@ func (q *Queries) SetBmcMonitoring(ctx context.Context, arg SetBmcMonitoringPara
 	return i, err
 }
 
+const siteDevicesByAssetTag = `-- name: SiteDevicesByAssetTag :many
+SELECT id, name FROM devices WHERE site_id = $1 AND lower(asset_tag) = lower($2::text) AND archived_at IS NULL LIMIT 2
+`
+
+type SiteDevicesByAssetTagParams struct {
+	SiteID   uuid.UUID `json:"site_id"`
+	AssetTag string    `json:"asset_tag"`
+}
+
+type SiteDevicesByAssetTagRow struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+func (q *Queries) SiteDevicesByAssetTag(ctx context.Context, arg SiteDevicesByAssetTagParams) ([]SiteDevicesByAssetTagRow, error) {
+	rows, err := q.db.Query(ctx, siteDevicesByAssetTag, arg.SiteID, arg.AssetTag)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SiteDevicesByAssetTagRow
+	for rows.Next() {
+		var i SiteDevicesByAssetTagRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const siteDevicesByName = `-- name: SiteDevicesByName :many
+SELECT id, name FROM devices WHERE site_id = $1 AND lower(name) = lower($2::text) AND archived_at IS NULL LIMIT 2
+`
+
+type SiteDevicesByNameParams struct {
+	SiteID uuid.UUID `json:"site_id"`
+	Name   string    `json:"name"`
+}
+
+type SiteDevicesByNameRow struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+func (q *Queries) SiteDevicesByName(ctx context.Context, arg SiteDevicesByNameParams) ([]SiteDevicesByNameRow, error) {
+	rows, err := q.db.Query(ctx, siteDevicesByName, arg.SiteID, arg.Name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SiteDevicesByNameRow
+	for rows.Next() {
+		var i SiteDevicesByNameRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const siteManagementCidrs = `-- name: SiteManagementCidrs :many
 SELECT cidr, port FROM management_cidrs WHERE site_id = $1
 `
@@ -951,6 +1274,30 @@ func (q *Queries) SiteManagementCidrs(ctx context.Context, siteID uuid.UUID) ([]
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const stagedSecretsOfBatch = `-- name: StagedSecretsOfBatch :many
+SELECT secret_id FROM bmc_import_rows WHERE batch_id = $1 AND secret_id IS NOT NULL AND outcome = 'accepted'
+`
+
+func (q *Queries) StagedSecretsOfBatch(ctx context.Context, batchID uuid.UUID) ([]*uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, stagedSecretsOfBatch, batchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []*uuid.UUID
+	for rows.Next() {
+		var secret_id *uuid.UUID
+		if err := rows.Scan(&secret_id); err != nil {
+			return nil, err
+		}
+		items = append(items, secret_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

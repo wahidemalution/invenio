@@ -1566,6 +1566,71 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/BmcJob' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/bmc/imports:
+    post:
+      tags: [bmc]
+      operationId: createBmcImport
+      summary: Upload a BMC CSV and preview per-row outcomes.
+      description: |
+        multipart/form-data with fields site_id, tls_mode (ca|pin), optional ca_pem, then file (last).
+        Columns: asset_tag, site_code, rack_code, hostname, bmc_ip, bmc_port, username, password, optional pin_sha256.
+        At most 10 MB and 5,000 rows. Accepted passwords are sealed at once into staged envelopes; the preview never
+        returns them. The preview expires after one hour. Needs credentials.manage for the site.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [site_id, tls_mode, file]
+              properties:
+                site_id: { type: string, format: uuid }
+                tls_mode: { type: string, enum: [ca, pin] }
+                ca_pem: { type: string, maxLength: 65536 }
+                file: { type: string, format: binary }
+      responses:
+        '201':
+          description: Preview batch.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BmcImportBatch' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/bmc/imports/{importID}:
+    parameters:
+      - { name: importID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [bmc]
+      operationId: getBmcImport
+      summary: One import batch and its rows.
+      responses:
+        '200':
+          description: Batch.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BmcImportBatch' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [bmc]
+      operationId: cancelBmcImport
+      summary: Cancel a preview; its staged credentials are revoked.
+      responses:
+        '204': { description: Canceled. }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/bmc/imports/{importID}/commit:
+    parameters:
+      - { name: importID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [bmc]
+      operationId: commitBmcImport
+      summary: Create endpoints for accepted rows and queue their tests.
+      description: One row that no longer fits does not undo the others; it is reported as invalid with a message code.
+      responses:
+        '200':
+          description: Committed batch with per-row results.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BmcImportBatch' }
+        default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     session:
@@ -2635,6 +2700,40 @@ components:
       properties:
         username: { type: string, minLength: 1, maxLength: 128 }
         password: { type: string, minLength: 1, maxLength: 256, format: password, writeOnly: true }
+    BmcImportOutcome:
+      type: string
+      enum: [accepted, already_imported, invalid, identity_mismatch, credential_required, committed]
+    BmcImportRow:
+      type: object
+      required: [row_no, asset_tag, hostname, bmc_ip, bmc_port, username, device_id, endpoint_id, outcome, message_code]
+      properties:
+        row_no: { type: integer }
+        asset_tag: { type: [string, 'null'] }
+        hostname: { type: [string, 'null'] }
+        bmc_ip: { type: [string, 'null'] }
+        bmc_port: { type: [integer, 'null'] }
+        username: { type: [string, 'null'] }
+        device_id: { type: [string, 'null'], format: uuid }
+        endpoint_id: { type: [string, 'null'], format: uuid }
+        outcome: { $ref: '#/components/schemas/BmcImportOutcome' }
+        message_code:
+          type: [string, 'null']
+          description: Stable reason, e.g. device_not_found, duplicate_in_file, out_of_scope, endpoint_exists, tag_hostname_differ.
+    BmcImportBatch:
+      type: object
+      required: [batch_id, site_id, status, tls_mode, expires_at, counts, rows]
+      properties:
+        batch_id: { type: string, format: uuid }
+        site_id: { type: string, format: uuid }
+        status: { type: string, enum: [preview, committed, canceled, expired] }
+        tls_mode: { type: string, enum: [ca, pin] }
+        expires_at: { type: string, format: date-time }
+        counts:
+          type: object
+          additionalProperties: { type: integer }
+        rows:
+          type: array
+          items: { $ref: '#/components/schemas/BmcImportRow' }
     BmcJob:
       type: object
       required: [id, endpoint_id, status, result, created_at, started_at, finished_at]

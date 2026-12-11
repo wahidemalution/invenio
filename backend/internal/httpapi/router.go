@@ -211,6 +211,10 @@ func (a *api) mount(r chi.Router) {
 			r.Post("/bmc/endpoints/{endpointID}/review", a.reviewBmcEndpoint)
 			r.Put("/bmc/endpoints/{endpointID}/monitoring", a.setBmcMonitoring)
 			r.Get("/bmc/jobs/{jobID}", a.getBmcJob)
+			r.Post("/bmc/imports", a.createBmcImport)
+			r.Get("/bmc/imports/{importID}", a.getBmcImport)
+			r.Delete("/bmc/imports/{importID}", a.cancelBmcImport)
+			r.Post("/bmc/imports/{importID}/commit", a.commitBmcImport)
 			r.Get("/devices/{deviceID}/bmc", a.getDeviceBmc)
 			r.Post("/devices/{deviceID}/bmc", a.createDeviceBmc)
 

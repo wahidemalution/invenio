@@ -123,6 +123,9 @@ func runAPI(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		slog.Int64("expected_schema_version", expected),
 		slog.Bool("power_control_enabled", cfg.PowerControlEnabled))
 
+	// Expired BMC CSV previews revoke their staged envelopes (ADR-0007).
+	go httpapi.RunBMCImportSweeper(ctx, pool, log, time.Minute)
+
 	h := httpapi.NewRouter(httpapi.Deps{
 		Log:                   log,
 		DB:                    poolChecker{pool},

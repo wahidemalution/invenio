@@ -120,3 +120,43 @@ UPDATE bmc_jobs SET status = 'canceled', finished_at = now() WHERE endpoint_id =
 -- name: AdoptDeviceSerial :execrows
 UPDATE devices SET serial_number = $2, serial_verified = true, row_version = row_version + 1, updated_at = now()
 WHERE id = $1 AND archived_at IS NULL;
+
+-- ---- Bulk CSV import (ADR-0007 rule 9) --------------------------------------
+
+-- name: CreateBmcImportBatch :one
+INSERT INTO bmc_import_batches (site_id, tls_mode, tls_ca_pem, created_by, expires_at)
+VALUES ($1, $2, $3, $4, now() + interval '1 hour') RETURNING *;
+
+-- name: GetBmcImportBatch :one
+SELECT * FROM bmc_import_batches WHERE id = $1;
+
+-- name: LockBmcImportBatch :one
+SELECT * FROM bmc_import_batches WHERE id = $1 FOR UPDATE;
+
+-- name: FinishBmcImportBatch :exec
+UPDATE bmc_import_batches SET status = $2, finished_at = now() WHERE id = $1 AND status = 'preview';
+
+-- name: InsertBmcImportRow :exec
+INSERT INTO bmc_import_rows (batch_id, row_no, asset_tag, hostname, bmc_ip, bmc_port, username, tls_pin_sha256, secret_id, device_id, outcome, message_code)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12);
+
+-- name: ListBmcImportRows :many
+SELECT * FROM bmc_import_rows WHERE batch_id = $1 ORDER BY row_no;
+
+-- name: SetBmcImportRowResult :exec
+UPDATE bmc_import_rows SET outcome = $3, message_code = $4, endpoint_id = $5 WHERE batch_id = $1 AND row_no = $2;
+
+-- name: StagedSecretsOfBatch :many
+SELECT secret_id FROM bmc_import_rows WHERE batch_id = $1 AND secret_id IS NOT NULL AND outcome = 'accepted';
+
+-- name: ExpiredBmcImportBatches :many
+SELECT id FROM bmc_import_batches WHERE status = 'preview' AND expires_at < now() ORDER BY expires_at LIMIT 100 FOR UPDATE SKIP LOCKED;
+
+-- name: SiteDevicesByAssetTag :many
+SELECT id, name FROM devices WHERE site_id = $1 AND lower(asset_tag) = lower(sqlc.arg(asset_tag)::text) AND archived_at IS NULL LIMIT 2;
+
+-- name: SiteDevicesByName :many
+SELECT id, name FROM devices WHERE site_id = $1 AND lower(name) = lower(sqlc.arg(name)::text) AND archived_at IS NULL LIMIT 2;
+
+-- name: GetBmcEndpointByHostPort :one
+SELECT * FROM bmc_endpoints WHERE host = $1 AND port = $2 AND archived_at IS NULL;

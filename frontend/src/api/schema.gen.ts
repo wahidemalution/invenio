@@ -1321,6 +1321,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bmc/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload a BMC CSV and preview per-row outcomes.
+         * @description multipart/form-data with fields site_id, tls_mode (ca|pin), optional ca_pem, then file (last).
+         *     Columns: asset_tag, site_code, rack_code, hostname, bmc_ip, bmc_port, username, password, optional pin_sha256.
+         *     At most 10 MB and 5,000 rows. Accepted passwords are sealed at once into staged envelopes; the preview never
+         *     returns them. The preview expires after one hour. Needs credentials.manage for the site.
+         */
+        post: operations["createBmcImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bmc/imports/{importID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importID: string;
+            };
+            cookie?: never;
+        };
+        /** One import batch and its rows. */
+        get: operations["getBmcImport"];
+        put?: never;
+        post?: never;
+        /** Cancel a preview; its staged credentials are revoked. */
+        delete: operations["cancelBmcImport"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bmc/imports/{importID}/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create endpoints for accepted rows and queue their tests.
+         * @description One row that no longer fits does not undo the others; it is reported as invalid with a message code.
+         */
+        post: operations["commitBmcImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2342,6 +2407,39 @@ export interface components {
             username: string;
             /** Format: password */
             password: string;
+        };
+        /** @enum {string} */
+        BmcImportOutcome: "accepted" | "already_imported" | "invalid" | "identity_mismatch" | "credential_required" | "committed";
+        BmcImportRow: {
+            row_no: number;
+            asset_tag: string | null;
+            hostname: string | null;
+            bmc_ip: string | null;
+            bmc_port: number | null;
+            username: string | null;
+            /** Format: uuid */
+            device_id: string | null;
+            /** Format: uuid */
+            endpoint_id: string | null;
+            outcome: components["schemas"]["BmcImportOutcome"];
+            /** @description Stable reason, e.g. device_not_found, duplicate_in_file, out_of_scope, endpoint_exists, tag_hostname_differ. */
+            message_code: string | null;
+        };
+        BmcImportBatch: {
+            /** Format: uuid */
+            batch_id: string;
+            /** Format: uuid */
+            site_id: string;
+            /** @enum {string} */
+            status: "preview" | "committed" | "canceled" | "expired";
+            /** @enum {string} */
+            tls_mode: "ca" | "pin";
+            /** Format: date-time */
+            expires_at: string;
+            counts: {
+                [key: string]: number;
+            };
+            rows: components["schemas"]["BmcImportRow"][];
         };
         BmcJob: {
             /** Format: uuid */
@@ -4931,6 +5029,106 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BmcJob"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createBmcImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: uuid */
+                    site_id: string;
+                    /** @enum {string} */
+                    tls_mode: "ca" | "pin";
+                    ca_pem?: string;
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Preview batch. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BmcImportBatch"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getBmcImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Batch. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BmcImportBatch"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    cancelBmcImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Canceled. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    commitBmcImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Committed batch with per-row results. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BmcImportBatch"];
                 };
             };
             default: components["responses"]["Error"];
