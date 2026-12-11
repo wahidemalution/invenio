@@ -164,7 +164,7 @@ test('create a VLAN, a device with idrac and eth0, and attach the VLAN', async (
   await dev.getByRole('button', { name: 'Buat perangkat' }).click()
   await expect(dev).toBeHidden()
 
-  await page.getByLabel('Cari nama, asset tag, atau nomor seri').fill(DEVICE)
+  await page.getByLabel('Cari perangkat').fill(DEVICE)
   await page.getByRole('link', { name: new RegExp(DEVICE) }).click()
   await page.getByRole('tab', { name: 'Antarmuka' }).click()
   await page.getByRole('button', { name: 'Terapkan template tipe' }).click()
@@ -184,7 +184,7 @@ test('an address allocated to the interface shows on the device and in the addre
   const address = await allocate({ device: DEVICE, iface: 'eth0' })
   expect(address).toBe('10.77.1.3')
   await page.goto('/infrastructure/devices')
-  await page.getByLabel('Cari nama, asset tag, atau nomor seri').fill(DEVICE)
+  await page.getByLabel('Cari perangkat').fill(DEVICE)
   await page.getByRole('link', { name: new RegExp(DEVICE) }).click()
   await page.getByRole('tab', { name: 'Antarmuka' }).click()
   await expect(page.getByRole('table', { name: 'Antarmuka perangkat' })).toContainText('10.77.1.3')
@@ -195,7 +195,7 @@ test('an address allocated to the interface shows on the device and in the addre
 
 test('archiving a device with addresses is refused with a link to them', async () => {
   await page.goto('/infrastructure/devices')
-  await page.getByLabel('Cari nama, asset tag, atau nomor seri').fill(DEVICE)
+  await page.getByLabel('Cari perangkat').fill(DEVICE)
   await page.getByRole('link', { name: new RegExp(DEVICE) }).click()
   await page.getByRole('button', { name: 'Arsipkan perangkat' }).click()
   const dialog = page.getByRole('dialog', { name: `Arsipkan ${DEVICE}` })

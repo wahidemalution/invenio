@@ -412,9 +412,10 @@ table[aria-label="Daftar alert"] td { padding-block: 5px; }
 .wrap { white-space: normal; overflow-wrap: anywhere; min-width: 140px; }
 .section-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 15px; border-bottom: 1px solid var(--border); font-size: 12px; }
 .toolbar-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
-.filter-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 12px; padding: 12px 15px; border-bottom: 1px solid var(--border); }
-.filter-bar .field { min-width: 150px; flex: 1 1 150px; }
-.filter-bar .field-check { flex: 0 1 auto; min-width: 0; }
+/* Filter fields share one grid so every column has the same width and the
+   inputs line up; toggles get their own row instead of squeezing between. */
+.filter-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items: end; gap: 10px 12px; padding: 12px 15px; border-bottom: 1px solid var(--border); }
+.filter-toggles { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
 .field-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .field-check { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .field-check input { width: 16px; height: 16px; accent-color: var(--primary); }
@@ -489,9 +490,8 @@ table[aria-label="Daftar alert"] td { padding-block: 5px; }
 @media (max-width: 720px) {
   .elev-grid-both { grid-template-columns: minmax(0, 1fr); }
   .template-row { grid-template-columns: minmax(0, 1fr); }
-  .filter-bar .field { flex-basis: 100%; }
   .toolbar-actions { margin-left: 0; }
-  .placement-list button, .view-toggle button, .filter-bar .field-check { min-height: 44px; }
+  .placement-list button, .view-toggle button, .filter-toggles .field-check { min-height: 44px; }
   table[aria-label="Daftar rack"] :is(th, td):nth-child(2), table[aria-label="Daftar rack"] :is(th, td):nth-child(4) { display: none; }
 }
 

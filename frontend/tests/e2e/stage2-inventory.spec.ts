@@ -51,7 +51,7 @@ async function pick(select: Locator, text: string | RegExp) {
 
 async function openDevice(name: string) {
   await page.goto('/infrastructure/devices')
-  await page.getByLabel('Cari nama, asset tag, atau nomor seri').fill(name)
+  await page.getByLabel('Cari perangkat').fill(name)
   await page.getByRole('link', { name: new RegExp(name) }).click()
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
 }

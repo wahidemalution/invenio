@@ -71,15 +71,17 @@ export function DevicesPage() {
     </div>
     <Section title="Semua perangkat">
       <form className="filter-bar" role="search" aria-label="Cari dan filter perangkat" onSubmit={e => e.preventDefault()}>
-        <Field label="Cari nama, asset tag, atau nomor seri" type="search" value={search} onChange={e => setSearch(e.target.value)} maxLength={100} />
+        <Field label="Cari perangkat" placeholder="Nama, asset tag, atau nomor seri" type="search" value={search} onChange={e => setSearch(e.target.value)} maxLength={100} />
         <SelectField label="Site" value={f.site_id ?? ''} onChange={e => setF({ ...f, site_id: e.target.value || undefined })} placeholder="Semua site"
           options={(sites.data ?? []).map(s => ({ value: s.id, label: s.code }))} />
         <SelectField label="Kategori" value={f.category ?? ''} onChange={e => setF({ ...f, category: e.target.value || undefined })} placeholder="Semua kategori"
           options={Object.entries(categoryLabel).map(([value, label]) => ({ value, label }))} />
         <SelectField label="Siklus hidup" value={f.lifecycle ?? ''} onChange={e => setF({ ...f, lifecycle: e.target.value || undefined })} placeholder="Semua"
           options={Object.entries(lifecycleLabel).map(([value, label]) => ({ value, label }))} />
-        <CheckField label="Belum terpasang di rack" checked={!!f.unplaced} onChange={e => setF({ ...f, unplaced: e.target.checked })} />
-        <CheckField label="Tampilkan yang diarsipkan" checked={!!f.include_archived} onChange={e => setF({ ...f, include_archived: e.target.checked })} />
+        <div className="filter-toggles">
+          <CheckField label="Belum terpasang di rack" checked={!!f.unplaced} onChange={e => setF({ ...f, unplaced: e.target.checked })} />
+          <CheckField label="Tampilkan yang diarsipkan" checked={!!f.include_archived} onChange={e => setF({ ...f, include_archived: e.target.checked })} />
+        </div>
       </form>
       {body}
     </Section>

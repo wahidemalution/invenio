@@ -159,9 +159,11 @@ export function AddressesPage() {
         <SelectField label="Prefix" value={f.prefix_id} onChange={e => setF({ ...f, prefix_id: e.target.value })} placeholder="Semua prefix" options={(prefixes.data ?? []).map(p => ({ value: p.id, label: p.network }))} />
         <SelectField label="Site" value={f.site_id} onChange={e => setF({ ...f, site_id: e.target.value })} placeholder="Semua site" options={(sites.data ?? []).map(s => ({ value: s.id, label: s.code }))} />
         <SelectField label="Status" value={f.status} onChange={e => setF({ ...f, status: e.target.value })} placeholder="Semua status" options={ipamStatusOptions} />
-        <CheckField label="Belum terikat ke antarmuka" checked={f.unassigned} onChange={e => setF({ ...f, unassigned: e.target.checked })} />
         {deviceId && <div className="field"><span className="field-label">Perangkat</span>
           <span>{filterDevice.data?.name ?? 'Memuat…'} <Button type="button" size="sm" variant="outline" onClick={() => setParams({})}>Hapus filter perangkat</Button></span></div>}
+        <div className="filter-toggles">
+          <CheckField label="Belum terikat ke antarmuka" checked={f.unassigned} onChange={e => setF({ ...f, unassigned: e.target.checked })} />
+        </div>
       </form>
       {body}
     </Section>

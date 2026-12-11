@@ -72,7 +72,9 @@ export function RacksPage() {
           placeholder="Semua site" options={(sites.data ?? []).map(s => ({ value: s.id, label: `${s.code} · ${s.name}` }))} />
         <SelectField label="Ruangan" value={roomId} onChange={e => setRoomId(e.target.value)}
           placeholder="Semua ruangan" options={(rooms.data ?? []).map(r => ({ value: r.id, label: `${r.code} · ${r.name}` }))} />
-        <CheckField label="Tampilkan rack terarsip" checked={archived} onChange={e => setArchived(e.target.checked)} />
+        <div className="filter-toggles">
+          <CheckField label="Tampilkan rack terarsip" checked={archived} onChange={e => setArchived(e.target.checked)} />
+        </div>
       </form>
       {body}
     </Section>

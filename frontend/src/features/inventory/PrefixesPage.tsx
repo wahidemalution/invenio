@@ -189,7 +189,7 @@ export function PrefixesPage() {
         <SelectField label="Keluarga IP" value={family} onChange={e => setFamily(e.target.value)} placeholder="IPv4 dan IPv6" options={[{ value: '4', label: 'IPv4' }, { value: '6', label: 'IPv6' }]} />
         <SelectField label="Status" value={status} onChange={e => setStatus(e.target.value)} placeholder="Semua status" options={ipamStatusOptions} />
         <Field label="Cari prefix atau deskripsi" type="search" value={text} onChange={e => setText(e.target.value)} maxLength={100} />
-        <Field label="Mengandung alamat IP" value={contains} onChange={e => setContains(e.target.value)} spellCheck={false} className="mono" hint="Prefix yang memuat alamat ini." />
+        <Field label="Mengandung alamat IP" value={contains} onChange={e => setContains(e.target.value)} spellCheck={false} className="mono" placeholder="mis. 192.0.2.10" />
       </form>
       <QueryState query={list} what="prefix" isEmpty={!list.data?.length} emptyText="Tidak ada prefix yang cocok dengan filter ini.">
         {groups.map(g => <div key={g.vrfId} className="vrf-group">

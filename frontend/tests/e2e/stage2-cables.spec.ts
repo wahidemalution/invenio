@@ -52,7 +52,7 @@ async function createDevice(name: string) {
 
 async function applyTemplates(name: string) {
   await page.goto('/infrastructure/devices')
-  await page.getByLabel('Cari nama, asset tag, atau nomor seri').fill(name)
+  await page.getByLabel('Cari perangkat').fill(name)
   await page.getByRole('link', { name: new RegExp(name) }).click()
   await page.getByRole('tab', { name: 'Antarmuka' }).click()
   // The templates were copied when the device was created; applying again is safe and adds nothing.
@@ -114,7 +114,7 @@ test('connect two interfaces', async () => {
   await expect(row).toContainText('Terhubung')
 
   await page.goto('/infrastructure/devices')
-  await page.getByLabel('Cari nama, asset tag, atau nomor seri').fill(SW1)
+  await page.getByLabel('Cari perangkat').fill(SW1)
   await page.getByRole('link', { name: new RegExp(SW1) }).click()
   await page.getByRole('tab', { name: 'Antarmuka' }).click()
   await expect(page.getByRole('link', { name: `${SW2}:eth0` })).toBeVisible()
@@ -155,7 +155,7 @@ test('the API refuses a second cable on a connected interface even if the UI is 
 
 test('archiving a device with a cable is blocked and links to its cables', async () => {
   await page.goto('/infrastructure/devices')
-  await page.getByLabel('Cari nama, asset tag, atau nomor seri').fill(SW1)
+  await page.getByLabel('Cari perangkat').fill(SW1)
   await page.getByRole('link', { name: new RegExp(SW1) }).click()
   await page.getByRole('button', { name: 'Arsipkan perangkat' }).click()
   const dialog = page.getByRole('dialog', { name: `Arsipkan ${SW1}` })
