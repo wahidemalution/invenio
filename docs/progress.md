@@ -214,7 +214,7 @@ Plan and decisions: [M5 plan](superpowers/plans/2026-12-12-m5-monitoring-engine.
 | Command | Result |
 |---|---|
 | `scripts/test.sh` (go-unit, go-integration, web-unit) | exit 0 after the review fixes: gofmt, vet, `sqlc diff`, race unit tests, govulncheck no vulnerabilities; integration store, auth, inventory, httpapi, collector ok; web 11 files |
-| `scripts/test-e2e.sh` | exit 0: 50 passed (45 earlier + 5 monitoring against the iDRAC9 mock) |
+| `scripts/test-e2e.sh` | exit 0 after the review fixes: 51 passed (45 earlier + 6 monitoring against the iDRAC9 mock, including dark theme) |
 
 | Test | Status |
 |---|---|

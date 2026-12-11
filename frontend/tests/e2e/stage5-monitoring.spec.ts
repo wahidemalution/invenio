@@ -128,3 +128,13 @@ test('mobile layout of the Kesehatan tab has no horizontal overflow', async ({ b
   await p.screenshot({ path: `${SHOTS}/m5-health-mobile.png`, fullPage: true })
   await ctx.close()
 })
+
+test('Kesehatan tab in dark theme', async () => {
+  await page.goto(`/infrastructure/devices/${deviceId}`)
+  await page.getByRole('tab', { name: 'Kesehatan' }).click()
+  await page.getByRole('button', { name: /Gunakan tema/ }).click()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await expect(page.getByRole('table', { name: 'Log event BMC' })).toBeVisible()
+  await page.screenshot({ path: `${SHOTS}/m5-health-dark.png`, fullPage: true })
+  await page.getByRole('button', { name: /Gunakan tema/ }).click()
+})
