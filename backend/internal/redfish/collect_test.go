@@ -1,0 +1,226 @@
+package redfish_test
+
+import (
+	"context"
+	"math"
+	"strings"
+	"testing"
+
+	"invenio/backend/internal/redfish"
+	"invenio/backend/internal/redfish/mock"
+)
+
+const (
+	genericSys = "/redfish/v1/Systems/1"
+	dellSys    = "/redfish/v1/Systems/System.Embedded.1"
+)
+
+func collect(t *testing.T, s *mock.Server, sys string, g redfish.Group) *redfish.Observation {
+	t.Helper()
+	c, _ := clientFor(t, s, redfish.NewSessions(), "u", testPassword)
+	o, err := redfish.Collect(context.Background(), c, sys, g)
+	if err != nil {
+		t.Fatalf("collect %s: %v", g, err)
+	}
+	return o
+}
+
+func newMock(t *testing.T, fixture string, opts ...mock.Options) *mock.Server {
+	return mock.New(t, fixture, mock.Creds{Username: "u", Password: testPassword}, opts...)
+}
+
+func TestCollectStateGenericAndLegacy(t *testing.T) {
+	for _, c := range []struct{ fixture, sys string }{{"generic", genericSys}, {"dell-idrac8", dellSys}, {"dell-idrac9", dellSys}} {
+		o := collect(t, newMock(t, c.fixture), c.sys, redfish.GroupState)
+		if o.Completeness != "complete" || o.State == nil || o.State.Power != "on" || o.State.Health != "ok" {
+			t.Fatalf("%s: %+v %+v", c.fixture, o, o.State)
+		}
+	}
+	s := newMock(t, "generic")
+	sys := s.Resource(genericSys)
+	sys["PowerState"] = "PoweringOn"
+	sys["Status"] = map[string]any{"State": "Enabled", "HealthRollup": "Critical", "Health": "OK"}
+	s.Set(genericSys, sys)
+	o := collect(t, s, genericSys, redfish.GroupState)
+	if o.State.Power != "powering_on" || *o.State.PowerRaw != "PoweringOn" || o.State.Health != "critical" {
+		t.Fatalf("%+v", o.State)
+	}
+	sys["PowerState"] = "Paused"
+	s.Set(genericSys, sys)
+	if o := collect(t, s, genericSys, redfish.GroupState); o.State.Power != "unknown" || *o.State.PowerRaw != "Paused" {
+		t.Fatalf("unknown power: %+v", o.State)
+	}
+}
+
+func sample(o *redfish.Observation, key, scope string) *redfish.Sample {
+	for i := range o.Samples {
+		if o.Samples[i].Key == key && o.Samples[i].Scope == scope {
+			return &o.Samples[i]
+		}
+	}
+	return nil
+}
+
+func TestTelemetryModernAndLegacy(t *testing.T) {
+	for _, c := range []struct{ fixture, sys string }{{"generic", genericSys}, {"dell-idrac8", dellSys}} {
+		o := collect(t, newMock(t, c.fixture), c.sys, redfish.GroupTelemetry)
+		p := sample(o, "power_consumed_w", "")
+		in := sample(o, "temperature_c", "System Board Inlet Temp")
+		cpu := sample(o, "temperature_c", "CPU1 Temp")
+		fan := sample(o, "fan_rpm", "Fan 1")
+		if p == nil || *p.Value != 212 || p.Unit != "W" || in == nil || *in.Role != "inlet" || *in.Value != 23 ||
+			cpu == nil || *cpu.Role != "cpu" || fan == nil || *fan.Value != 4200 || o.Completeness != "complete" {
+			t.Fatalf("%s: %+v", c.fixture, o.Samples)
+		}
+	}
+	if o := collect(t, newMock(t, "generic"), genericSys, redfish.GroupTelemetry); sample(o, "fan_percent", "Fan 1") == nil {
+		t.Fatal("modern fan percent missing")
+	}
+}
+
+// Review Focus 4 / T33: missing gives no sample, explicit zero is kept,
+// impossible or non-numeric values are flagged, never corrected.
+func TestTelemetryNullZeroInvalid(t *testing.T) {
+	s := newMock(t, "dell-idrac8")
+	pw := s.Resource("/redfish/v1/Chassis/System.Embedded.1/Power")
+	pw["PowerControl"] = []any{map[string]any{"PowerConsumedWatts": 0}}
+	s.Set("/redfish/v1/Chassis/System.Embedded.1/Power", pw)
+	th := s.Resource("/redfish/v1/Chassis/System.Embedded.1/Thermal")
+	th["Fans"] = []any{
+		map[string]any{"MemberId": "0", "Name": "Fan 1", "ReadingUnits": "RPM", "Reading": nil},
+		map[string]any{"MemberId": "1", "Name": "Fan 2", "ReadingUnits": "RPM", "Reading": -5},
+		map[string]any{"MemberId": "2", "Name": "Fan 3", "ReadingUnits": "RPM", "Reading": "NaN"},
+	}
+	th["Temperatures"] = []any{map[string]any{"MemberId": "0", "Name": "Ambient", "ReadingCelsius": 25}}
+	s.Set("/redfish/v1/Chassis/System.Embedded.1/Thermal", th)
+	o := collect(t, s, dellSys, redfish.GroupTelemetry)
+	if p := sample(o, "power_consumed_w", ""); p == nil || p.Value == nil || *p.Value != 0 || p.Quality != "ok" {
+		t.Fatalf("explicit zero: %+v", p)
+	}
+	if sample(o, "fan_rpm", "Fan 1") != nil {
+		t.Fatal("missing reading produced a sample")
+	}
+	if f := sample(o, "fan_rpm", "Fan 2"); f == nil || f.Quality != "invalid" || *f.Value != -5 {
+		t.Fatalf("negative rpm: %+v", f)
+	}
+	if f := sample(o, "fan_rpm", "Fan 3"); f == nil || f.Quality != "invalid" || f.Value != nil {
+		t.Fatalf("NaN: %+v", f)
+	}
+	if a := sample(o, "temperature_c", "Ambient"); a == nil || a.Role == nil || *a.Role != "other" {
+		t.Fatalf("a sensor without PhysicalContext is never inlet: %+v", a)
+	}
+	for _, x := range o.Samples {
+		if x.Value != nil && (math.IsNaN(*x.Value) || math.IsInf(*x.Value, 0)) {
+			t.Fatalf("non-finite value stored: %+v", x)
+		}
+	}
+}
+
+func comps(o *redfish.Observation, cat string) []redfish.Component {
+	var out []redfish.Component
+	for _, c := range o.Components {
+		if c.Category == cat {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func TestComponentsModernAndLegacy(t *testing.T) {
+	s := newMock(t, "dell-idrac9")
+	v := "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1/Volumes/Disk.Virtual.0"
+	vol := s.Resource(v)
+	vol["Status"] = map[string]any{"State": "Enabled", "Health": "Warning", "HealthRollup": "Warning"}
+	s.Set(v, vol)
+	d := "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1/Drives/Disk.Bay.1"
+	drv := s.Resource(d)
+	drv["Status"] = map[string]any{"State": "Enabled", "Health": "Critical"}
+	s.Set(d, drv)
+	o := collect(t, s, dellSys, redfish.GroupComponents)
+	want := map[string]int{"memory": 2, "processor": 2, "psu": 2, "fan": 2, "drive": 2, "volume": 1}
+	for cat, n := range want {
+		if got := len(comps(o, cat)); got != n {
+			t.Errorf("%s: %d, want %d", cat, got, n)
+		}
+	}
+	if o.Completeness != "complete" || len(o.CompleteCategories) != 6 {
+		t.Fatalf("completeness %s %v", o.Completeness, o.CompleteCategories)
+	}
+	m := comps(o, "memory")[0]
+	if m.SlotKey != "DIMM_A1" || *m.CapacityMiB != 32768 || *m.Serial == "" || m.Health != "ok" || m.Presence != "present" {
+		t.Fatalf("dimm %+v", m)
+	}
+	if comps(o, "drive")[1].Health != "critical" || comps(o, "volume")[0].Health != "warning" {
+		t.Fatal("drive and volume health must stay separate")
+	}
+
+	o = collect(t, newMock(t, "dell-idrac8"), dellSys, redfish.GroupComponents)
+	if len(comps(o, "psu")) != 2 || len(comps(o, "fan")) != 2 || len(comps(o, "drive")) != 2 || len(comps(o, "volume")) != 0 {
+		t.Fatalf("legacy: %+v", o.Components)
+	}
+	if p := comps(o, "psu")[0]; p.SlotKey != "0" || !strings.HasSuffix(p.URI, "/Power") {
+		t.Fatalf("legacy psu %+v", p)
+	}
+}
+
+// Review Focus 2 / T27: a category that cannot be read is not complete and
+// contributes nothing; the others still are.
+func TestComponentsPartial(t *testing.T) {
+	s := newMock(t, "generic", mock.Options{Forbidden: []string{genericSys + "/Memory"}})
+	o := collect(t, s, genericSys, redfish.GroupComponents)
+	if o.Completeness != "partial" || len(comps(o, "memory")) != 0 || len(comps(o, "processor")) != 2 {
+		t.Fatalf("%s %+v", o.Completeness, o.Components)
+	}
+	for _, c := range o.CompleteCategories {
+		if c == "memory" {
+			t.Fatal("memory marked complete")
+		}
+	}
+	// One member failing makes its category incomplete too.
+	s = newMock(t, "generic")
+	s.Delete(genericSys + "/Memory/DIMM_A2")
+	o = collect(t, s, genericSys, redfish.GroupComponents)
+	for _, c := range o.CompleteCategories {
+		if c == "memory" {
+			t.Fatal("memory with an unreadable member marked complete")
+		}
+	}
+	if len(comps(o, "memory")) != 1 {
+		t.Fatalf("readable member kept: %+v", comps(o, "memory"))
+	}
+}
+
+func TestEventsAndUnsupported(t *testing.T) {
+	o := collect(t, newMock(t, "dell-idrac9"), dellSys, redfish.GroupEvents)
+	if len(o.Events) != 3 || o.Completeness != "complete" {
+		t.Fatalf("%+v", o)
+	}
+	e := o.Events[2]
+	if e.EntryID != "3" || e.Severity != "critical" || *e.MessageID != "MEM0001" || e.Created == nil || e.LogURI == "" {
+		t.Fatalf("%+v", e)
+	}
+	if o := collect(t, newMock(t, "generic"), genericSys, redfish.GroupEvents); o.Completeness != "unsupported" || len(o.Events) != 0 {
+		t.Fatalf("generic has no logs: %+v", o)
+	}
+	s := newMock(t, "dell-idrac9")
+	ep := dellSys + "/LogServices/SEL/Entries"
+	col := s.Resource(ep)
+	col["Members"] = []any{map[string]any{"Id": "9", "Severity": "OK", "Message": strings.Repeat("x", 5000)}}
+	s.Set(ep, col)
+	o = collect(t, s, dellSys, redfish.GroupEvents)
+	if len(o.Events) != 1 || len(o.Events[0].Message) != 1024 || o.Events[0].Created != nil {
+		t.Fatalf("cap and missing time: %d %+v", len(o.Events[0].Message), o.Events[0].Created)
+	}
+}
+
+func TestCollectStringCaps(t *testing.T) {
+	s := newMock(t, "generic")
+	p := genericSys + "/Processors/CPU1"
+	cpu := s.Resource(p)
+	cpu["Model"] = strings.Repeat("M", 300)
+	s.Set(p, cpu)
+	o := collect(t, s, genericSys, redfish.GroupComponents)
+	if m := comps(o, "processor")[0].Model; m == nil || len(*m) != 256 {
+		t.Fatalf("model not capped")
+	}
+}

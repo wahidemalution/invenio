@@ -49,6 +49,9 @@
   "/redfish/v1/Chassis/System.Embedded.1": {
    "@odata.id": "/redfish/v1/Chassis/System.Embedded.1",
    "ChassisType": "RackMount",
+   "EnvironmentMetrics": {
+    "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/EnvironmentMetrics"
+   },
    "Id": "System.Embedded.1",
    "Name": "Chassis",
    "PowerSubsystem": {
@@ -62,6 +65,13 @@
     "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/ThermalSubsystem"
    }
   },
+  "/redfish/v1/Chassis/System.Embedded.1/EnvironmentMetrics": {
+   "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/EnvironmentMetrics",
+   "PowerWatts": {
+    "DataSourceUri": "/redfish/v1/Chassis/System.Embedded.1/Sensors/PowerConsumption",
+    "Reading": 212
+   }
+  },
   "/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem": {
    "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem",
    "PowerSupplies": {
@@ -70,21 +80,103 @@
   },
   "/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem/PowerSupplies": {
    "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem/PowerSupplies",
-   "Members": [],
-   "Members@odata.count": 0,
+   "Members": [
+    {
+     "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem/PowerSupplies/0"
+    },
+    {
+     "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem/PowerSupplies/1"
+    }
+   ],
+   "Members@odata.count": 2,
    "Name": "Power Supplies"
+  },
+  "/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem/PowerSupplies/0": {
+   "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem/PowerSupplies/0",
+   "Id": "0",
+   "Name": "PSU 1",
+   "PowerCapacityWatts": 750,
+   "SerialNumber": "SYNTH-PSU-0",
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   }
+  },
+  "/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem/PowerSupplies/1": {
+   "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem/PowerSupplies/1",
+   "Id": "1",
+   "Name": "PSU 2",
+   "PowerCapacityWatts": 750,
+   "SerialNumber": "SYNTH-PSU-1",
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   }
   },
   "/redfish/v1/Chassis/System.Embedded.1/ThermalSubsystem": {
    "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/ThermalSubsystem",
    "Fans": {
     "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/ThermalSubsystem/Fans"
+   },
+   "ThermalMetrics": {
+    "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/ThermalSubsystem/ThermalMetrics"
    }
   },
   "/redfish/v1/Chassis/System.Embedded.1/ThermalSubsystem/Fans": {
    "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/ThermalSubsystem/Fans",
-   "Members": [],
-   "Members@odata.count": 0,
+   "Members": [
+    {
+     "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/ThermalSubsystem/Fans/0"
+    },
+    {
+     "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/ThermalSubsystem/Fans/1"
+    }
+   ],
+   "Members@odata.count": 2,
    "Name": "Fans"
+  },
+  "/redfish/v1/Chassis/System.Embedded.1/ThermalSubsystem/Fans/0": {
+   "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/ThermalSubsystem/Fans/0",
+   "Id": "0",
+   "Name": "Fan 1",
+   "SpeedPercent": {
+    "Reading": 40,
+    "SpeedRPM": 4200
+   },
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   }
+  },
+  "/redfish/v1/Chassis/System.Embedded.1/ThermalSubsystem/Fans/1": {
+   "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/ThermalSubsystem/Fans/1",
+   "Id": "1",
+   "Name": "Fan 2",
+   "SpeedPercent": {
+    "Reading": 41,
+    "SpeedRPM": 4320
+   },
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   }
+  },
+  "/redfish/v1/Chassis/System.Embedded.1/ThermalSubsystem/ThermalMetrics": {
+   "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/ThermalSubsystem/ThermalMetrics",
+   "TemperatureReadingsCelsius": [
+    {
+     "DataSourceUri": "/redfish/v1/Chassis/System.Embedded.1/Sensors/InletTemp",
+     "DeviceName": "System Board Inlet Temp",
+     "PhysicalContext": "Intake",
+     "Reading": 23
+    },
+    {
+     "DataSourceUri": "/redfish/v1/Chassis/System.Embedded.1/Sensors/CPU1Temp",
+     "DeviceName": "CPU1 Temp",
+     "PhysicalContext": "CPU",
+     "Reading": 48
+    }
+   ]
   },
   "/redfish/v1/Managers": {
    "@odata.id": "/redfish/v1/Managers",
@@ -144,6 +236,13 @@
     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/EthernetInterfaces"
    },
    "Id": "System.Embedded.1",
+   "Links": {
+    "Chassis": [
+     {
+      "@odata.id": "/redfish/v1/Chassis/System.Embedded.1"
+     }
+    ]
+   },
    "LogServices": {
     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/LogServices"
    },
@@ -200,8 +299,36 @@
   },
   "/redfish/v1/Systems/System.Embedded.1/LogServices/SEL/Entries": {
    "@odata.id": "/redfish/v1/Systems/System.Embedded.1/LogServices/SEL/Entries",
-   "Members": [],
-   "Members@odata.count": 0,
+   "Members": [
+    {
+     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/LogServices/SEL/Entries/1",
+     "Created": "2026-12-01T01:00:00+00:00",
+     "EntryType": "SEL",
+     "Id": "1",
+     "Message": "System boot completed.",
+     "MessageId": "SYS1001",
+     "Severity": "OK"
+    },
+    {
+     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/LogServices/SEL/Entries/2",
+     "Created": "2026-12-01T02:00:00+00:00",
+     "EntryType": "SEL",
+     "Id": "2",
+     "Message": "Power supply 2 input lost.",
+     "MessageId": "PSU0003",
+     "Severity": "Warning"
+    },
+    {
+     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/LogServices/SEL/Entries/3",
+     "Created": "2026-12-01T03:00:00+00:00",
+     "EntryType": "SEL",
+     "Id": "3",
+     "Message": "Multi-bit memory error detected on DIMM_A2.",
+     "MessageId": "MEM0001",
+     "Severity": "Critical"
+    }
+   ],
+   "Members@odata.count": 3,
    "Name": "Entries"
   },
   "/redfish/v1/Systems/System.Embedded.1/Memory": {
@@ -209,9 +336,12 @@
    "Members": [
     {
      "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Memory/DIMM_A1"
+    },
+    {
+     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Memory/DIMM_A2"
     }
    ],
-   "Members@odata.count": 1,
+   "Members@odata.count": 2,
    "Name": "Memory"
   },
   "/redfish/v1/Systems/System.Embedded.1/Memory/DIMM_A1": {
@@ -219,7 +349,20 @@
    "CapacityMiB": 32768,
    "DeviceLocator": "DIMM_A1",
    "Id": "DIMM_A1",
-   "SerialNumber": "SYNTH-DIMM-0001",
+   "PartNumber": "SYNTH-PN-32G",
+   "SerialNumber": "SYNTH-DIMM-1-1",
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   }
+  },
+  "/redfish/v1/Systems/System.Embedded.1/Memory/DIMM_A2": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Memory/DIMM_A2",
+   "CapacityMiB": 32768,
+   "DeviceLocator": "DIMM_A2",
+   "Id": "DIMM_A2",
+   "PartNumber": "SYNTH-PN-32G",
+   "SerialNumber": "SYNTH-DIMM-1-2",
    "Status": {
     "Health": "OK",
     "State": "Enabled"
@@ -262,9 +405,78 @@
   },
   "/redfish/v1/Systems/System.Embedded.1/Storage": {
    "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage",
-   "Members": [],
-   "Members@odata.count": 0,
+   "Members": [
+    {
+     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1"
+    }
+   ],
+   "Members@odata.count": 1,
    "Name": "Storage"
+  },
+  "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1",
+   "Drives": [
+    {
+     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1/Drives/Disk.Bay.0"
+    },
+    {
+     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1/Drives/Disk.Bay.1"
+    }
+   ],
+   "Id": "RAID.Integrated.1",
+   "Name": "RAID controller",
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   },
+   "Volumes": {
+    "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1/Volumes"
+   }
+  },
+  "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1/Drives/Disk.Bay.0": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1/Drives/Disk.Bay.0",
+   "CapacityBytes": 480000000000,
+   "Id": "Disk.Bay.0",
+   "MediaType": "SSD",
+   "Name": "Disk 0",
+   "SerialNumber": "SYNTH-DISK-1-0",
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   }
+  },
+  "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1/Drives/Disk.Bay.1": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1/Drives/Disk.Bay.1",
+   "CapacityBytes": 480000000000,
+   "Id": "Disk.Bay.1",
+   "MediaType": "SSD",
+   "Name": "Disk 1",
+   "SerialNumber": "SYNTH-DISK-1-1",
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   }
+  },
+  "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1/Volumes": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1/Volumes",
+   "Members": [
+    {
+     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1/Volumes/Disk.Virtual.0"
+    }
+   ],
+   "Members@odata.count": 1,
+   "Name": "Volumes"
+  },
+  "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1/Volumes/Disk.Virtual.0": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1/Volumes/Disk.Virtual.0",
+   "CapacityBytes": 480000000000,
+   "Id": "Disk.Virtual.0",
+   "Name": "Virtual Disk 0",
+   "RAIDType": "RAID1",
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   }
   },
   "/redfish/v1/UpdateService": {
    "@odata.id": "/redfish/v1/UpdateService",

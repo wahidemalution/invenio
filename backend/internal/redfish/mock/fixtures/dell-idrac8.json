@@ -74,6 +74,19 @@
      "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Power#/PowerSupplies/0",
      "MemberId": "0",
      "Name": "PSU 1",
+     "PowerCapacityWatts": 750,
+     "SerialNumber": "SYNTH-PSU-0",
+     "Status": {
+      "Health": "OK",
+      "State": "Enabled"
+     }
+    },
+    {
+     "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Power#/PowerSupplies/1",
+     "MemberId": "1",
+     "Name": "PSU 2",
+     "PowerCapacityWatts": 750,
+     "SerialNumber": "SYNTH-PSU-1",
      "Status": {
       "Health": "OK",
       "State": "Enabled"
@@ -86,15 +99,41 @@
    "Fans": [
     {
      "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Thermal#/Fans/0",
+     "MemberId": "0",
      "Name": "Fan 1",
-     "Reading": 4200
+     "Reading": 4200,
+     "ReadingUnits": "RPM",
+     "Status": {
+      "Health": "OK",
+      "State": "Enabled"
+     }
+    },
+    {
+     "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Thermal#/Fans/1",
+     "MemberId": "1",
+     "Name": "Fan 2",
+     "Reading": 4320,
+     "ReadingUnits": "RPM",
+     "Status": {
+      "Health": "OK",
+      "State": "Enabled"
+     }
     }
    ],
    "Temperatures": [
     {
      "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Thermal#/Temperatures/0",
-     "Name": "Inlet",
+     "MemberId": "0",
+     "Name": "System Board Inlet Temp",
+     "PhysicalContext": "Intake",
      "ReadingCelsius": 23
+    },
+    {
+     "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Thermal#/Temperatures/1",
+     "MemberId": "1",
+     "Name": "CPU1 Temp",
+     "PhysicalContext": "CPU",
+     "ReadingCelsius": 48
     }
    ]
   },
@@ -156,6 +195,13 @@
     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/EthernetInterfaces"
    },
    "Id": "System.Embedded.1",
+   "Links": {
+    "Chassis": [
+     {
+      "@odata.id": "/redfish/v1/Chassis/System.Embedded.1"
+     }
+    ]
+   },
    "LogServices": {
     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/LogServices"
    },
@@ -212,8 +258,36 @@
   },
   "/redfish/v1/Systems/System.Embedded.1/LogServices/SEL/Entries": {
    "@odata.id": "/redfish/v1/Systems/System.Embedded.1/LogServices/SEL/Entries",
-   "Members": [],
-   "Members@odata.count": 0,
+   "Members": [
+    {
+     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/LogServices/SEL/Entries/1",
+     "Created": "2026-12-01T01:00:00+00:00",
+     "EntryType": "SEL",
+     "Id": "1",
+     "Message": "System boot completed.",
+     "MessageId": "SYS1001",
+     "Severity": "OK"
+    },
+    {
+     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/LogServices/SEL/Entries/2",
+     "Created": "2026-12-01T02:00:00+00:00",
+     "EntryType": "SEL",
+     "Id": "2",
+     "Message": "Power supply 2 input lost.",
+     "MessageId": "PSU0003",
+     "Severity": "Warning"
+    },
+    {
+     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/LogServices/SEL/Entries/3",
+     "Created": "2026-12-01T03:00:00+00:00",
+     "EntryType": "SEL",
+     "Id": "3",
+     "Message": "Multi-bit memory error detected on DIMM_A2.",
+     "MessageId": "MEM0001",
+     "Severity": "Critical"
+    }
+   ],
+   "Members@odata.count": 3,
    "Name": "Entries"
   },
   "/redfish/v1/Systems/System.Embedded.1/Memory": {
@@ -221,9 +295,12 @@
    "Members": [
     {
      "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Memory/DIMM_A1"
+    },
+    {
+     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Memory/DIMM_A2"
     }
    ],
-   "Members@odata.count": 1,
+   "Members@odata.count": 2,
    "Name": "Memory"
   },
   "/redfish/v1/Systems/System.Embedded.1/Memory/DIMM_A1": {
@@ -231,7 +308,20 @@
    "CapacityMiB": 32768,
    "DeviceLocator": "DIMM_A1",
    "Id": "DIMM_A1",
-   "SerialNumber": "SYNTH-DIMM-0001",
+   "PartNumber": "SYNTH-PN-32G",
+   "SerialNumber": "SYNTH-DIMM-1-1",
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   }
+  },
+  "/redfish/v1/Systems/System.Embedded.1/Memory/DIMM_A2": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Memory/DIMM_A2",
+   "CapacityMiB": 32768,
+   "DeviceLocator": "DIMM_A2",
+   "Id": "DIMM_A2",
+   "PartNumber": "SYNTH-PN-32G",
+   "SerialNumber": "SYNTH-DIMM-1-2",
    "Status": {
     "Health": "OK",
     "State": "Enabled"
@@ -274,9 +364,40 @@
   },
   "/redfish/v1/Systems/System.Embedded.1/SimpleStorage": {
    "@odata.id": "/redfish/v1/Systems/System.Embedded.1/SimpleStorage",
-   "Members": [],
-   "Members@odata.count": 0,
-   "Name": "SimpleStorage"
+   "Members": [
+    {
+     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/SimpleStorage/1"
+    }
+   ],
+   "Members@odata.count": 1,
+   "Name": "Simple Storage"
+  },
+  "/redfish/v1/Systems/System.Embedded.1/SimpleStorage/1": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/SimpleStorage/1",
+   "Devices": [
+    {
+     "CapacityBytes": 480000000000,
+     "Name": "Disk 0",
+     "Status": {
+      "Health": "OK",
+      "State": "Enabled"
+     }
+    },
+    {
+     "CapacityBytes": 480000000000,
+     "Name": "Disk 1",
+     "Status": {
+      "Health": "OK",
+      "State": "Enabled"
+     }
+    }
+   ],
+   "Id": "1",
+   "Name": "SATA controller",
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   }
   },
   "/redfish/v1/UpdateService": {
    "@odata.id": "/redfish/v1/UpdateService",

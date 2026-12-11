@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"invenio/backend/internal/redfish/testpki"
 )
@@ -58,6 +59,8 @@ type Handler struct {
 	resources map[string][]byte
 	sessions  map[string]string // token -> session path
 	nextID    int
+	down      bool
+	delay     time.Duration
 	logins    int
 	attempts  int
 	usernames []string
@@ -96,7 +99,26 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := strings.TrimSuffix(r.URL.Path, "/")
 	h.mu.Lock()
 	h.requests = append(h.requests, r.Method+" "+p)
+	down, delay := h.down, h.delay
 	h.mu.Unlock()
+	if down {
+		// Drop the connection without an HTTP answer, like a BMC that
+		// stopped responding.
+		if hj, ok := w.(http.Hijacker); ok {
+			if c, _, err := hj.Hijack(); err == nil {
+				_ = c.Close()
+				return
+			}
+		}
+		panic(http.ErrAbortHandler)
+	}
+	if delay > 0 {
+		select {
+		case <-time.After(delay):
+		case <-r.Context().Done():
+			return
+		}
+	}
 	w.Header().Set("OData-Version", "4.0")
 
 	switch {
@@ -192,6 +214,51 @@ func (h *Handler) Requests() []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return append([]string(nil), h.requests...)
+}
+
+// Set replaces (or adds) one resource while the mock runs (tests only).
+func (h *Handler) Set(path string, res map[string]any) {
+	b, err := json.Marshal(res)
+	if err != nil {
+		panic(err)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.resources[path] = b
+}
+
+// Resource returns a copy of one resource for editing with Set.
+func (h *Handler) Resource(path string) map[string]any {
+	h.mu.Lock()
+	b := h.resources[path]
+	h.mu.Unlock()
+	var v map[string]any
+	if b != nil {
+		_ = json.Unmarshal(b, &v)
+	}
+	return v
+}
+
+// Delete removes a resource; later GETs answer 404.
+func (h *Handler) Delete(path string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.resources, path)
+}
+
+// SetDown makes every request fail at the connection level.
+func (h *Handler) SetDown(down bool) { h.mu.Lock(); defer h.mu.Unlock(); h.down = down }
+
+// SetDelay delays every answer, for timeout tests.
+func (h *Handler) SetDelay(d time.Duration) { h.mu.Lock(); defer h.mu.Unlock(); h.delay = d }
+
+// SetPassword changes the accepted password and drops existing sessions,
+// as an administrator rotating the BMC account would.
+func (h *Handler) SetPassword(pw string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.creds.Password = pw
+	h.sessions = map[string]string{}
 }
 
 // ExpireSessions invalidates every token, as a BMC reset or timeout would.

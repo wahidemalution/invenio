@@ -261,18 +261,7 @@ func fatal(err error) bool {
 }
 
 func (d *Discovery) partial(path string, err error) {
-	code := "protocol"
-	switch {
-	case errors.Is(err, ErrPermissionDenied):
-		code = "permission_denied"
-	case errors.Is(err, ErrNotFound):
-		code = "not_found"
-	case errors.Is(err, ErrBadLink):
-		code = "bad_link"
-	case errors.Is(err, ErrBodyTooLarge):
-		code = "body_too_large"
-	}
-	d.Partial = append(d.Partial, PartialError{Path: path, Code: code})
+	d.Partial = append(d.Partial, PartialError{Path: path, Code: partialCode(err)})
 }
 
 // probe GETs a linked resource to confirm the capability is readable.
