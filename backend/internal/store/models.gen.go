@@ -27,6 +27,92 @@ type AuditEvent struct {
 	Details       []byte      `json:"details"`
 }
 
+type BmcCredential struct {
+	SecretID        uuid.UUID  `json:"secret_id"`
+	Purpose         string     `json:"purpose"`
+	Username        string     `json:"username"`
+	CurrentVersion  int32      `json:"current_version"`
+	SiteID          uuid.UUID  `json:"site_id"`
+	CreatedBy       *uuid.UUID `json:"created_by"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+	LastValidatedAt *time.Time `json:"last_validated_at"`
+	LastResult      *string    `json:"last_result"`
+}
+
+type BmcEndpoint struct {
+	ID                uuid.UUID  `json:"id"`
+	DeviceID          uuid.UUID  `json:"device_id"`
+	SiteID            uuid.UUID  `json:"site_id"`
+	Host              netip.Addr `json:"host"`
+	Port              int32      `json:"port"`
+	TlsMode           string     `json:"tls_mode"`
+	TlsCaPem          *string    `json:"tls_ca_pem"`
+	TlsServerName     *string    `json:"tls_server_name"`
+	TlsPinSha256      []byte     `json:"tls_pin_sha256"`
+	CredentialID      uuid.UUID  `json:"credential_id"`
+	Status            string     `json:"status"`
+	MonitoringEnabled bool       `json:"monitoring_enabled"`
+	Connectivity      *string    `json:"connectivity"`
+	Identity          []byte     `json:"identity"`
+	Capabilities      []byte     `json:"capabilities"`
+	SystemUri         *string    `json:"system_uri"`
+	LastJobID         *uuid.UUID `json:"last_job_id"`
+	ReviewedJobID     *uuid.UUID `json:"reviewed_job_id"`
+	ArchivedAt        *time.Time `json:"archived_at"`
+	RowVersion        int32      `json:"row_version"`
+	CreatedBy         *uuid.UUID `json:"created_by"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
+}
+
+type BmcImportBatch struct {
+	ID         uuid.UUID  `json:"id"`
+	SiteID     uuid.UUID  `json:"site_id"`
+	TlsMode    string     `json:"tls_mode"`
+	TlsCaPem   *string    `json:"tls_ca_pem"`
+	Status     string     `json:"status"`
+	CreatedBy  *uuid.UUID `json:"created_by"`
+	CreatedAt  time.Time  `json:"created_at"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	FinishedAt *time.Time `json:"finished_at"`
+}
+
+type BmcImportRow struct {
+	BatchID      uuid.UUID   `json:"batch_id"`
+	RowNo        int32       `json:"row_no"`
+	AssetTag     *string     `json:"asset_tag"`
+	Hostname     *string     `json:"hostname"`
+	BmcIp        *netip.Addr `json:"bmc_ip"`
+	BmcPort      *int32      `json:"bmc_port"`
+	Username     *string     `json:"username"`
+	TlsPinSha256 []byte      `json:"tls_pin_sha256"`
+	SecretID     *uuid.UUID  `json:"secret_id"`
+	DeviceID     *uuid.UUID  `json:"device_id"`
+	EndpointID   *uuid.UUID  `json:"endpoint_id"`
+	Outcome      string      `json:"outcome"`
+	MessageCode  *string     `json:"message_code"`
+}
+
+type BmcJob struct {
+	ID                 uuid.UUID  `json:"id"`
+	EndpointID         uuid.UUID  `json:"endpoint_id"`
+	SiteID             uuid.UUID  `json:"site_id"`
+	Kind               string     `json:"kind"`
+	Status             string     `json:"status"`
+	Fence              int64      `json:"fence"`
+	LeaseOwner         *string    `json:"lease_owner"`
+	LeaseExpiresAt     *time.Time `json:"lease_expires_at"`
+	Attempts           int32      `json:"attempts"`
+	EndpointRowVersion int32      `json:"endpoint_row_version"`
+	CredentialVersion  int32      `json:"credential_version"`
+	Result             []byte     `json:"result"`
+	RequestedBy        *uuid.UUID `json:"requested_by"`
+	CreatedAt          time.Time  `json:"created_at"`
+	StartedAt          *time.Time `json:"started_at"`
+	FinishedAt         *time.Time `json:"finished_at"`
+}
+
 type Cable struct {
 	ID         uuid.UUID `json:"id"`
 	SiteID     uuid.UUID `json:"site_id"`
@@ -131,6 +217,16 @@ type IpAddress struct {
 	RowVersion  int32      `json:"row_version"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+type ManagementCidr struct {
+	ID          uuid.UUID    `json:"id"`
+	SiteID      uuid.UUID    `json:"site_id"`
+	Cidr        netip.Prefix `json:"cidr"`
+	Port        int32        `json:"port"`
+	Description *string      `json:"description"`
+	CreatedBy   *uuid.UUID   `json:"created_by"`
+	CreatedAt   time.Time    `json:"created_at"`
 }
 
 type Manufacturer struct {
