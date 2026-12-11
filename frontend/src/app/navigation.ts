@@ -52,7 +52,7 @@ export const navigation: NavGroup[] = [
     { label: 'Akun saya', to: '/settings/account', icon: UserRound, milestone: 'M1', summary: 'Password, verifikasi dua langkah, dan sesi.' },
     { label: 'Pengguna', to: '/settings/users', icon: Users, milestone: 'M1', summary: 'Akun lokal, peran, dan cakupan site.', anyPermission: ['users.manage'] },
     { label: 'Audit', to: '/settings/audit', icon: ShieldCheck, milestone: 'M1', summary: 'Jejak login, perubahan, dan akses yang ditolak.', anyPermission: ['audit.read', 'audit.read_site'] },
-    { label: 'Collector & Kredensial', to: '/settings/collectors', icon: Settings, milestone: 'M4', summary: 'Kredensial BMC (tersamar), collector, dan jadwal polling.' }
+    { label: 'Collector & Kredensial', to: '/settings/collectors', icon: Settings, milestone: 'M4', summary: 'Jaringan manajemen BMC, endpoint terdaftar, dan impor kredensial. Password tidak pernah ditampilkan.', anyPermission: ['inventory.read'] }
   ] }
 ]
 

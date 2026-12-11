@@ -18,9 +18,11 @@ import { PrefixesPage } from '@/features/inventory/PrefixesPage'
 import { AddressesPage } from '@/features/inventory/AddressesPage'
 import { VlansPage } from '@/features/inventory/VlansPage'
 import { DeviceTypesPage } from '@/features/inventory/DeviceTypesPage'
+import { ManagementCidrsPage } from '@/features/bmc/ManagementCidrsPage'
+import { BmcImportPage } from '@/features/bmc/BmcImportPage'
 
 export const built = new Set([
-  '/overview', '/settings/account', '/settings/users', '/settings/audit',
+  '/overview', '/settings/account', '/settings/users', '/settings/audit', '/settings/collectors',
   '/infrastructure/sites', '/infrastructure/racks', '/infrastructure/devices', '/infrastructure/device-types', '/infrastructure/connections',
   '/ipam/prefixes', '/ipam/addresses', '/ipam/vlans'
 ])
@@ -63,7 +65,11 @@ export const routes: RouteObject[] = [
           { path: 'infrastructure/connections', element: <ConnectionsPage /> },
           { path: 'ipam/prefixes', element: <PrefixesPage /> },
           { path: 'ipam/addresses', element: <AddressesPage /> },
-          { path: 'ipam/vlans', element: <VlansPage /> }
+          { path: 'ipam/vlans', element: <VlansPage /> },
+          { path: 'settings/collectors', element: <ManagementCidrsPage /> }
+        ] },
+        { element: <RequirePermission anyOf={['credentials.manage']} />, children: [
+          { path: 'settings/collectors/import', element: <BmcImportPage /> }
         ] },
         ...navItems.filter(item => !built.has(item.to)).map(item => ({ path: item.to.slice(1), element: <PlannedPage /> })),
         { path: '*', element: <NotFoundPage /> }

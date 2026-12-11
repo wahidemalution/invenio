@@ -13,6 +13,7 @@ import { errorText } from '@/features/auth/messages'
 import { formatTime, useDisplayTimezone } from '@/lib/time'
 import { categoryLabel, faceLabel, unitRange } from './elevation'
 import { InterfacesTab } from './InterfacesTab'
+import { BmcTab } from '@/features/bmc/BmcTab'
 import { DeviceDialog } from './DeviceDialog'
 import { HistoryTable } from './HistoryTable'
 import { MoveDialog, ReleaseDialog } from './MoveDialog'
@@ -27,12 +28,12 @@ function ArchiveDialog({ device, onClose }: { device: Device; onClose: () => voi
   const [reason, setReason] = useState('')
   const [release, setRelease] = useState(false)
   const [error, setError] = useState('')
-  const [blocked, setBlocked] = useState<'cables' | 'addresses' | null>(null)
+  const [blocked, setBlocked] = useState<'cables' | 'addresses' | 'bmc' | null>(null)
   const archive = useMutation({
     mutationFn: () => api.archiveDevice(device.id, { row_version: device.row_version, reason: reason.trim(), confirm_release_placement: release }),
     onSuccess: () => { for (const k of ['device', 'devices', 'elevation', 'racks', 'rack']) void client.invalidateQueries({ queryKey: [k] }); onClose() },
     onError: err => {
-      setBlocked(err instanceof ApiError && err.code === 'device_has_cables' ? 'cables' : err instanceof ApiError && err.code === 'device_has_addresses' ? 'addresses' : null)
+      setBlocked(err instanceof ApiError && err.code === 'device_has_cables' ? 'cables' : err instanceof ApiError && err.code === 'device_has_addresses' ? 'addresses' : err instanceof ApiError && err.code === 'device_has_bmc' ? 'bmc' : null)
       setError(errorText(err))
     }
   })
@@ -51,6 +52,7 @@ function ArchiveDialog({ device, onClose }: { device: Device; onClose: () => voi
         <Field label={`Ketik "${device.name}" untuk mengonfirmasi`} value={typed} onChange={e => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
         <FormError>{error}</FormError>
         {blocked === 'cables' && <p><Link className="device-link" to={`/infrastructure/connections?device_id=${device.id}`}>Lihat kabel perangkat ini di halaman Koneksi</Link></p>}
+        {blocked === 'bmc' && <p>Hapus BMC perangkat ini dulu dari tab BMC.</p>}
         {blocked === 'addresses' && <p><Link className="device-link" to={`/ipam/addresses?device_id=${device.id}`}>Lihat alamat IP perangkat ini dan lepaskan dulu</Link></p>}
         <div className="form-actions">
           <Button type="submit" variant="destructive" disabled={!ready || archive.isPending}>{archive.isPending ? 'Mengarsipkan…' : 'Arsipkan perangkat'}</Button>
@@ -93,7 +95,7 @@ export function DeviceDetailPage() {
       </div>}
     </div>
     <Tabs value={tab} onValueChange={setTab}>
-      <TabsList aria-label="Bagian perangkat"><TabsTrigger value="summary">Ringkasan</TabsTrigger><TabsTrigger value="location">Lokasi &amp; riwayat</TabsTrigger><TabsTrigger value="interfaces">Antarmuka</TabsTrigger></TabsList>
+      <TabsList aria-label="Bagian perangkat"><TabsTrigger value="summary">Ringkasan</TabsTrigger><TabsTrigger value="location">Lokasi &amp; riwayat</TabsTrigger><TabsTrigger value="interfaces">Antarmuka</TabsTrigger><TabsTrigger value="bmc">BMC</TabsTrigger></TabsList>
       <TabsContent value="summary"><Section title="Ringkasan">
         <dl className="facts section-body" aria-label="Data perangkat">
           <div><dt>Nama</dt><dd>{d.name}</dd></div>
@@ -132,6 +134,7 @@ export function DeviceDetailPage() {
         </Section>
       </TabsContent>
       <TabsContent value="interfaces"><InterfacesTab device={d} writable={writable} /></TabsContent>
+      <TabsContent value="bmc"><BmcTab device={d} /></TabsContent>
     </Tabs>
     {dialog === 'edit' && <DeviceDialog device={d} onClose={() => setDialog(null)} />}
     {dialog === 'archive' && <ArchiveDialog device={d} onClose={() => setDialog(null)} />}

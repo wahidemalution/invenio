@@ -2700,6 +2700,15 @@ components:
       properties:
         username: { type: string, minLength: 1, maxLength: 128 }
         password: { type: string, minLength: 1, maxLength: 256, format: password, writeOnly: true }
+    BmcBoundIdentity:
+      type: object
+      description: Identity of the system this endpoint is bound to, recorded when it became ready.
+      required: [uri, serial, service_tag, uuid]
+      properties:
+        uri: { type: string }
+        serial: { type: [string, 'null'] }
+        service_tag: { type: [string, 'null'] }
+        uuid: { type: [string, 'null'] }
     BmcImportOutcome:
       type: string
       enum: [accepted, already_imported, invalid, identity_mismatch, credential_required, committed]
@@ -2814,7 +2823,7 @@ components:
         status: { $ref: '#/components/schemas/BmcEndpointStatus' }
         monitoring_enabled: { type: boolean }
         connectivity: { oneOf: [{ $ref: '#/components/schemas/BmcConnectivity' }, { type: 'null' }] }
-        identity: { oneOf: [{ $ref: '#/components/schemas/BmcSystemIdentity' }, { type: 'null' }] }
+        identity: { oneOf: [{ $ref: '#/components/schemas/BmcBoundIdentity' }, { type: 'null' }] }
         capabilities:
           type: [object, 'null']
           additionalProperties: { type: string, enum: [supported, unsupported, unknown, permission_denied] }

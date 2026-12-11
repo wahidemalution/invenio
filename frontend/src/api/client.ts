@@ -36,6 +36,13 @@ export type IpAddress = S['IpAddress']
 export type Vlan = S['Vlan']
 export type InterfaceVlan = S['InterfaceVlan']
 export type IpamStatus = S['IpamStatus']
+export type ManagementCidr = S['ManagementCidr']
+export type BmcEndpoint = S['BmcEndpoint']
+export type BmcJob = S['BmcJob']
+export type BmcTestResult = S['BmcTestResult']
+export type BmcConnectivity = S['BmcConnectivity']
+export type BmcImportBatch = S['BmcImportBatch']
+export type BmcImportRow = S['BmcImportRow']
 export type Page<T> = { items: T[]; next_cursor: string | null }
 
 /** Error carrying the stable API error code, never raw server text. */
@@ -61,16 +68,17 @@ export class ApiError extends Error {
 let csrfToken = ''
 export function setCsrfToken(token: string) { csrfToken = token }
 
-async function send<T>(method: string, path: string, init?: { body?: unknown; rawText?: string; signal?: AbortSignal; allowStatus?: number[] }): Promise<T> {
+async function send<T>(method: string, path: string, init?: { body?: unknown; rawText?: string; form?: FormData; signal?: AbortSignal; allowStatus?: number[] }): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' }
+  // FormData sets its own multipart boundary header.
   if (init?.rawText !== undefined) headers['Content-Type'] = 'text/csv'
-  else if (init?.body !== undefined) headers['Content-Type'] = 'application/json'
+  else if (init?.form === undefined && init?.body !== undefined) headers['Content-Type'] = 'application/json'
   if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken
   let res: Response
   try {
     res = await fetch(path, {
       method, credentials: 'same-origin', headers, signal: init?.signal,
-      body: init?.rawText !== undefined ? init.rawText : init?.body === undefined ? undefined : JSON.stringify(init.body)
+      body: init?.form ?? (init?.rawText !== undefined ? init.rawText : init?.body === undefined ? undefined : JSON.stringify(init.body))
     })
   } catch {
     throw new ApiError(0, 'network_error', 'Server tidak dapat dihubungi.')
@@ -196,7 +204,31 @@ export const api = {
 
   /** The CSV text is read in the browser and sent once; it is never kept. */
   stageImport: (csv: string) => send<InventoryImport>('POST', '/api/v1/imports/inventory', { rawText: csv }),
-  commitImport: (id: string, body: S['CommitImportRequest']) => post<InventoryImport>(`/api/v1/imports/${enc(id)}/commit`, body)
+  commitImport: (id: string, body: S['CommitImportRequest']) => post<InventoryImport>(`/api/v1/imports/${enc(id)}/commit`, body),
+
+  managementCidrs: (siteId?: string) => getJSON<{ items: ManagementCidr[] }>('/api/v1/bmc/management-cidrs' + q({ site_id: siteId })),
+  createManagementCidr: (body: S['CreateManagementCidrRequest']) => post<ManagementCidr>('/api/v1/bmc/management-cidrs', body),
+  deleteManagementCidr: (id: string) => send<void>('DELETE', `/api/v1/bmc/management-cidrs/${enc(id)}`),
+  bmcEndpoints: (f: { site_id?: string; status?: string }, cursor?: string) => getJSON<Page<BmcEndpoint>>('/api/v1/bmc/endpoints' + q({ limit: '100', ...f, cursor })),
+  /** The device's BMC endpoint, or null when none is configured yet. */
+  deviceBmc: async (deviceId: string) => {
+    try { return await getJSON<BmcEndpoint>(`/api/v1/devices/${enc(deviceId)}/bmc`) } catch (e) {
+      if (e instanceof ApiError && e.code === 'bmc_not_configured') return null
+      throw e
+    }
+  },
+  createDeviceBmc: (deviceId: string, body: S['CreateBmcEndpointRequest']) => post<BmcEndpoint>(`/api/v1/devices/${enc(deviceId)}/bmc`, body),
+  updateBmcEndpoint: (id: string, body: S['UpdateBmcEndpointRequest']) => patch<BmcEndpoint>(`/api/v1/bmc/endpoints/${enc(id)}`, body),
+  replaceBmcCredential: (id: string, body: S['ReplaceBmcCredentialRequest']) => send<BmcEndpoint>('PUT', `/api/v1/bmc/endpoints/${enc(id)}/credential`, { body }),
+  testBmcEndpoint: (id: string) => post<BmcJob>(`/api/v1/bmc/endpoints/${enc(id)}/test`),
+  reviewBmcEndpoint: (id: string, body: S['ReviewBmcEndpointRequest']) => post<BmcEndpoint>(`/api/v1/bmc/endpoints/${enc(id)}/review`, body),
+  setBmcMonitoring: (id: string, body: S['SetBmcMonitoringRequest']) => send<BmcEndpoint>('PUT', `/api/v1/bmc/endpoints/${enc(id)}/monitoring`, { body }),
+  archiveBmcEndpoint: (id: string, rowVersion: number) => send<void>('DELETE', `/api/v1/bmc/endpoints/${enc(id)}` + q({ row_version: String(rowVersion) })),
+  bmcJob: (id: string) => getJSON<BmcJob>(`/api/v1/bmc/jobs/${enc(id)}`),
+  createBmcImport: (form: FormData) => send<BmcImportBatch>('POST', '/api/v1/bmc/imports', { form }),
+  bmcImport: (id: string) => getJSON<BmcImportBatch>(`/api/v1/bmc/imports/${enc(id)}`),
+  commitBmcImport: (id: string) => post<BmcImportBatch>(`/api/v1/bmc/imports/${enc(id)}/commit`),
+  cancelBmcImport: (id: string) => send<void>('DELETE', `/api/v1/bmc/imports/${enc(id)}`)
 }
 
 export interface DeviceFilters {

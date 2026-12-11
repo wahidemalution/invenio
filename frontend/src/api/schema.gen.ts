@@ -2408,6 +2408,13 @@ export interface components {
             /** Format: password */
             password: string;
         };
+        /** @description Identity of the system this endpoint is bound to, recorded when it became ready. */
+        BmcBoundIdentity: {
+            uri: string;
+            serial: string | null;
+            service_tag: string | null;
+            uuid: string | null;
+        };
         /** @enum {string} */
         BmcImportOutcome: "accepted" | "already_imported" | "invalid" | "identity_mismatch" | "credential_required" | "committed";
         BmcImportRow: {
@@ -2515,7 +2522,7 @@ export interface components {
             status: components["schemas"]["BmcEndpointStatus"];
             monitoring_enabled: boolean;
             connectivity: components["schemas"]["BmcConnectivity"] | null;
-            identity: components["schemas"]["BmcSystemIdentity"] | null;
+            identity: components["schemas"]["BmcBoundIdentity"] | null;
             capabilities: {
                 [key: string]: "supported" | "unsupported" | "unknown" | "permission_denied";
             } | null;
