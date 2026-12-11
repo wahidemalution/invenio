@@ -1,0 +1,56 @@
+name: DCIM preview
+on:
+  push:
+    branches: [mockup/shadcn-dcim]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: dcim-preview-pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Scaffold and install official shadcn components
+        env:
+          CI: 'true'
+        run: |
+          npx --yes create-next-app@latest dcim-preview-build --ts --tailwind --eslint --app --src-dir --import-alias '@/*' --use-npm --yes --disable-git
+          cd dcim-preview-build
+          npx --yes shadcn@latest init -d --yes
+          npx --yes shadcn@latest add login-01 sidebar card button badge input separator table select chart progress sheet --yes --overwrite
+          cp ../mockups/shadcn-dcim/v2/page.tsx src/app/page.tsx
+          rm -rf src/app/login
+          npm install lucide-react recharts
+          cat > next.config.ts <<'EOF'
+          import type { NextConfig } from "next";
+          const nextConfig: NextConfig = {
+            output: "export",
+            basePath: "/invenio",
+            trailingSlash: true,
+            images: { unoptimized: true },
+          };
+          export default nextConfig;
+          EOF
+          npm run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dcim-preview-build/out
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy preview
+        id: deployment
+        uses: actions/deploy-pages@v4
