@@ -12,6 +12,50 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type Alert struct {
+	ID             uuid.UUID  `json:"id"`
+	Rule           string     `json:"rule"`
+	SiteID         *uuid.UUID `json:"site_id"`
+	EndpointID     *uuid.UUID `json:"endpoint_id"`
+	DeviceID       *uuid.UUID `json:"device_id"`
+	Scope          string     `json:"scope"`
+	Severity       string     `json:"severity"`
+	Status         string     `json:"status"`
+	Title          string     `json:"title"`
+	Evidence       []byte     `json:"evidence"`
+	OpenedAt       time.Time  `json:"opened_at"`
+	LastSeenAt     time.Time  `json:"last_seen_at"`
+	LastObservedAt *time.Time `json:"last_observed_at"`
+	HealthyStreak  int32      `json:"healthy_streak"`
+	AcknowledgedBy *uuid.UUID `json:"acknowledged_by"`
+	AcknowledgedAt *time.Time `json:"acknowledged_at"`
+	ResolvedAt     *time.Time `json:"resolved_at"`
+	ResolvedBy     *uuid.UUID `json:"resolved_by"`
+	Resolution     *string    `json:"resolution"`
+	ResolveReason  *string    `json:"resolve_reason"`
+	SuppressedBy   *uuid.UUID `json:"suppressed_by"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+}
+
+type AlertHistory struct {
+	ID      int64      `json:"id"`
+	AlertID uuid.UUID  `json:"alert_id"`
+	At      time.Time  `json:"at"`
+	Kind    string     `json:"kind"`
+	ActorID *uuid.UUID `json:"actor_id"`
+	Note    *string    `json:"note"`
+}
+
+type AlertSetting struct {
+	SiteID              *uuid.UUID `json:"site_id"`
+	InletWarnC          float64    `json:"inlet_warn_c"`
+	InletCritC          float64    `json:"inlet_crit_c"`
+	InletHysteresisC    float64    `json:"inlet_hysteresis_c"`
+	UnreachableAttempts int32      `json:"unreachable_attempts"`
+	CollectorOfflineS   int32      `json:"collector_offline_s"`
+	PollLagS            int32      `json:"poll_lag_s"`
+}
+
 type AuditEvent struct {
 	ID            int64       `json:"id"`
 	OccurredAt    time.Time   `json:"occurred_at"`
@@ -297,6 +341,19 @@ type IpAddress struct {
 	RowVersion  int32      `json:"row_version"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+type MaintenanceWindow struct {
+	ID           uuid.UUID   `json:"id"`
+	SiteID       uuid.UUID   `json:"site_id"`
+	DeviceIds    []uuid.UUID `json:"device_ids"`
+	StartsAt     time.Time   `json:"starts_at"`
+	EndsAt       time.Time   `json:"ends_at"`
+	Reason       string      `json:"reason"`
+	CreatedBy    uuid.UUID   `json:"created_by"`
+	CreatedAt    time.Time   `json:"created_at"`
+	EndedEarlyAt *time.Time  `json:"ended_early_at"`
+	EndedBy      *uuid.UUID  `json:"ended_by"`
 }
 
 type ManagementCidr struct {
