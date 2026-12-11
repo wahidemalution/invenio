@@ -48,7 +48,9 @@ type Config struct {
 	ForceActionsEnabled bool
 	CollectorWorkers    int
 	// OnboardingWorkers bounds concurrent BMC test jobs (ADR-0007).
-	OnboardingWorkers   int
+	OnboardingWorkers int
+	// PollSiteCap bounds polls in flight per site (ADR-0008).
+	PollSiteCap         int
 	MetricsRawRetention int
 	TrustedProxyCIDRs   []netip.Prefix
 	ShutdownGracePeriod time.Duration
@@ -167,6 +169,10 @@ func LoadFrom(getenv Getenv, readFile ReadFile) (*Config, error) {
 	c.OnboardingWorkers, err = parseIntRange(get("COLLECTOR_ONBOARDING_WORKERS", "4"), 1, 50)
 	if err != nil {
 		errs = append(errs, fmt.Errorf("COLLECTOR_ONBOARDING_WORKERS: %w", err))
+	}
+	c.PollSiteCap, err = parseIntRange(get("COLLECTOR_POLL_SITE_CAP", "10"), 1, 200)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("COLLECTOR_POLL_SITE_CAP: %w", err))
 	}
 	c.MetricsRawRetention, err = parseIntRange(get("METRICS_RAW_RETENTION_DAYS", "14"), 1, 3650)
 	if err != nil {

@@ -82,8 +82,9 @@ power control.
 | `HTTP_ADDR` / `HEALTH_ADDR` | `:8080` / `:8081` | |
 | `POWER_CONTROL_ENABLED` | `false` | Read from M7 |
 | `FORCE_ACTIONS_ENABLED` | `false` | Requires power control |
-| `COLLECTOR_WORKERS` | `20` | 1–500 |
+| `COLLECTOR_WORKERS` | `20` | 1–500 (concurrent monitoring polls, ADR-0008) |
 | `COLLECTOR_ONBOARDING_WORKERS` | `4` | 1–50 (concurrent BMC test jobs, ADR-0007) |
+| `COLLECTOR_POLL_SITE_CAP` | `10` | 1–200 (monitoring polls in flight per site, ADR-0008) |
 | `METRICS_RAW_RETENTION_DAYS` | `14` | 1–3650 |
 | `TRUSTED_PROXY_CIDRS` | empty | Comma-separated prefixes |
 | `SHUTDOWN_GRACE_PERIOD` | `15s` | |

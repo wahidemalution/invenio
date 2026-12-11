@@ -76,6 +76,7 @@ func TestInvalidValues(t *testing.T) {
 		"POWER_CONTROL_ENABLED":        "maybe",
 		"COLLECTOR_WORKERS":            "0",
 		"COLLECTOR_ONBOARDING_WORKERS": "51",
+		"COLLECTOR_POLL_SITE_CAP":      "0",
 		"TRUSTED_PROXY_CIDRS":          "10.0.0.0/33",
 		"APP_PUBLIC_URL":               "not a url",
 		"SHUTDOWN_GRACE_PERIOD":        "-1s",

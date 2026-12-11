@@ -180,6 +180,11 @@ func runBackground(ctx context.Context, cfg *config.Config, log *slog.Logger, ro
 		opt.Owner = hostOwner()
 		opt.Workers = cfg.OnboardingWorkers
 		go func() { _ = collector.NewRunner(pool, bmcKeys, log, opt).Run(ctx) }()
+		popt := collector.DefaultPollOptions()
+		popt.Owner = hostOwner()
+		popt.Workers = cfg.CollectorWorkers
+		popt.SiteCap = cfg.PollSiteCap
+		go func() { _ = collector.NewPoller(pool, bmcKeys, log, popt).Run(ctx) }()
 	}
 
 	const interval = 15 * time.Second
