@@ -104,3 +104,42 @@ ON CONFLICT (endpoint_id, fingerprint) DO NOTHING;
 -- name: InsertPowerTransition :exec
 INSERT INTO host_power_transitions (endpoint_id, device_id, site_id, from_state, to_state, from_observed_at, to_observed_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7);
+
+-- name: InsertSample :exec
+INSERT INTO metric_samples (endpoint_id, site_id, metric_key, scope, role, value, unit, quality, source_path, sample_at, generation)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+ON CONFLICT DO NOTHING;
+
+-- name: EnsurePartitions :exec
+SELECT monitoring_ensure_partitions(sqlc.arg(days)::integer);
+
+-- name: DropOldPartitions :one
+SELECT monitoring_drop_partitions(sqlc.arg(before)::date)::integer AS dropped;
+
+-- Closed buckets (ended before `closed_before`) with samples since `since`
+-- and no rollup of that resolution yet.
+-- name: PendingRollups :many
+SELECT DISTINCT s.endpoint_id, s.site_id, s.metric_key, s.scope,
+  date_bin(sqlc.arg(width)::interval, s.sample_at, TIMESTAMPTZ '2000-01-01 00:00:00+00')::timestamptz AS bucket_start
+FROM metric_samples s
+WHERE s.sample_at >= sqlc.arg(since)::timestamptz
+  AND date_bin(sqlc.arg(width)::interval, s.sample_at, TIMESTAMPTZ '2000-01-01 00:00:00+00') + sqlc.arg(width)::interval <= sqlc.arg(closed_before)::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM metric_rollups r WHERE r.endpoint_id = s.endpoint_id AND r.metric_key = s.metric_key
+    AND r.scope = s.scope AND r.resolution = sqlc.arg(resolution)::text
+    AND r.bucket_start = date_bin(sqlc.arg(width)::interval, s.sample_at, TIMESTAMPTZ '2000-01-01 00:00:00+00'))
+ORDER BY bucket_start
+LIMIT sqlc.arg(max_rows)::integer;
+
+-- name: SeriesSamples :many
+SELECT sample_at, value, quality FROM metric_samples
+WHERE endpoint_id = $1 AND metric_key = $2 AND scope = $3 AND sample_at >= sqlc.arg(from_at)::timestamptz AND sample_at < sqlc.arg(to_at)::timestamptz
+ORDER BY sample_at;
+
+-- name: UpsertRollup :exec
+INSERT INTO metric_rollups (endpoint_id, site_id, metric_key, scope, resolution, bucket_start, count, min, max, avg, covered_seconds, energy_wh)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+ON CONFLICT (endpoint_id, metric_key, scope, resolution, bucket_start) DO UPDATE SET count = excluded.count, min = excluded.min,
+  max = excluded.max, avg = excluded.avg, covered_seconds = excluded.covered_seconds, energy_wh = excluded.energy_wh;
+
+-- name: DeleteRollupsBefore :execrows
+DELETE FROM metric_rollups WHERE resolution = $1 AND bucket_start < $2;

@@ -1,7 +1,7 @@
 // Command dcim is the single binary for every process role:
 //
 //	dcim api          REST API and health endpoints
-//	dcim worker       background jobs, alerts, retention (jobs arrive in M5/M6)
+//	dcim worker       metric rollups and retention (M5), alerts (M6)
 //	dcim collector    BMC onboarding test jobs (M4); polling follows in M5
 //	dcim migrate up   apply pending SQL migrations
 //	dcim migrate status
@@ -145,8 +145,9 @@ func runAPI(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 }
 
 // runBackground runs the worker and collector roles: it connects to the
-// database, reports liveness and heartbeats. The collector also runs BMC
-// onboarding test jobs (M4); the worker has no jobs yet.
+// database, reports liveness and heartbeats. The collector runs BMC
+// onboarding test jobs (M4) and monitoring polls (M5); the worker keeps
+// metric partitions, rollups and retention (M5).
 func runBackground(ctx context.Context, cfg *config.Config, log *slog.Logger, role string) error {
 	if err := cfg.RequireDatabase(); err != nil {
 		return err
@@ -185,6 +186,12 @@ func runBackground(ctx context.Context, cfg *config.Config, log *slog.Logger, ro
 		popt.Workers = cfg.CollectorWorkers
 		popt.SiteCap = cfg.PollSiteCap
 		go func() { _ = collector.NewPoller(pool, bmcKeys, log, popt).Run(ctx) }()
+	}
+	if role == "worker" {
+		mopt := collector.DefaultMaintainOptions()
+		mopt.Owner = hostOwner()
+		mopt.RawRetention = cfg.MetricsRawRetention
+		go func() { _ = collector.NewMaintainer(pool, log, mopt).Run(ctx) }()
 	}
 
 	const interval = 15 * time.Second

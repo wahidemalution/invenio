@@ -82,6 +82,13 @@ func (p *Poller) Run(ctx context.Context) error {
 		}
 	}
 	beat()
+	ensure := func() {
+		if err := store.New(p.pool).EnsurePartitions(ctx, 1); err != nil && ctx.Err() == nil {
+			p.log.Warn("metric partitions could not be ensured")
+		}
+	}
+	ensure()
+	lastEnsure := time.Now()
 	var wg sync.WaitGroup
 	for range max(p.opt.Workers, 1) {
 		wg.Add(1)
@@ -111,6 +118,10 @@ func (p *Poller) Run(ctx context.Context) error {
 		case <-t.C:
 			beat()
 			p.evictIdle(ctx, 10*time.Minute)
+			if time.Since(lastEnsure) > time.Hour {
+				ensure()
+				lastEnsure = time.Now()
+			}
 		}
 	}
 }
@@ -441,6 +452,21 @@ func (p *Poller) persist(ctx context.Context, q *store.Queries, s store.PollSche
 		return p.persistEvents(ctx, q, e, obs)
 	case redfish.GroupState:
 		return p.persistTransition(ctx, q, e, obs)
+	case redfish.GroupTelemetry:
+		return p.persistSamples(ctx, q, s, e, obs)
+	}
+	return nil
+}
+
+// persistSamples stores each reading the BMC gave; a missing reading has
+// no row (never 0), an unusable one is stored as invalid with no value.
+func (p *Poller) persistSamples(ctx context.Context, q *store.Queries, s store.PollSchedule, e store.CollectorEndpointRow, obs *redfish.Observation) error {
+	at := obs.ObservedAt.UTC()
+	for _, sm := range obs.Samples {
+		if err := q.InsertSample(ctx, store.InsertSampleParams{EndpointID: e.ID, SiteID: e.SiteID, MetricKey: sm.Key, Scope: sm.Scope,
+			Role: sm.Role, Value: sm.Value, Unit: sm.Unit, Quality: sm.Quality, SourcePath: sm.Source, SampleAt: at, Generation: s.Fence}); err != nil {
+			return err
+		}
 	}
 	return nil
 }
