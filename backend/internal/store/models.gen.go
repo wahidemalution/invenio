@@ -113,6 +113,18 @@ type BmcJob struct {
 	FinishedAt         *time.Time `json:"finished_at"`
 }
 
+type BmcSnapshot struct {
+	EndpointID    uuid.UUID  `json:"endpoint_id"`
+	Grp           string     `json:"grp"`
+	Generation    int64      `json:"generation"`
+	ObservedAt    *time.Time `json:"observed_at"`
+	LastAttemptAt time.Time  `json:"last_attempt_at"`
+	LastSuccessAt *time.Time `json:"last_success_at"`
+	Completeness  string     `json:"completeness"`
+	ErrorCode     *string    `json:"error_code"`
+	Data          []byte     `json:"data"`
+}
+
 type Cable struct {
 	ID         uuid.UUID `json:"id"`
 	SiteID     uuid.UUID `json:"site_id"`
@@ -128,6 +140,24 @@ type CableEndpoint struct {
 	Side        string    `json:"side"`
 	InterfaceID uuid.UUID `json:"interface_id"`
 	SiteID      uuid.UUID `json:"site_id"`
+}
+
+type CollectorHeartbeat struct {
+	Owner      string    `json:"owner"`
+	Role       string    `json:"role"`
+	StartedAt  time.Time `json:"started_at"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+}
+
+type ComponentChange struct {
+	ID          uuid.UUID `json:"id"`
+	ComponentID uuid.UUID `json:"component_id"`
+	EndpointID  uuid.UUID `json:"endpoint_id"`
+	SiteID      uuid.UUID `json:"site_id"`
+	Kind        string    `json:"kind"`
+	Before      []byte    `json:"before"`
+	After       []byte    `json:"after"`
+	ObservedAt  time.Time `json:"observed_at"`
 }
 
 type Device struct {
@@ -169,6 +199,56 @@ type DeviceTypeInterfaceTemplate struct {
 	Kind         string    `json:"kind"`
 	SpeedMbps    *int32    `json:"speed_mbps"`
 	CreatedAt    time.Time `json:"created_at"`
+}
+
+type HardwareComponent struct {
+	ID               uuid.UUID  `json:"id"`
+	EndpointID       uuid.UUID  `json:"endpoint_id"`
+	DeviceID         uuid.UUID  `json:"device_id"`
+	SiteID           uuid.UUID  `json:"site_id"`
+	Category         string     `json:"category"`
+	SlotKey          string     `json:"slot_key"`
+	ResourceUri      string     `json:"resource_uri"`
+	Serial           *string    `json:"serial"`
+	PartNumber       *string    `json:"part_number"`
+	Model            *string    `json:"model"`
+	CapacityMib      *int64     `json:"capacity_mib"`
+	Health           string     `json:"health"`
+	StateRaw         *string    `json:"state_raw"`
+	Presence         string     `json:"presence"`
+	MissingCount     int32      `json:"missing_count"`
+	SuspectedMissing bool       `json:"suspected_missing"`
+	FirstSeenAt      time.Time  `json:"first_seen_at"`
+	LastSeenAt       time.Time  `json:"last_seen_at"`
+	RetiredAt        *time.Time `json:"retired_at"`
+}
+
+type HardwareEvent struct {
+	ID          uuid.UUID  `json:"id"`
+	EndpointID  uuid.UUID  `json:"endpoint_id"`
+	DeviceID    uuid.UUID  `json:"device_id"`
+	SiteID      uuid.UUID  `json:"site_id"`
+	LogUri      string     `json:"log_uri"`
+	EntryID     string     `json:"entry_id"`
+	Fingerprint []byte     `json:"fingerprint"`
+	Severity    string     `json:"severity"`
+	SeverityRaw *string    `json:"severity_raw"`
+	MessageID   *string    `json:"message_id"`
+	Message     string     `json:"message"`
+	OccurredAt  *time.Time `json:"occurred_at"`
+	ReceivedAt  time.Time  `json:"received_at"`
+	ComponentID *uuid.UUID `json:"component_id"`
+}
+
+type HostPowerTransition struct {
+	ID             uuid.UUID `json:"id"`
+	EndpointID     uuid.UUID `json:"endpoint_id"`
+	DeviceID       uuid.UUID `json:"device_id"`
+	SiteID         uuid.UUID `json:"site_id"`
+	FromState      string    `json:"from_state"`
+	ToState        string    `json:"to_state"`
+	FromObservedAt time.Time `json:"from_observed_at"`
+	ToObservedAt   time.Time `json:"to_observed_at"`
 }
 
 type Interface struct {
@@ -235,6 +315,35 @@ type Manufacturer struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+type MetricRollup struct {
+	EndpointID     uuid.UUID `json:"endpoint_id"`
+	SiteID         uuid.UUID `json:"site_id"`
+	MetricKey      string    `json:"metric_key"`
+	Scope          string    `json:"scope"`
+	Resolution     string    `json:"resolution"`
+	BucketStart    time.Time `json:"bucket_start"`
+	Count          int32     `json:"count"`
+	Min            *float64  `json:"min"`
+	Max            *float64  `json:"max"`
+	Avg            *float64  `json:"avg"`
+	CoveredSeconds float64   `json:"covered_seconds"`
+	EnergyWh       *float64  `json:"energy_wh"`
+}
+
+type MetricSample struct {
+	EndpointID uuid.UUID `json:"endpoint_id"`
+	SiteID     uuid.UUID `json:"site_id"`
+	MetricKey  string    `json:"metric_key"`
+	Scope      string    `json:"scope"`
+	Role       *string   `json:"role"`
+	Value      *float64  `json:"value"`
+	Unit       string    `json:"unit"`
+	Quality    string    `json:"quality"`
+	SourcePath string    `json:"source_path"`
+	SampleAt   time.Time `json:"sample_at"`
+	Generation int64     `json:"generation"`
+}
+
 type MfaRecoveryCode struct {
 	ID        uuid.UUID  `json:"id"`
 	UserID    uuid.UUID  `json:"user_id"`
@@ -272,6 +381,19 @@ type PlacementHistory struct {
 	Reason      string     `json:"reason"`
 	ActorUserID *uuid.UUID `json:"actor_user_id"`
 	OccurredAt  time.Time  `json:"occurred_at"`
+}
+
+type PollSchedule struct {
+	EndpointID      uuid.UUID  `json:"endpoint_id"`
+	Grp             string     `json:"grp"`
+	SiteID          uuid.UUID  `json:"site_id"`
+	NextDueAt       time.Time  `json:"next_due_at"`
+	LeaseOwner      *string    `json:"lease_owner"`
+	LeaseExpiresAt  *time.Time `json:"lease_expires_at"`
+	Fence           int64      `json:"fence"`
+	Failures        int32      `json:"failures"`
+	PausedUntil     *time.Time `json:"paused_until"`
+	SyncRequestedAt *time.Time `json:"sync_requested_at"`
 }
 
 type Prefix struct {
