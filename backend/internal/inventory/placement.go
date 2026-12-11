@@ -394,6 +394,13 @@ func (s *Service) ArchiveDevice(ctx context.Context, in ArchiveInput, inTx func(
 			return newErr(KindConflict, "device_has_addresses", "Release the device's IP addresses before archiving it.",
 				map[string]any{"address_count": addrs})
 		}
+		bmcs, err := q.CountDeviceBmcEndpoints(ctx, dev.ID)
+		if err != nil {
+			return err
+		}
+		if bmcs > 0 {
+			return newErr(KindConflict, "device_has_bmc", "Archive the device's BMC endpoint before archiving the device.", nil)
+		}
 		pl, err := q.GetPlacementByDeviceForUpdate(ctx, dev.ID)
 		placed := err == nil
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {

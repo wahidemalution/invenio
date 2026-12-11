@@ -69,8 +69,10 @@ type env struct {
 	admin *pgxpool.Pool // migrator: owner, used for setup and inspection only
 	api   *pgxpool.Pool
 	logs  *syncBuffer
-	now   time.Time
-	mu    sync.Mutex
+	// bmcPrivPEM is the collector's key for envelopes the API sealed.
+	bmcPrivPEM []byte
+	now        time.Time
+	mu         sync.Mutex
 }
 
 func (e *env) clock() time.Time {
@@ -118,7 +120,19 @@ func setup(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, admin: admin, api: api, logs: &syncBuffer{}, now: time.Now().UTC().Truncate(time.Second)}
+	privPEM, pubPEM, err := secrets.GenerateX25519PEM()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := secrets.ParseX25519PublicPEM(pubPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bmcSeal, err := secrets.NewHPKEWrapper(pub, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &env{t: t, admin: admin, api: api, logs: &syncBuffer{}, now: time.Now().UTC().Truncate(time.Second), bmcPrivPEM: privPEM}
 	e.svc = auth.NewService(api, auth.NewHasher(auth.TestArgon2, 2), mfa, auth.DefaultConfig())
 	e.svc.SetClock(e.clock)
 	h := NewRouter(Deps{
@@ -126,6 +140,7 @@ func setup(t *testing.T) *env {
 		Auth:           e.svc,
 		Pool:           api,
 		AllowedOrigins: []string{testOrigin},
+		BMCSealer:      bmcSeal,
 	})
 	e.srv = httptest.NewServer(h)
 	t.Cleanup(e.srv.Close)

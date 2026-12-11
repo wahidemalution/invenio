@@ -167,4 +167,24 @@ func TestBMCSchemaConstraints(t *testing.T) {
 			t.Fatalf("api cannot read credential metadata: %q %v", user, err)
 		}
 	})
+
+	t.Run("status transitions only through the narrow function", func(t *testing.T) {
+		var n int
+		if err := api.QueryRow(ctx, `SELECT bmc_secret_transition($1, 'active', 'superseded')`, f.cred2).Scan(&n); err != nil || n != 1 {
+			t.Fatalf("supersede: n=%d err=%v", n, err)
+		}
+		if _, err := api.Exec(ctx, `SELECT bmc_secret_transition($1, 'superseded', 'active')`, f.cred2); pgCode(err) != "22023" {
+			t.Fatalf("reactivating a superseded envelope: %v", err)
+		}
+		if _, err := col.Exec(ctx, `SELECT bmc_secret_transition($1, 'active', 'revoked')`, f.cred); pgCode(err) != "42501" {
+			t.Fatalf("collector may call the function: %v", err)
+		}
+		kek := make([]byte, 32)
+		mfaW, _ := secrets.NewAESWrapper(kek)
+		mfa, _ := secrets.Seal(mfaW, uuid.New(), 1, secrets.PurposeMFATOTP, []byte("seed"))
+		insert(t, store.New(api), mfa)
+		if err := api.QueryRow(ctx, `SELECT bmc_secret_transition($1, 'active', 'revoked')`, mfa.ID).Scan(&n); err != nil || n != 0 {
+			t.Fatalf("function touched an MFA envelope: n=%d err=%v", n, err)
+		}
+	})
 }

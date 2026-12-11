@@ -13,6 +13,7 @@ import (
 
 	"invenio/backend/internal/auth"
 	"invenio/backend/internal/inventory"
+	"invenio/backend/internal/secrets"
 	"invenio/backend/internal/version"
 )
 
@@ -36,6 +37,9 @@ type Deps struct {
 	Pool           *pgxpool.Pool
 	AllowedOrigins []string
 	TrustedProxies []netip.Prefix
+	// BMCSealer encrypts BMC credentials with the public key only; the API
+	// can never decrypt them (ADR-0004).
+	BMCSealer secrets.KeyWrapper
 }
 
 type api struct {
@@ -194,6 +198,21 @@ func (a *api) mount(r chi.Router) {
 			r.Patch("/interfaces/{interfaceID}", a.updateInterface)
 			r.Delete("/interfaces/{interfaceID}", a.deleteInterface)
 			r.Put("/interfaces/{interfaceID}/vlans", a.setInterfaceVlans)
+
+			r.Get("/bmc/management-cidrs", a.listManagementCidrs)
+			r.Post("/bmc/management-cidrs", a.createManagementCidr)
+			r.Delete("/bmc/management-cidrs/{cidrID}", a.deleteManagementCidr)
+			r.Get("/bmc/endpoints", a.listBmcEndpoints)
+			r.Get("/bmc/endpoints/{endpointID}", a.getBmcEndpoint)
+			r.Patch("/bmc/endpoints/{endpointID}", a.updateBmcEndpoint)
+			r.Delete("/bmc/endpoints/{endpointID}", a.archiveBmcEndpoint)
+			r.Put("/bmc/endpoints/{endpointID}/credential", a.replaceBmcCredential)
+			r.Post("/bmc/endpoints/{endpointID}/test", a.testBmcEndpoint)
+			r.Post("/bmc/endpoints/{endpointID}/review", a.reviewBmcEndpoint)
+			r.Put("/bmc/endpoints/{endpointID}/monitoring", a.setBmcMonitoring)
+			r.Get("/bmc/jobs/{jobID}", a.getBmcJob)
+			r.Get("/devices/{deviceID}/bmc", a.getDeviceBmc)
+			r.Post("/devices/{deviceID}/bmc", a.createDeviceBmc)
 
 			r.Get("/ipam/vrfs", a.listVrfs)
 			r.Post("/ipam/vrfs", a.createVrf)

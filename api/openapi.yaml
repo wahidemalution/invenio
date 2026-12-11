@@ -21,6 +21,7 @@ tags:
   - name: sites
   - name: infrastructure
   - name: ipam
+  - name: bmc
   - name: devices
   - name: imports
   - name: users
@@ -1345,6 +1346,226 @@ paths:
                 properties:
                   vlans: { type: array, items: { $ref: '#/components/schemas/InterfaceVlan' } }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/bmc/management-cidrs:
+    get:
+      tags: [bmc]
+      operationId: listManagementCidrs
+      summary: Approved management CIDRs (collector egress allowlist) in the caller's scope.
+      parameters:
+        - { name: site_id, in: query, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: CIDRs.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ManagementCidr' } }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [bmc]
+      operationId: createManagementCidr
+      summary: Approve a CIDR and port for BMC traffic of one site. Needs credentials.manage.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateManagementCidrRequest' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ManagementCidr' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/bmc/management-cidrs/{cidrID}:
+    parameters:
+      - { name: cidrID, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [bmc]
+      operationId: deleteManagementCidr
+      summary: Remove an approved CIDR. Endpoints inside it fail their next test as out of scope.
+      responses:
+        '204': { description: Deleted. }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/bmc/endpoints:
+    get:
+      tags: [bmc]
+      operationId: listBmcEndpoints
+      summary: BMC endpoints in the caller's scope.
+      parameters:
+        - { name: site_id, in: query, schema: { type: string, format: uuid } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/BmcEndpointStatus' } }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Endpoints.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BmcEndpointPage' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/devices/{deviceID}/bmc:
+    parameters:
+      - { name: deviceID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [bmc]
+      operationId: getDeviceBmc
+      summary: The device's BMC endpoint. 404 bmc_not_configured when the device has none.
+      responses:
+        '200':
+          description: Endpoint.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BmcEndpoint' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [bmc]
+      operationId: createDeviceBmc
+      summary: Enrol the device's BMC with its own credential and queue a connection test. Needs credentials.manage.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateBmcEndpointRequest' }
+      responses:
+        '201':
+          description: Created; a test job is queued.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BmcEndpoint' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/bmc/endpoints/{endpointID}:
+    parameters:
+      - { name: endpointID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [bmc]
+      operationId: getBmcEndpoint
+      summary: One BMC endpoint.
+      responses:
+        '200':
+          description: Endpoint.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BmcEndpoint' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [bmc]
+      operationId: updateBmcEndpoint
+      summary: Change address or TLS trust. Resets the endpoint to pending, turns monitoring off and queues a test.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateBmcEndpointRequest' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BmcEndpoint' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [bmc]
+      operationId: archiveBmcEndpoint
+      summary: Archive the endpoint, revoke its credential and cancel queued tests.
+      parameters:
+        - { name: row_version, in: query, required: true, schema: { type: integer } }
+      responses:
+        '204': { description: Archived. }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/bmc/endpoints/{endpointID}/credential:
+    parameters:
+      - { name: endpointID, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [bmc]
+      operationId: replaceBmcCredential
+      summary: Replace the monitor credential (new version). Resets the endpoint and queues a test. The password is never returned.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReplaceBmcCredentialRequest' }
+      responses:
+        '200':
+          description: Replaced.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BmcEndpoint' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/bmc/endpoints/{endpointID}/test:
+    parameters:
+      - { name: endpointID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [bmc]
+      operationId: testBmcEndpoint
+      summary: Queue a connection test run by the collector. Returns the existing job if one is queued or running.
+      responses:
+        '200':
+          description: A job was already queued or running.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BmcJob' }
+        '202':
+          description: Queued.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BmcJob' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/bmc/endpoints/{endpointID}/review:
+    parameters:
+      - { name: endpointID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [bmc]
+      operationId: reviewBmcEndpoint
+      summary: Resolve an identity or system-mapping review using the latest test result. 409 review_stale if a newer test exists.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReviewBmcEndpointRequest' }
+      responses:
+        '200':
+          description: Endpoint is ready.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BmcEndpoint' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/bmc/endpoints/{endpointID}/monitoring:
+    parameters:
+      - { name: endpointID, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [bmc]
+      operationId: setBmcMonitoring
+      summary: Enable or disable monitoring. Enabling needs status ready (409 not_ready).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetBmcMonitoringRequest' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BmcEndpoint' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/bmc/jobs/{jobID}:
+    parameters:
+      - { name: jobID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [bmc]
+      operationId: getBmcJob
+      summary: One onboarding job and its sanitised result.
+      responses:
+        '200':
+          description: Job.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BmcJob' }
+        default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     session:
@@ -2355,3 +2576,198 @@ components:
             properties:
               vlan_id: { type: string, format: uuid }
               mode: { type: string, enum: [tagged, untagged] }
+    ManagementCidr:
+      type: object
+      required: [id, site_id, site_code, cidr, port, description, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        site_id: { type: string, format: uuid }
+        site_code: { type: string }
+        cidr: { type: string, examples: ['192.0.2.0/24'] }
+        port: { type: integer, minimum: 1, maximum: 65535 }
+        description: { type: [string, 'null'] }
+        created_at: { type: string, format: date-time }
+    CreateManagementCidrRequest:
+      type: object
+      additionalProperties: false
+      required: [site_id, cidr]
+      properties:
+        site_id: { type: string, format: uuid }
+        cidr: { type: string, description: Canonical network, at least /8 (IPv4) or /32 (IPv6). }
+        port: { type: integer, minimum: 1, maximum: 65535, default: 443 }
+        description: { type: [string, 'null'], maxLength: 200 }
+    BmcEndpointStatus:
+      type: string
+      enum: [pending, testing, failed, needs_review, ready]
+    BmcConnectivity:
+      type: string
+      enum: [reachable, unreachable, auth_failed, tls_failed, unknown]
+    BmcTlsInput:
+      type: object
+      additionalProperties: false
+      required: [mode]
+      properties:
+        mode: { type: string, enum: [ca, pin] }
+        ca_pem: { type: string, maxLength: 65536, description: PEM CA bundle (mode ca). }
+        server_name: { type: [string, 'null'], maxLength: 253, description: Expected certificate name (mode ca); default is the IP address. }
+        pin_sha256: { type: string, description: 'SHA-256 of the leaf SubjectPublicKeyInfo, 64 hex digits; colons and spaces are ignored (mode pin).' }
+    BmcTls:
+      type: object
+      required: [mode, server_name, pin_sha256, ca_sha256]
+      properties:
+        mode: { type: string, enum: [ca, pin] }
+        server_name: { type: [string, 'null'] }
+        pin_sha256: { type: [string, 'null'], description: Hex pin (public value). }
+        ca_sha256: { type: [string, 'null'], description: SHA-256 of the first CA certificate, for display. }
+    BmcCredential:
+      type: object
+      description: Metadata only. Passwords are never returned.
+      required: [username, version, last_validated_at, last_result]
+      properties:
+        username: { type: string }
+        version: { type: integer }
+        last_validated_at: { type: [string, 'null'], format: date-time }
+        last_result: { type: [string, 'null'], enum: [ok, auth_failed, permission_denied, unreadable, null] }
+    BmcCredentialInput:
+      type: object
+      additionalProperties: false
+      required: [username, password]
+      properties:
+        username: { type: string, minLength: 1, maxLength: 128 }
+        password: { type: string, minLength: 1, maxLength: 256, format: password, writeOnly: true }
+    BmcJob:
+      type: object
+      required: [id, endpoint_id, status, result, created_at, started_at, finished_at]
+      properties:
+        id: { type: string, format: uuid }
+        endpoint_id: { type: string, format: uuid }
+        status: { type: string, enum: [queued, running, succeeded, failed, canceled] }
+        result: { oneOf: [{ $ref: '#/components/schemas/BmcTestResult' }, { type: 'null' }] }
+        created_at: { type: string, format: date-time }
+        started_at: { type: [string, 'null'], format: date-time }
+        finished_at: { type: [string, 'null'], format: date-time }
+    BmcTestResult:
+      type: object
+      description: Sanitised result written by the collector. No payloads, tokens or passwords.
+      required: [connectivity, elapsed_ms]
+      properties:
+        connectivity: { $ref: '#/components/schemas/BmcConnectivity' }
+        tls_reason: { type: [string, 'null'], enum: [unknown_authority, hostname_mismatch, expired, invalid_certificate, pin_mismatch, handshake, null] }
+        error_code: { type: [string, 'null'] }
+        elapsed_ms: { type: integer }
+        discovery: { oneOf: [{ $ref: '#/components/schemas/BmcDiscovery' }, { type: 'null' }] }
+        identity_check: { oneOf: [{ $ref: '#/components/schemas/BmcIdentityCheck' }, { type: 'null' }] }
+    BmcSystemIdentity:
+      type: object
+      required: [uri, manufacturer, model, serial, service_tag, uuid, power_state]
+      properties:
+        uri: { type: string }
+        manufacturer: { type: [string, 'null'] }
+        model: { type: [string, 'null'] }
+        serial: { type: [string, 'null'] }
+        service_tag: { type: [string, 'null'] }
+        uuid: { type: [string, 'null'] }
+        power_state: { type: [string, 'null'] }
+        reset_types: { type: array, items: { type: string } }
+    BmcDiscovery:
+      type: object
+      required: [adapter, adapter_revision, redfish_version, vendor, firmware, systems, capabilities, partial]
+      properties:
+        adapter: { type: string }
+        adapter_revision: { type: integer }
+        redfish_version: { type: string }
+        vendor: { type: [string, 'null'] }
+        firmware: { type: [string, 'null'] }
+        systems: { type: array, items: { $ref: '#/components/schemas/BmcSystemIdentity' } }
+        chassis_uris: { type: [array, 'null'], items: { type: string } }
+        manager_uris: { type: [array, 'null'], items: { type: string } }
+        capabilities:
+          type: object
+          additionalProperties: { type: string, enum: [supported, unsupported, unknown, permission_denied] }
+        partial:
+          type: [array, 'null']
+          items:
+            type: object
+            required: [path, code]
+            properties:
+              path: { type: string }
+              code: { type: string }
+    BmcIdentityCheck:
+      type: object
+      required: [inventory_serial, discovered_serial, discovered_service_tag, match]
+      properties:
+        inventory_serial: { type: [string, 'null'] }
+        discovered_serial: { type: [string, 'null'] }
+        discovered_service_tag: { type: [string, 'null'] }
+        match: { type: string, enum: [match, mismatch, no_inventory_serial, multiple_systems] }
+    BmcEndpoint:
+      type: object
+      required: [id, device_id, device_name, site_id, host, port, tls, credential, status, monitoring_enabled, connectivity, identity, capabilities, system_uri, last_job, row_version, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        device_id: { type: string, format: uuid }
+        device_name: { type: string }
+        site_id: { type: string, format: uuid }
+        host: { type: string }
+        port: { type: integer }
+        tls: { $ref: '#/components/schemas/BmcTls' }
+        credential: { $ref: '#/components/schemas/BmcCredential' }
+        status: { $ref: '#/components/schemas/BmcEndpointStatus' }
+        monitoring_enabled: { type: boolean }
+        connectivity: { oneOf: [{ $ref: '#/components/schemas/BmcConnectivity' }, { type: 'null' }] }
+        identity: { oneOf: [{ $ref: '#/components/schemas/BmcSystemIdentity' }, { type: 'null' }] }
+        capabilities:
+          type: [object, 'null']
+          additionalProperties: { type: string, enum: [supported, unsupported, unknown, permission_denied] }
+        system_uri: { type: [string, 'null'] }
+        last_job: { oneOf: [{ $ref: '#/components/schemas/BmcJob' }, { type: 'null' }] }
+        row_version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    BmcEndpointPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/BmcEndpoint' } }
+        next_cursor: { type: [string, 'null'] }
+    CreateBmcEndpointRequest:
+      type: object
+      additionalProperties: false
+      required: [host, tls, credential]
+      properties:
+        host: { type: string, description: IP literal inside an approved management CIDR of the device's site. }
+        port: { type: integer, minimum: 1, maximum: 65535, default: 443 }
+        tls: { $ref: '#/components/schemas/BmcTlsInput' }
+        credential: { $ref: '#/components/schemas/BmcCredentialInput' }
+    UpdateBmcEndpointRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version]
+      properties:
+        row_version: { type: integer }
+        host: { type: string }
+        port: { type: integer, minimum: 1, maximum: 65535 }
+        tls: { $ref: '#/components/schemas/BmcTlsInput' }
+    ReplaceBmcCredentialRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version, username, password]
+      properties:
+        row_version: { type: integer }
+        username: { type: string, minLength: 1, maxLength: 128 }
+        password: { type: string, minLength: 1, maxLength: 256, format: password, writeOnly: true }
+    ReviewBmcEndpointRequest:
+      type: object
+      additionalProperties: false
+      required: [job_id, system_uri, serial_action]
+      properties:
+        job_id: { type: string, format: uuid }
+        system_uri: { type: string }
+        serial_action: { type: string, enum: [confirm_inventory, adopt_discovered] }
+    SetBmcMonitoringRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version, enabled]
+      properties:
+        row_version: { type: integer }
+        enabled: { type: boolean }

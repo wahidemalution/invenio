@@ -1131,6 +1131,196 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bmc/management-cidrs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Approved management CIDRs (collector egress allowlist) in the caller's scope. */
+        get: operations["listManagementCidrs"];
+        put?: never;
+        /** Approve a CIDR and port for BMC traffic of one site. Needs credentials.manage. */
+        post: operations["createManagementCidr"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bmc/management-cidrs/{cidrID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cidrID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove an approved CIDR. Endpoints inside it fail their next test as out of scope. */
+        delete: operations["deleteManagementCidr"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bmc/endpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** BMC endpoints in the caller's scope. */
+        get: operations["listBmcEndpoints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{deviceID}/bmc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        /** The device's BMC endpoint. 404 bmc_not_configured when the device has none. */
+        get: operations["getDeviceBmc"];
+        put?: never;
+        /** Enrol the device's BMC with its own credential and queue a connection test. Needs credentials.manage. */
+        post: operations["createDeviceBmc"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bmc/endpoints/{endpointID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpointID: string;
+            };
+            cookie?: never;
+        };
+        /** One BMC endpoint. */
+        get: operations["getBmcEndpoint"];
+        put?: never;
+        post?: never;
+        /** Archive the endpoint, revoke its credential and cancel queued tests. */
+        delete: operations["archiveBmcEndpoint"];
+        options?: never;
+        head?: never;
+        /** Change address or TLS trust. Resets the endpoint to pending, turns monitoring off and queues a test. */
+        patch: operations["updateBmcEndpoint"];
+        trace?: never;
+    };
+    "/api/v1/bmc/endpoints/{endpointID}/credential": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpointID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the monitor credential (new version). Resets the endpoint and queues a test. The password is never returned. */
+        put: operations["replaceBmcCredential"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bmc/endpoints/{endpointID}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpointID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue a connection test run by the collector. Returns the existing job if one is queued or running. */
+        post: operations["testBmcEndpoint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bmc/endpoints/{endpointID}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpointID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve an identity or system-mapping review using the latest test result. 409 review_stale if a newer test exists. */
+        post: operations["reviewBmcEndpoint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bmc/endpoints/{endpointID}/monitoring": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpointID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Enable or disable monitoring. Enabling needs status ready (409 not_ready). */
+        put: operations["setBmcMonitoring"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bmc/jobs/{jobID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jobID: string;
+            };
+            cookie?: never;
+        };
+        /** One onboarding job and its sanitised result. */
+        get: operations["getBmcJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2093,6 +2283,186 @@ export interface components {
                 /** @enum {string} */
                 mode: "tagged" | "untagged";
             }[];
+        };
+        ManagementCidr: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            site_id: string;
+            site_code: string;
+            /** @example 192.0.2.0/24 */
+            cidr: string;
+            port: number;
+            description: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        CreateManagementCidrRequest: {
+            /** Format: uuid */
+            site_id: string;
+            /** @description Canonical network */
+            cidr: string;
+            /** @default 443 */
+            port: number;
+            description?: string | null;
+        };
+        /** @enum {string} */
+        BmcEndpointStatus: "pending" | "testing" | "failed" | "needs_review" | "ready";
+        /** @enum {string} */
+        BmcConnectivity: "reachable" | "unreachable" | "auth_failed" | "tls_failed" | "unknown";
+        BmcTlsInput: {
+            /** @enum {string} */
+            mode: "ca" | "pin";
+            /** @description PEM CA bundle (mode ca). */
+            ca_pem?: string;
+            /** @description Expected certificate name (mode ca); default is the IP address. */
+            server_name?: string | null;
+            /** @description SHA-256 of the leaf SubjectPublicKeyInfo, 64 hex digits; colons and spaces are ignored (mode pin). */
+            pin_sha256?: string;
+        };
+        BmcTls: {
+            /** @enum {string} */
+            mode: "ca" | "pin";
+            server_name: string | null;
+            /** @description Hex pin (public value). */
+            pin_sha256: string | null;
+            /** @description SHA-256 of the first CA certificate */
+            ca_sha256: string | null;
+        };
+        /** @description Metadata only. Passwords are never returned. */
+        BmcCredential: {
+            username: string;
+            version: number;
+            /** Format: date-time */
+            last_validated_at: string | null;
+            /** @enum {string|null} */
+            last_result: "ok" | "auth_failed" | "permission_denied" | "unreadable" | null;
+        };
+        BmcCredentialInput: {
+            username: string;
+            /** Format: password */
+            password: string;
+        };
+        BmcJob: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            endpoint_id: string;
+            /** @enum {string} */
+            status: "queued" | "running" | "succeeded" | "failed" | "canceled";
+            result: components["schemas"]["BmcTestResult"] | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            started_at: string | null;
+            /** Format: date-time */
+            finished_at: string | null;
+        };
+        /** @description Sanitised result written by the collector. No payloads, tokens or passwords. */
+        BmcTestResult: {
+            connectivity: components["schemas"]["BmcConnectivity"];
+            /** @enum {string|null} */
+            tls_reason?: "unknown_authority" | "hostname_mismatch" | "expired" | "invalid_certificate" | "pin_mismatch" | "handshake" | null;
+            error_code?: string | null;
+            elapsed_ms: number;
+            discovery?: components["schemas"]["BmcDiscovery"] | null;
+            identity_check?: components["schemas"]["BmcIdentityCheck"] | null;
+        };
+        BmcSystemIdentity: {
+            uri: string;
+            manufacturer: string | null;
+            model: string | null;
+            serial: string | null;
+            service_tag: string | null;
+            uuid: string | null;
+            power_state: string | null;
+            reset_types?: string[];
+        };
+        BmcDiscovery: {
+            adapter: string;
+            adapter_revision: number;
+            redfish_version: string;
+            vendor: string | null;
+            firmware: string | null;
+            systems: components["schemas"]["BmcSystemIdentity"][];
+            chassis_uris?: string[] | null;
+            manager_uris?: string[] | null;
+            capabilities: {
+                [key: string]: "supported" | "unsupported" | "unknown" | "permission_denied";
+            };
+            partial: {
+                path: string;
+                code: string;
+            }[] | null;
+        };
+        BmcIdentityCheck: {
+            inventory_serial: string | null;
+            discovered_serial: string | null;
+            discovered_service_tag: string | null;
+            /** @enum {string} */
+            match: "match" | "mismatch" | "no_inventory_serial" | "multiple_systems";
+        };
+        BmcEndpoint: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            device_id: string;
+            device_name: string;
+            /** Format: uuid */
+            site_id: string;
+            host: string;
+            port: number;
+            tls: components["schemas"]["BmcTls"];
+            credential: components["schemas"]["BmcCredential"];
+            status: components["schemas"]["BmcEndpointStatus"];
+            monitoring_enabled: boolean;
+            connectivity: components["schemas"]["BmcConnectivity"] | null;
+            identity: components["schemas"]["BmcSystemIdentity"] | null;
+            capabilities: {
+                [key: string]: "supported" | "unsupported" | "unknown" | "permission_denied";
+            } | null;
+            system_uri: string | null;
+            last_job: components["schemas"]["BmcJob"] | null;
+            row_version: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        BmcEndpointPage: {
+            items: components["schemas"]["BmcEndpoint"][];
+            next_cursor: string | null;
+        };
+        CreateBmcEndpointRequest: {
+            /** @description IP literal inside an approved management CIDR of the device's site. */
+            host: string;
+            /** @default 443 */
+            port: number;
+            tls: components["schemas"]["BmcTlsInput"];
+            credential: components["schemas"]["BmcCredentialInput"];
+        };
+        UpdateBmcEndpointRequest: {
+            row_version: number;
+            host?: string;
+            port?: number;
+            tls?: components["schemas"]["BmcTlsInput"];
+        };
+        ReplaceBmcCredentialRequest: {
+            row_version: number;
+            username: string;
+            /** Format: password */
+            password: string;
+        };
+        ReviewBmcEndpointRequest: {
+            /** Format: uuid */
+            job_id: string;
+            system_uri: string;
+            /** @enum {string} */
+            serial_action: "confirm_inventory" | "adopt_discovered";
+        };
+        SetBmcMonitoringRequest: {
+            row_version: number;
+            enabled: boolean;
         };
     };
     responses: {
@@ -4204,6 +4574,363 @@ export interface operations {
                     "application/json": {
                         vlans: components["schemas"]["InterfaceVlan"][];
                     };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listManagementCidrs: {
+        parameters: {
+            query?: {
+                site_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CIDRs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ManagementCidr"][];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createManagementCidr: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateManagementCidrRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagementCidr"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteManagementCidr: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cidrID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listBmcEndpoints: {
+        parameters: {
+            query?: {
+                site_id?: string;
+                status?: components["schemas"]["BmcEndpointStatus"];
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Endpoints. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BmcEndpointPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getDeviceBmc: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Endpoint. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BmcEndpoint"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createDeviceBmc: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBmcEndpointRequest"];
+            };
+        };
+        responses: {
+            /** @description Created; a test job is queued. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BmcEndpoint"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getBmcEndpoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpointID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Endpoint. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BmcEndpoint"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    archiveBmcEndpoint: {
+        parameters: {
+            query: {
+                row_version: number;
+            };
+            header?: never;
+            path: {
+                endpointID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Archived. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateBmcEndpoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpointID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBmcEndpointRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BmcEndpoint"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    replaceBmcCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpointID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplaceBmcCredentialRequest"];
+            };
+        };
+        responses: {
+            /** @description Replaced. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BmcEndpoint"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    testBmcEndpoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpointID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A job was already queued or running. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BmcJob"];
+                };
+            };
+            /** @description Queued. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BmcJob"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    reviewBmcEndpoint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpointID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewBmcEndpointRequest"];
+            };
+        };
+        responses: {
+            /** @description Endpoint is ready. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BmcEndpoint"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setBmcMonitoring: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpointID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetBmcMonitoringRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BmcEndpoint"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getBmcJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jobID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Job. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BmcJob"];
                 };
             };
             default: components["responses"]["Error"];

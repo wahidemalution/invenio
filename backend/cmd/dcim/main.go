@@ -110,7 +110,8 @@ func runAPI(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	if err := config.RequireKeyFile("BMC_PUBLIC_KEY_FILE", cfg.BMCPublicKeyFile, os.ReadFile); err != nil {
 		return err
 	}
-	if _, err := loadBMCWrapper(cfg.BMCPublicKeyFile, ""); err != nil {
+	bmcSealer, err := loadBMCWrapper(cfg.BMCPublicKeyFile, "")
+	if err != nil {
 		return err
 	}
 
@@ -128,6 +129,7 @@ func runAPI(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		Environment:           string(cfg.Env),
 		Auth:                  svc,
 		Pool:                  pool,
+		BMCSealer:             bmcSealer,
 		AllowedOrigins:        cfg.AllowedOrigins,
 		TrustedProxies:        cfg.TrustedProxyCIDRs,
 	})
