@@ -180,7 +180,7 @@ Corrective actions:
 ## Risks and open items
 
 - `make` is not installed on the development host; scripts in `scripts/` work without it.
-- CI has not run on GitHub (no remote configured).
+- CI has not run on GitHub yet (remote `origin` exists; `develop` is pushed there).
 - Docker DNS inside builds on this WSL host times out intermittently; builds may need a retry.
 - Production compose (`compose.prod.yaml`) is written but not exercised; M8 gate.
 - Owner decisions from plan "Open decisions" remain open; none block M2.

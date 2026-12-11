@@ -57,3 +57,9 @@ Resource limits: test containers are capped at 2 CPUs and 2 GB RAM. Go tests run
 ## Milestone report format
 
 At each gate report: work IDs, files changed, commands run, actual results (pass/fail/skip with evidence), known issues, next milestone (plan section 15.1).
+
+## Branches
+
+- Work on `develop`. It holds every milestone so far and is pushed to `origin` after each completed task, so another agent can continue with `git fetch && git checkout develop`.
+- `main` changes only when the owner merges a reviewed `develop`.
+- Each finished milestone gets an annotated tag (`m0`, `m1`, ...) on its last commit; compare milestones with `git diff m2 m3`.
