@@ -2762,7 +2762,7 @@ components:
         connectivity: { $ref: '#/components/schemas/BmcConnectivity' }
         tls_reason: { type: [string, 'null'], enum: [unknown_authority, hostname_mismatch, expired, invalid_certificate, pin_mismatch, handshake, null] }
         error_code: { type: [string, 'null'] }
-        elapsed_ms: { type: integer }
+        elapsed_ms: { type: [integer, 'null'], description: Null when no test ran to completion. }
         discovery: { oneOf: [{ $ref: '#/components/schemas/BmcDiscovery' }, { type: 'null' }] }
         identity_check: { oneOf: [{ $ref: '#/components/schemas/BmcIdentityCheck' }, { type: 'null' }] }
     BmcSystemIdentity:

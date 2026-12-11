@@ -57,6 +57,7 @@ const jobError: Record<string, string> = {
   credential_unreadable: 'Kredensial tersimpan tidak dapat dibuka. Masukkan ulang kredensial.',
   redirect_refused: 'BMC mengalihkan permintaan; pengalihan ditolak.',
   response_too_large: 'Jawaban BMC melebihi batas ukuran.',
+  result_invalid: 'Jawaban BMC berisi nilai yang terlalu panjang atau tidak valid; hasil tidak disimpan.',
   protocol_error: 'Jawaban BMC bukan Redfish yang dikenali.',
   invalid_tls: 'Pengaturan TLS tidak valid.',
   stale: 'Uji ini dilewati karena endpoint diubah setelah uji diantrekan.',

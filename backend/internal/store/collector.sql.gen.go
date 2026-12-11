@@ -17,7 +17,7 @@ const applyBmcTestResult = `-- name: ApplyBmcTestResult :execrows
 UPDATE bmc_endpoints SET status = $1, connectivity = $2, identity = $3,
   capabilities = $4, system_uri = $5,
   monitoring_enabled = monitoring_enabled AND $1::text = 'ready', updated_at = now()
-WHERE id = $6 AND row_version = $7 AND last_job_id = $8 AND archived_at IS NULL
+WHERE id = $6 AND last_job_id = $7 AND archived_at IS NULL
 `
 
 type ApplyBmcTestResultParams struct {
@@ -27,7 +27,6 @@ type ApplyBmcTestResultParams struct {
 	Capabilities []byte     `json:"capabilities"`
 	SystemUri    *string    `json:"system_uri"`
 	ID           uuid.UUID  `json:"id"`
-	RowVersion   int32      `json:"row_version"`
 	JobID        *uuid.UUID `json:"job_id"`
 }
 
@@ -41,7 +40,6 @@ func (q *Queries) ApplyBmcTestResult(ctx context.Context, arg ApplyBmcTestResult
 		arg.Capabilities,
 		arg.SystemUri,
 		arg.ID,
-		arg.RowVersion,
 		arg.JobID,
 	)
 	if err != nil {
@@ -243,7 +241,7 @@ func (q *Queries) CollectorSiteCidrs(ctx context.Context, siteID uuid.UUID) ([]C
 
 const failExhaustedBmcJobs = `-- name: FailExhaustedBmcJobs :many
 UPDATE bmc_jobs SET status = 'failed', finished_at = now(), lease_owner = NULL, lease_expires_at = NULL,
-  result = '{"connectivity":"unknown","error_code":"lease_expired","elapsed_ms":0}'::jsonb
+  result = '{"connectivity":"unknown","error_code":"lease_expired","elapsed_ms":null}'::jsonb
 WHERE status = 'running' AND lease_expires_at < now() AND attempts >= 2
 RETURNING id, endpoint_id
 `

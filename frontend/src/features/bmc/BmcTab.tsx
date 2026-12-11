@@ -94,7 +94,7 @@ export function BmcTab({ device }: { device: Device }) {
           <div role="listitem"><dt>Kredensial</dt><dd>{e.credential.username} · versi {e.credential.version}{e.credential.last_validated_at && <small className="block muted">Terakhir diuji {formatTime(e.credential.last_validated_at, tz)}</small>}</dd></div>
           <div role="listitem"><dt>Sistem terpilih</dt><dd>{e.system_uri ? <code>{e.system_uri}</code> : NONE}</dd></div>
           <div role="listitem"><dt>Identitas dari BMC</dt><dd>{e.identity ? <>Seri {e.identity.serial ?? NONE} · service tag {e.identity.service_tag ?? NONE}</> : NONE}</dd></div>
-          <div role="listitem"><dt>Uji terakhir</dt><dd>{job ? <>{jobStatusLabel[job.status]}{job.finished_at && <> · {formatTime(job.finished_at, tz)}</>}{job.result && <> · {job.result.elapsed_ms} ms</>}</> : NONE}</dd></div>
+          <div role="listitem"><dt>Uji terakhir</dt><dd>{job ? <>{jobStatusLabel[job.status]}{job.finished_at && <> · {formatTime(job.finished_at, tz)}</>}{job.result && <> · {job.result.elapsed_ms == null ? NONE : `${job.result.elapsed_ms} ms`}</>}</> : NONE}</dd></div>
           {check && <div role="listitem"><dt>Pemeriksaan identitas</dt><dd>{matchLabel[check.match]}</dd></div>}
         </dl>
         {failure && <p className="form-error" role="alert">{failure}</p>}

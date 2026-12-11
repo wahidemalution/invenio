@@ -18,7 +18,7 @@ RETURNING *;
 -- Jobs whose lease expired after the last allowed attempt fail visibly.
 -- name: FailExhaustedBmcJobs :many
 UPDATE bmc_jobs SET status = 'failed', finished_at = now(), lease_owner = NULL, lease_expires_at = NULL,
-  result = '{"connectivity":"unknown","error_code":"lease_expired","elapsed_ms":0}'::jsonb
+  result = '{"connectivity":"unknown","error_code":"lease_expired","elapsed_ms":null}'::jsonb
 WHERE status = 'running' AND lease_expires_at < now() AND attempts >= 2
 RETURNING id, endpoint_id;
 
@@ -47,7 +47,7 @@ SELECT cidr, port FROM management_cidrs WHERE site_id = $1;
 UPDATE bmc_endpoints SET status = sqlc.arg(status), connectivity = sqlc.arg(connectivity), identity = sqlc.arg(identity),
   capabilities = sqlc.arg(capabilities), system_uri = sqlc.arg(system_uri),
   monitoring_enabled = monitoring_enabled AND sqlc.arg(status)::text = 'ready', updated_at = now()
-WHERE id = sqlc.arg(id) AND row_version = sqlc.arg(row_version) AND last_job_id = sqlc.arg(job_id) AND archived_at IS NULL;
+WHERE id = sqlc.arg(id) AND last_job_id = sqlc.arg(job_id) AND archived_at IS NULL;
 
 -- name: RecordCredentialResult :exec
 UPDATE bmc_credentials SET last_validated_at = now(), last_result = sqlc.arg(result)

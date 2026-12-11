@@ -166,6 +166,7 @@ func (a *api) readImportForm(w http.ResponseWriter, r *http.Request) (*importFor
 	}
 	f := &importForm{}
 	var siteSeen bool
+	seen := map[string]bool{}
 	for {
 		part, err := mr.NextPart()
 		if err == io.EOF {
@@ -180,6 +181,17 @@ func (a *api) readImportForm(w http.ResponseWriter, r *http.Request) (*importFor
 			return nil, false
 		}
 		name := part.FormName()
+		// The permission check runs when the file arrives, against the site
+		// named before it; nothing after the file may change that.
+		if f.file != nil {
+			invalid(w, r, name, "Send the file as the last field.")
+			return nil, false
+		}
+		if seen[name] {
+			invalid(w, r, name, "Send each field once.")
+			return nil, false
+		}
+		seen[name] = true
 		if name == "file" {
 			if !siteSeen || f.tlsMode == "" {
 				invalid(w, r, "file", "Send site_id and tls_mode before the file.")

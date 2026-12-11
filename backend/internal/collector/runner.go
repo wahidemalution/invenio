@@ -10,10 +10,12 @@ import (
 	"errors"
 	"log/slog"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"invenio/backend/internal/bmc"
@@ -127,6 +129,14 @@ func (r *Runner) RunOnce(ctx context.Context) (bool, error) {
 	log := r.log.With(slog.String("job_id", job.ID.String()), slog.String("endpoint_id", job.EndpointID.String()), slog.Int("attempt", int(job.Attempts)))
 	out := r.execute(ctx, q, job, log)
 	ok, err := r.finish(ctx, job, out)
+	if pe := (*pgconn.PgError)(nil); errors.As(err, &pe) && (strings.HasPrefix(pe.Code, "22") || strings.HasPrefix(pe.Code, "23")) {
+		// The BMC's answer could not be stored (oversized or malformed
+		// values). Fail now; leaving the job running would make a second
+		// worker repeat the discovery after the lease.
+		log.Warn("bmc job result rejected by the database", slog.String("constraint", pe.ConstraintName))
+		out = resultInvalid(out)
+		ok, err = r.finish(ctx, job, out)
+	}
 	if err != nil {
 		return true, err
 	}
@@ -144,6 +154,13 @@ func (r *Runner) RunOnce(ctx context.Context) (bool, error) {
 
 func failed(conn, code string) outcome {
 	return outcome{jobStatus: "failed", endpointStatus: "failed", result: Result{Connectivity: conn, ErrorCode: sp(code)}}
+}
+
+// resultInvalid keeps only what is known to fit: the BMC was reached but
+// its answer was unusable.
+func resultInvalid(prev outcome) outcome {
+	return outcome{jobStatus: "failed", endpointStatus: "failed",
+		result: Result{Connectivity: prev.result.Connectivity, ElapsedMS: prev.result.ElapsedMS, ErrorCode: sp("result_invalid")}}
 }
 
 func stale() outcome {
@@ -179,7 +196,10 @@ func (r *Runner) test(ctx context.Context, q *store.Queries, job store.BmcJob, l
 	}
 	// Stale before any traffic: the operator changed the endpoint or the
 	// credential after this job was queued.
-	if e.RowVersion != job.EndpointRowVersion || e.LastJobID == nil || *e.LastJobID != job.ID {
+	// Every change of host, TLS or credential cancels the active job and
+	// queues a new one, so last_job_id is the target fence. Monitoring and
+	// review changes bump row_version but leave the target alone.
+	if e.LastJobID == nil || *e.LastJobID != job.ID {
 		return stale()
 	}
 	cred, err := q.CollectorCredential(ctx, e.CredentialID)
@@ -363,9 +383,16 @@ func (r *Runner) finish(ctx context.Context, job store.BmcJob, out outcome) (boo
 		}
 		conn := out.result.Connectivity
 		jobID := job.ID
-		if _, err := q.ApplyBmcTestResult(ctx, store.ApplyBmcTestResultParams{Status: out.endpointStatus, Connectivity: &conn, Identity: out.identity,
-			Capabilities: caps, SystemUri: out.systemURI, ID: job.EndpointID, RowVersion: job.EndpointRowVersion, JobID: &jobID}); err != nil {
+		n, err := q.ApplyBmcTestResult(ctx, store.ApplyBmcTestResultParams{Status: out.endpointStatus, Connectivity: &conn, Identity: out.identity,
+			Capabilities: caps, SystemUri: out.systemURI, ID: job.EndpointID, JobID: &jobID})
+		if err != nil {
 			return false, err
+		}
+		if n == 0 {
+			// The endpoint moved on (edited or archived): the job must not
+			// report a verdict that was never applied.
+			_ = tx.Rollback(ctx)
+			return r.finish(ctx, job, stale())
 		}
 	}
 	if out.credResult != nil {

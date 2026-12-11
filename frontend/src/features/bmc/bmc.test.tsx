@@ -179,6 +179,18 @@ describe('device BMC tab', () => {
     await waitFor(() => expect(toggle).toBeEnabled())
     expect(toggle).toBeChecked()
   })
+  it('a job without elapsed time shows a dash, not 0 ms', async () => {
+    mockApi(manager, {
+      '/api/v1/devices/d1': device,
+      '/api/v1/devices/d1/bmc': endpoint({ status: 'pending', last_job: job({ status: 'failed',
+        result: { connectivity: 'unknown', tls_reason: null, error_code: 'lease_expired', elapsed_ms: null, discovery: null, identity_check: null } }) })
+    })
+    renderAt('/infrastructure/devices/d1')
+    await userEvent.click(await screen.findByRole('tab', { name: 'BMC' }))
+    const facts = await screen.findByRole('list', { name: 'Data BMC' })
+    expect(facts).not.toHaveTextContent('0 ms')
+    expect(facts).toHaveTextContent(/Gagal · .* · —/)
+  })
   it('read-only users see no write actions', async () => {
     mockApi(perms('inventory.read'), { '/api/v1/devices/d1': device, '/api/v1/devices/d1/bmc': endpoint() })
     renderAt('/infrastructure/devices/d1')

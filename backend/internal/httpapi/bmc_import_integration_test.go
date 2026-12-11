@@ -235,3 +235,52 @@ func TestImportNeedsCredentialsManage(t *testing.T) {
 	reader := e.mkUser(admin, "inv.only", "inventory_admin", &l.site)
 	expect(t, reader.doImport(map[string]string{"site_id": l.site, "tls_mode": "pin"}, importHeader), 403, "forbidden")
 }
+
+// doImportParts sends the multipart parts in the given order; name "file"
+// carries the CSV.
+func (c *client) doImportParts(parts [][2]string) resp {
+	c.e.t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for _, p := range parts {
+		if p[0] == "file" {
+			fw, _ := mw.CreateFormFile("file", "bmc.csv")
+			_, _ = io.WriteString(fw, p[1])
+			continue
+		}
+		_ = mw.WriteField(p[0], p[1])
+	}
+	_ = mw.Close()
+	req, _ := http.NewRequest("POST", c.e.srv.URL+"/api/v1/bmc/imports", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Origin", c.origin)
+	req.AddCookie(&http.Cookie{Name: SessionCookie, Value: c.cookie})
+	req.Header.Set(CSRFHeader, c.csrf)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.e.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(res.Body)
+	out := resp{status: res.StatusCode, raw: string(raw)}
+	_ = json.Unmarshal(raw, &out.body)
+	return out
+}
+
+// A site_id (or any field) after the file must not move the preview to a
+// site the user was never checked for.
+func TestImportFieldAfterFileRejected(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	b := e.importLab(admin, "IMPB")
+	a := e.lab(admin, "IMPA")
+	sec := e.mkUser(admin, "sec.a", "security_admin", &a.site)
+	csv := importHeader + b.row("ASSET-001", "server-01", "192.0.2.31", "FAKE_PASSWORD_31")
+	r := sec.doImportParts([][2]string{{"site_id", a.site}, {"tls_mode", "pin"}, {"file", csv}, {"site_id", b.site}})
+	expect(t, r, 422, "validation_failed")
+	if strings.Contains(r.raw, "server-01") || strings.Contains(r.raw, "endpoint_exists") {
+		t.Fatalf("site B data leaked: %s", r.raw)
+	}
+	r = sec.doImportParts([][2]string{{"site_id", a.site}, {"site_id", b.site}, {"tls_mode", "pin"}, {"file", csv}})
+	expect(t, r, 422, "validation_failed")
+}

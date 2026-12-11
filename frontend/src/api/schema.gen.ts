@@ -2469,7 +2469,8 @@ export interface components {
             /** @enum {string|null} */
             tls_reason?: "unknown_authority" | "hostname_mismatch" | "expired" | "invalid_certificate" | "pin_mismatch" | "handshake" | null;
             error_code?: string | null;
-            elapsed_ms: number;
+            /** @description Null when no test ran to completion. */
+            elapsed_ms: number | null;
             discovery?: components["schemas"]["BmcDiscovery"] | null;
             identity_check?: components["schemas"]["BmcIdentityCheck"] | null;
         };

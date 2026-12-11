@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -324,7 +325,7 @@ func TestStaleJobResultDiscarded(t *testing.T) {
 	ep := h.endpoint(s, sp("SYNTH-0001"), "u", "FAKE_PASSWORD_1", s.PinSHA256)
 	// The operator edits the endpoint after the job was queued (API bumps
 	// row_version and resets status).
-	_, err := h.admin.Exec(h.ctx, `UPDATE bmc_endpoints SET row_version = row_version + 1, status = 'pending' WHERE id = $1`, ep)
+	_, err := h.admin.Exec(h.ctx, `UPDATE bmc_endpoints SET row_version = row_version + 1, status = 'pending', last_job_id = NULL WHERE id = $1`, ep)
 	must(t, err)
 	h.drain()
 	var status string
@@ -373,6 +374,12 @@ func TestExpiredLeaseReclaimedAndFenced(t *testing.T) {
 	if status != "failed" || code != "lease_expired" {
 		t.Fatalf("exhausted job: %s %s", status, code)
 	}
+	// No test ran to completion, so there is no elapsed time to report.
+	var elapsed *string
+	must(t, h.admin.QueryRow(h.ctx, `SELECT jsonb_typeof(result->'elapsed_ms') FROM bmc_jobs WHERE id = $1`, job).Scan(&elapsed))
+	if elapsed == nil || *elapsed != "null" {
+		t.Fatalf("elapsed_ms must be null, got %v", elapsed)
+	}
 }
 
 func TestOutOfScopeNoRequest(t *testing.T) {
@@ -409,4 +416,83 @@ func TestNoSecretsInLogsOrResults(t *testing.T) {
 		}
 	}
 	_ = redfish.ErrAuthFailed
+}
+
+// Turning monitoring on (or resolving a review) while a test runs does not
+// change the target, so the test result still applies: a rotated
+// certificate fails the endpoint and turns monitoring off.
+func TestMonitoringChangeDuringTestKeepsResult(t *testing.T) {
+	h := newHarness(t)
+	s := mock.New(t, "generic", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
+	other, _ := testpki.New()
+	ep := h.endpoint(s, sp("SYNTH-0001"), "u", "FAKE_PASSWORD_1", s.PinSHA256)
+	h.drain()
+	_, err := h.admin.Exec(h.ctx, `UPDATE bmc_endpoints SET tls_pin_sha256 = $2 WHERE id = $1`, ep, other.PinSHA256[:])
+	must(t, err)
+	monitorOn := func() {
+		_, err := h.admin.Exec(h.ctx, `UPDATE bmc_endpoints SET monitoring_enabled = true, row_version = row_version + 1 WHERE id = $1`, ep)
+		must(t, err)
+	}
+	// Queued, then monitoring changes before the collector picks it up.
+	h.queue(ep)
+	monitorOn()
+	h.drain()
+	if st := h.state(ep); st.Status != "failed" || st.Job != "failed" || st.Result["tls_reason"] != "pin_mismatch" || st.Monitoring {
+		t.Fatalf("queued: %+v", st)
+	}
+	// Claimed, then monitoring changes before the result is written.
+	_, err = h.admin.Exec(h.ctx, `UPDATE bmc_endpoints SET status = 'ready' WHERE id = $1`, ep)
+	must(t, err)
+	h.queue(ep)
+	owner := "w"
+	job, err := store.New(h.col).ClaimBmcJob(h.ctx, store.ClaimBmcJobParams{Owner: &owner, LeaseSeconds: 60})
+	must(t, err)
+	monitorOn()
+	ok, err := h.runner.finish(h.ctx, job, outcome{jobStatus: "failed", result: Result{Connectivity: "tls_failed"}, endpointStatus: "failed"})
+	must(t, err)
+	if st := h.state(ep); !ok || st.Status != "failed" || st.Monitoring {
+		t.Fatalf("claimed: ok=%v %+v", ok, st)
+	}
+}
+
+// If the endpoint no longer accepts the result, the job does not claim a
+// final verdict it never applied.
+func TestUnappliedResultEndsJobStale(t *testing.T) {
+	h := newHarness(t)
+	s := mock.New(t, "generic", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
+	ep := h.endpoint(s, sp("SYNTH-0001"), "u", "FAKE_PASSWORD_1", s.PinSHA256)
+	owner := "w"
+	job, err := store.New(h.col).ClaimBmcJob(h.ctx, store.ClaimBmcJobParams{Owner: &owner, LeaseSeconds: 60})
+	must(t, err)
+	_, err = h.admin.Exec(h.ctx, `UPDATE bmc_endpoints SET archived_at = now() WHERE id = $1`, ep)
+	must(t, err)
+	if _, err := h.runner.finish(h.ctx, job, outcome{jobStatus: "succeeded", result: Result{Connectivity: "reachable"}, endpointStatus: "ready"}); err != nil {
+		t.Fatal(err)
+	}
+	var st, code string
+	must(t, h.admin.QueryRow(h.ctx, `SELECT status, coalesce(result->>'error_code','') FROM bmc_jobs WHERE id = $1`, job.ID).Scan(&st, &code))
+	if st != "canceled" || code != "stale" {
+		t.Fatalf("job %s %s", st, code)
+	}
+}
+
+// A BMC answer that cannot be stored (huge strings, overlong links) fails
+// the job at once instead of leaving it running for a second discovery.
+func TestUnstorableResultFailsJob(t *testing.T) {
+	h := newHarness(t)
+	big := strings.Repeat("M", 100_000)
+	s := mock.New(t, "generic", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"}, mock.Options{Transform: func(res map[string]map[string]any) {
+		res["/redfish/v1/Systems/1"]["Model"] = big
+	}})
+	ep := h.endpoint(s, sp("SYNTH-0001"), "u", "FAKE_PASSWORD_1", s.PinSHA256)
+	if _, err := h.runner.RunOnce(h.ctx); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	st := h.state(ep)
+	if st.Job != "failed" || st.Result["error_code"] != "result_invalid" || st.Status != "failed" || st.Monitoring {
+		t.Fatalf("%+v", st)
+	}
+	if strings.Contains(fmt.Sprint(st.Result), big[:100]) {
+		t.Fatal("oversized value stored")
+	}
 }

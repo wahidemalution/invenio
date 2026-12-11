@@ -1,6 +1,6 @@
 # Progress
 
-Current milestone: **M3 complete** (2026-12-10), awaiting owner review. Next: **M4, Redfish onboarding**.
+Current milestone: **M4 complete** (2026-12-11), awaiting owner review. Next: **M5, monitoring engine**.
 
 ## Milestones
 
@@ -10,8 +10,8 @@ Current milestone: **M3 complete** (2026-12-10), awaiting owner review. Next: **
 | M1 Auth and security | Done, committed `7a6991b` |
 | M2 DCIM inventory | Done (2026-12-10), awaiting owner review |
 | M3 IPAM | Done (2026-12-10), awaiting owner review |
-| M4 Redfish onboarding | Next |
-| M5 Monitoring engine | Not started |
+| M4 Redfish onboarding | Done (2026-12-11), awaiting owner review |
+| M5 Monitoring engine | Next |
 | M6 NOC operations | Not started |
 | M7 Controlled power | Not started |
 | M8 Production readiness | Not started |
@@ -159,12 +159,52 @@ Not done or not verified:
 - Prefix and address deletion is refused while children or addresses exist (no cascade), so reorganising a tree means deleting leaves first.
 - `row_version` of prefixes and addresses is not bumped when creating an intermediate prefix re-points them.
 
+## M4 work items
+
+| ID | Item | Status |
+|---|---|---|
+| W14 | Endpoint and trust policy: approved management CIDRs per site, IP-only targets, CA or SPKI pin (no TOFU, no skip-verify), states and monitoring gate | Done |
+| W15 | Unique credential per BMC (HPKE envelope, API encrypt-only), replace/supersede, CSV preview and commit with staged envelopes | Done |
+| W16 | Scope-checked TLS transport (dial-time recheck, no proxy, no redirects, timeouts, body cap), Redfish session manager | Done |
+| W17 | Capability and identity discovery, identity rule, review flow; collector job runner with lease and fence | Done |
+| W18 | Generic and Dell (iDRAC 8/9) adapters, synthetic fixtures, mock BMC (tests and e2e only) | Done |
+
+Plan and decisions: [M4 plan](superpowers/plans/2026-12-11-m4-redfish-onboarding.md), [ADR-0007](adr/0007-m4-redfish-onboarding-scope.md) (Accepted). Runbook: [BMC onboarding](runbooks/bmc-onboarding.md).
+
+## M4 test results (2026-12-11, actual)
+
+| Command | Result |
+|---|---|
+| `scripts/test.sh` (go-unit, go-integration, web-unit) | exit 0: gofmt, vet, `sqlc diff`, race unit tests, govulncheck no vulnerabilities; integration store, auth, inventory, httpapi, collector ok; web 10 files, 172 tests |
+| `scripts/test-e2e.sh` | exit 0: 45 passed (37 earlier + 8 BMC against three mock BMCs on 192.0.2.0/24) |
+
+Covered: T14 (three BMCs, three credentials, each login with its own), T15 (one wrong password fails only that endpoint, one login attempt, no retry), T16 (no plaintext in any table, response or log after enrol and replace), T17 (tampered envelope fails closed before any request), T18 (CSV preview/commit, reimport without duplicates, cancel and expiry revoke staged envelopes), T20 (changed pin fails closed and turns monitoring off), T23 (multi-system needs review), stale job discarded after an edit, expired lease reclaimed once and the old owner fenced out, malicious Redfish links refused, site isolation (404) for endpoints, jobs, CIDRs and imports.
+
+Independent review: a separate agent (most capable model) reviewed the whole milestone and reported 3 Important and 3 Minor findings. Fixed, each with a test that failed first: an import upload could name a second site after the permission check and preview another site's devices and CIDRs (fields after the file are now refused); a test result was dropped when monitoring was toggled during the test, leaving a failed BMC `ready` (the target fence is now the endpoint's last job; an unapplied result ends the job `stale`); an oversized BMC answer left the job running until a second discovery (now fails at once with `result_invalid`); an expired job reported `elapsed_ms` 0 instead of null (re-graded to Important under the missing-data rule). Deferred minors: lock order between edits and the collector can deadlock (one side is aborted); some plaintext password copies cannot be zeroed; two parallel previews of the same file report the second as `endpoint_exists`.
+
+Skipped: **T61 (read-only lab test against a real BMC)**. No written authorisation from the owner; no real BMC was contacted.
+
+## M4 decisions and deviations
+
+- ADR-0007 (written before implementation): CIDR allowlist instead of discovery, IP-only targets, CA or pin trust, one test-job queue with fencing, CSV staging with `staged` envelopes.
+- Migration 00008 adds `bmc_secret_transition`, a narrow `SECURITY DEFINER` function: RLS hides BMC envelopes from the API role, so the API changes their status only through it (staged→active/revoked, active→superseded/revoked).
+- Expired CSV previews are swept by the API process (every minute and on access), not the collector, which has no write access to envelopes.
+- Every other ruling is listed in the milestone report.
+
+## M4 risks and open items
+
+- A 5,000-row CSV preview takes about 20 s in one transaction (each row seals a password and runs several lookups).
+- Polling of health, sensors and logs is M5; M4 only tests, discovers and records capabilities.
+- Control credentials (`bmc_control`) and power actions are M7.
+- DNS names as BMC targets are not supported (IP only).
+
 ## Decisions
 
 - [ADR-0001](adr/0001-stack-and-pinned-versions.md): pinned versions; Go 1.27.5; TypeScript 5.9.3.
 - [ADR-0002](adr/0002-ui-kit-from-mockup-instead-of-mantine.md): **deviation**, Tailwind + Radix from the mockup instead of Mantine; Indonesian UI text.
 - [ADR-0003](adr/0003-docker-first-development-and-db-roles.md): Docker-first, secret files, four DB roles.
 - [ADR-0004](adr/0004-hpke-envelope-for-bmc-credentials.md): **deviation**, HPKE-wrapped BMC envelopes (API encrypt-only), separate MFA key.
+- [ADR-0007](adr/0007-m4-redfish-onboarding-scope.md): **deviation**, M4 onboarding scope (CIDR allowlist, IP-only, CA or pin, job queue, CSV staging).
 
 ## Incident during M0
 
@@ -185,10 +225,9 @@ Corrective actions:
 - Production compose (`compose.prod.yaml`) is written but not exercised; M8 gate.
 - Owner decisions from plan "Open decisions" remain open; none block M2.
 - Login rate limit and MFA attempt counters are in memory: they reset when the API restarts and do not span several API instances (single instance in the MVP).
-- Re-authentication endpoint exists but no action requires it yet; M4 (credentials) and M7 (power) will.
-- The API cannot list BMC credential metadata because RLS hides those rows; M4 adds a metadata table or view without ciphertext.
+- Re-authentication endpoint exists but no action requires it yet; M7 (power) will. M4 credential changes rely on `credentials.manage` plus MFA at login.
 - No QR code for TOTP enrolment (manual key and otpauth URI only), to avoid a new dependency; can be added if the owner wants it.
 
-## Next: M4 (Redfish onboarding)
+## Next: M5 (monitoring engine)
 
-Read the M4 row of plan section 15.1 and the Redfish sections first. Hard rules from AGENTS.md apply: mock Redfish servers and documentation addresses only, per-BMC credentials, no contact with a real BMC. Start with the OpenAPI contract and an ADR for any deviation.
+Read the M5 row of plan section 15.1. Polling uses only endpoints with status `ready` and monitoring enabled, through the M4 transport and session manager, with the capabilities recorded at onboarding. Mock BMCs and documentation addresses only.
