@@ -56,9 +56,14 @@ export function BmcTab({ device }: { device: Device }) {
   })
   const refresh = () => { void client.invalidateQueries({ queryKey: ['device-bmc', device.id] }); void client.invalidateQueries({ queryKey: ['bmc-endpoints'] }) }
   const test = useMutation({ mutationFn: (id: string) => api.testBmcEndpoint(id), onSuccess: refresh, onError: err => setError(errorText(err)) })
+  // Shown at once while the request runs; the server value wins when it returns.
+  const [monitorPending, setMonitorPending] = useState<boolean | null>(null)
   const monitor = useMutation({
     mutationFn: (v: { id: string; row_version: number; enabled: boolean }) => api.setBmcMonitoring(v.id, { row_version: v.row_version, enabled: v.enabled }),
-    onSuccess: refresh, onError: err => setError(errorText(err))
+    onMutate: v => setMonitorPending(v.enabled),
+    onSuccess: data => { client.setQueryData(['device-bmc', device.id], data); refresh() },
+    onError: err => setError(errorText(err)),
+    onSettled: () => setMonitorPending(null)
   })
 
   if (q.isPending) return <p className="empty" role="status">Memuat BMC…</p>
@@ -94,7 +99,7 @@ export function BmcTab({ device }: { device: Device }) {
         </dl>
         {failure && <p className="form-error" role="alert">{failure}</p>}
         <div className="field field-check">
-          <input id={`bmc-monitor-${e.id}`} type="checkbox" checked={e.monitoring_enabled} disabled={!manage || e.status !== 'ready' || monitor.isPending}
+          <input id={`bmc-monitor-${e.id}`} type="checkbox" checked={monitorPending ?? e.monitoring_enabled} disabled={!manage || e.status !== 'ready' || monitor.isPending}
             onChange={ev => { setError(''); monitor.mutate({ id: e.id, row_version: e.row_version, enabled: ev.target.checked }) }}
             aria-describedby={`bmc-monitor-hint-${e.id}`} />
           <label htmlFor={`bmc-monitor-${e.id}`}>Pemantauan aktif</label>

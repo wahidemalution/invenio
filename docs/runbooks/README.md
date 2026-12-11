@@ -6,8 +6,7 @@
 | [First administrator and key files](first-admin-and-keys.md) | Available (M1) |
 | Database full | Planned M8 |
 | Collector down | Planned M5 |
-| BMC credential invalid | Planned M4 |
-| TLS certificate changed | Planned M4 |
+| [BMC onboarding, credential invalid, TLS certificate changed](bmc-onboarding.md) | Available (M4) |
 | Missing hardware | Planned M5 |
 | Power action unknown outcome | Planned M7 |
 | Alert storm | Planned M6 |

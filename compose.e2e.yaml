@@ -1,0 +1,46 @@
+# E2E overlay: three synthetic BMCs on a management network that uses the
+# documentation range 192.0.2.0/24 (ADR-0007 rule 10). Only the collector
+# joins it. Used by scripts/test-e2e.sh; never by the dev or prod stacks.
+x-mockbmc: &mockbmc
+  image: invenio-dcim-mockbmc:${IMAGE_TAG:-dev}
+  build:
+    context: ./backend
+    dockerfile: Dockerfile.mockbmc
+  read_only: true
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  user: "${E2E_UID:-1000}:${E2E_GID:-1000}"
+  restart: "no"
+  volumes:
+    - ${SECRETS_DIR}/mockbmc:/mock
+  deploy:
+    resources:
+      limits: { cpus: "0.25", memory: 64m }
+
+services:
+  mockbmc-1:
+    <<: *mockbmc
+    command: ["-fixture", "generic", "-ip", "192.0.2.11", "-username", "dcim-monitor", "-password-file", "/mock/192.0.2.11.password", "-cert-dir", "/mock"]
+    networks: { bmcnet: { ipv4_address: 192.0.2.11 } }
+  mockbmc-2:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac8", "-ip", "192.0.2.12", "-username", "dcim-monitor", "-password-file", "/mock/192.0.2.12.password", "-cert-dir", "/mock"]
+    networks: { bmcnet: { ipv4_address: 192.0.2.12 } }
+  mockbmc-3:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac9", "-ip", "192.0.2.13", "-username", "dcim-monitor", "-password-file", "/mock/192.0.2.13.password", "-cert-dir", "/mock"]
+    networks: { bmcnet: { ipv4_address: 192.0.2.13 } }
+  collector:
+    networks: [backend, bmcnet]
+    depends_on:
+      mockbmc-1: { condition: service_started }
+      mockbmc-2: { condition: service_started }
+      mockbmc-3: { condition: service_started }
+
+networks:
+  bmcnet:
+    internal: true
+    ipam:
+      config:
+        - subnet: 192.0.2.0/24
+          gateway: 192.0.2.1

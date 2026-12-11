@@ -20,3 +20,4 @@
 .vscode/
 *.swp
 .DS_Store
+/frontend/tests/shots/

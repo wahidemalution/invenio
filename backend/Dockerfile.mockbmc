@@ -1,0 +1,15 @@
+# syntax=docker/dockerfile:1
+# Test-only image: a synthetic Redfish BMC (ADR-0007 rule 10). Never part of
+# the production image, which builds ./cmd/dcim only.
+FROM golang:1.27.5-bookworm AS build
+ENV GOTOOLCHAIN=local CGO_ENABLED=0
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY . .
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    go build -trimpath -buildvcs=false -ldflags "-s -w" -o /out/mockbmc ./cmd/mockbmc
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/mockbmc /usr/local/bin/mockbmc
+ENTRYPOINT ["/usr/local/bin/mockbmc"]

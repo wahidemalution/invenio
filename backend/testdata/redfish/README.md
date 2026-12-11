@@ -18,3 +18,8 @@ Rules:
 | `dell-idrac8` | Dell OEM root, `System.Embedded.1`, legacy `Power`/`Thermal`, `SimpleStorage`, service tag in `SKU` |
 | `dell-idrac9` | Dell OEM root with `Vendor`, `PowerSubsystem`/`ThermalSubsystem` |
 | `multi-system` | two systems behind one manager (needs operator mapping) |
+
+## Mock BMCs in tests
+
+- Go tests: `mock.New(t, fixture, mock.Creds{...})` serves a fixture over TLS on loopback (allowed only inside test binaries).
+- E2E: `compose.e2e.yaml` runs `backend/cmd/mockbmc` (test image `backend/Dockerfile.mockbmc`, never the production image) as `mockbmc-1..3` on the internal network `bmcnet` (`192.0.2.11` generic, `.12` dell-idrac8, `.13` dell-idrac9). `scripts/test-e2e.sh` writes one synthetic password per mock into `.secrets-e2e/mockbmc/` and passes the pins each mock writes at start-up to Playwright.

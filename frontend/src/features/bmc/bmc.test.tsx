@@ -28,7 +28,7 @@ function mockApi(permissions: ReturnType<typeof perms>, handlers: Record<string,
     if (path === '/api/v1/meta') return new Response(JSON.stringify({ display_timezone: 'Asia/Jakarta' }), { status: 200 })
     const h = handlers[`${method} ${path}`] ?? (method === 'GET' ? handlers[path] : undefined)
     if (h === undefined) return new Response(JSON.stringify({ error: { code: 'not_found', message: 'x', request_id: 'r' } }), { status: 404 })
-    const v = typeof h === 'function' ? (h as (i: RequestInit) => unknown)(init) : h
+    const v = typeof h === 'function' ? await (h as (i: RequestInit) => unknown)(init) : h
     if (typeof v === 'number') return new Response(JSON.stringify({ error: { code: v === 404 ? 'bmc_not_configured' : 'internal_error', message: 'x', request_id: 'r' } }), { status: v })
     if (v === null) return new Response(null, { status: 204 })
     return new Response(JSON.stringify(v), { status: method === 'POST' ? 201 : 200 })
@@ -161,6 +161,23 @@ describe('device BMC tab', () => {
     renderAt('/infrastructure/devices/d1')
     await userEvent.click(await screen.findByRole('tab', { name: 'BMC' }))
     expect(await screen.findByLabelText('Pemantauan aktif')).toBeEnabled()
+  })
+  it('monitoring toggle shows the new state at once and sends it', async () => {
+    let release: () => void = () => {}
+    let on = false
+    mockApi(manager, {
+      '/api/v1/devices/d1': device, '/api/v1/devices/d1/bmc': () => endpoint({ status: 'ready', monitoring_enabled: on }),
+      'PUT /api/v1/bmc/endpoints/e1/monitoring': () => new Promise(r => { release = () => { on = true; r(endpoint({ monitoring_enabled: true, row_version: 4 })) } })
+    })
+    renderAt('/infrastructure/devices/d1')
+    await userEvent.click(await screen.findByRole('tab', { name: 'BMC' }))
+    const toggle = await screen.findByLabelText('Pemantauan aktif')
+    await userEvent.click(toggle)
+    expect(toggle).toBeChecked()
+    expect(calls.find(c => c.method === 'PUT')?.body).toEqual({ row_version: 3, enabled: true })
+    release()
+    await waitFor(() => expect(toggle).toBeEnabled())
+    expect(toggle).toBeChecked()
   })
   it('read-only users see no write actions', async () => {
     mockApi(perms('inventory.read'), { '/api/v1/devices/d1': device, '/api/v1/devices/d1/bmc': endpoint() })

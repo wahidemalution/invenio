@@ -520,4 +520,5 @@ table[aria-label="Daftar alert"] td { padding-block: 5px; }
 .choice:has(input:checked) { border-color: var(--primary); }
 .choice:has(input:disabled) { cursor: not-allowed; opacity: .6; }
 .choice code { overflow-wrap: anywhere; }
+.bmc-facts { margin-bottom: 14px; }
 .bmc-facts dd { overflow-wrap: anywhere; }
