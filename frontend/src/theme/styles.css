@@ -522,3 +522,10 @@ table[aria-label="Daftar alert"] td { padding-block: 5px; }
 .choice code { overflow-wrap: anywhere; }
 .bmc-facts { margin-bottom: 14px; }
 .bmc-facts dd { overflow-wrap: anywhere; }
+
+/* Device tabs (five sections since M5): on narrow screens they wrap onto
+   more rows instead of pushing the page sideways; each stays a 44 px target. */
+@media (max-width: 640px) {
+  .device-tabs[data-slot="tabs-list"] { display: flex; flex-wrap: wrap; width: 100%; height: auto; }
+  .device-tabs[data-slot="tabs-list"] [role="tab"] { flex: 1 1 30%; min-height: 44px; }
+}

@@ -15,8 +15,8 @@ Rules:
 | Fixture | Shape |
 |---|---|
 | `generic` | one system `Systems/1`, modern `PowerSubsystem`/`ThermalSubsystem`, no `LogServices` |
-| `dell-idrac8` | Dell OEM root, `System.Embedded.1`, legacy `Power`/`Thermal`, `SimpleStorage`, service tag in `SKU` |
-| `dell-idrac9` | Dell OEM root with `Vendor`, `PowerSubsystem`/`ThermalSubsystem` |
+| `dell-idrac8` | Dell OEM root, `System.Embedded.1`, legacy `Power`/`Thermal` (PowerControl 212 W, RPM fans), `SimpleStorage`, SEL, service tag in `SKU` |
+| `dell-idrac9` | Dell OEM root with `Vendor`, `PowerSubsystem`/`ThermalSubsystem`, `EnvironmentMetrics` (212 W), two DIMMs, two disks and a RAID volume, SEL with OK/Warning/Critical (`MEM0001`) entries |
 | `multi-system` | two systems behind one manager (needs operator mapping) |
 
 ## Mock BMCs in tests

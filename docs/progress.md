@@ -1,6 +1,6 @@
 # Progress
 
-Current milestone: **M4 complete** (2026-12-11), awaiting owner review. Next: **M5, monitoring engine**.
+Current milestone: **M5 complete** (2026-12-12), awaiting owner review. Next: **M6, NOC operations**.
 
 ## Milestones
 
@@ -11,8 +11,8 @@ Current milestone: **M4 complete** (2026-12-11), awaiting owner review. Next: **
 | M2 DCIM inventory | Done (2026-12-10), awaiting owner review |
 | M3 IPAM | Done (2026-12-10), awaiting owner review |
 | M4 Redfish onboarding | Done (2026-12-11), awaiting owner review |
-| M5 Monitoring engine | Next |
-| M6 NOC operations | Not started |
+| M5 Monitoring engine | Done (2026-12-12), awaiting owner review |
+| M6 NOC operations | Next |
 | M7 Controlled power | Not started |
 | M8 Production readiness | Not started |
 | M9 Later enhancements | Optional, post-MVP |
@@ -198,6 +198,44 @@ Skipped: **T61 (read-only lab test against a real BMC)**. No written authorisati
 - Control credentials (`bmc_control`) and power actions are M7.
 - DNS names as BMC targets are not supported (IP only).
 
+## M5 work items
+
+| ID | Item | Status |
+|---|---|---|
+| W19 | Durable poll schedules per endpoint and group, lease and fence, per-site cap, backoff, 15 min auth pause, one session per endpoint, heartbeats | Done |
+| W20 | Component inventory with append-only change log, partial-inventory rule, suspected missing after two complete runs, replacement by serial | Done |
+| W21 | Partitioned raw samples, 5m/1h rollups with covered time and trapezoid energy, retention 14/90/365 days | Done |
+| W22 | Event log ingestion with fingerprint dedup, host power transitions only between fresh known states, read API, Kesehatan tab and pages | Done |
+
+Plan and decisions: [M5 plan](superpowers/plans/2026-12-12-m5-monitoring-engine.md), [ADR-0008](adr/0008-m5-monitoring-engine-scope.md). Runbook: [monitoring](runbooks/monitoring.md).
+
+## M5 test results (2026-12-12, actual)
+
+| Command | Result |
+|---|---|
+| `scripts/test.sh` (go-unit, go-integration, web-unit) | exit 0: gofmt, vet, `sqlc diff`, race unit tests, govulncheck no vulnerabilities; integration store, auth, inventory, httpapi, collector ok; web 11 files |
+| `scripts/test-e2e.sh` | exit 0: 50 passed (45 earlier + 5 monitoring against the iDRAC9 mock) |
+
+| Test | Status |
+|---|---|
+| T24 fenced writer, T25 timeout isolation, T31 host off/BMC reachable, T32 unreachable keeps last known, T33 missing reading is null / explicit 0 stored, T34 300 W × 24 h = 7.2 kWh, T35 gaps not integrated, T37 event dedup and id reuse, T38 power transition with both times, T39 no reboot inferred | Pass (collector, monitoring and httpapi tests) |
+| T26 DIMM critical with evidence, T27 partial inventory, T28 suspected missing, T29/T30 replacement and drive/volume separation | Pass for detection and storage; the **alert halves of T26 and T28 are M6** (alert engine) |
+| T36 (alert storm) | M6 |
+
+## M5 decisions and deviations
+
+- ADR-0008 (written before implementation): four groups with fixed intervals, freshness computed on read, per-category completeness, daily partitions with SECURITY DEFINER partition functions, sync limited to once per 60 s.
+- Migration 00010 replaces `monitoring_drop_partitions`: samples of a deleted endpoint no longer keep their day (found while gating, with a regression test).
+- Poll concurrency reuses `COLLECTOR_WORKERS`; new setting `COLLECTOR_POLL_SITE_CAP` (default 10).
+- Every other ruling is listed in the milestone report.
+
+## M5 risks and open items
+
+- Rollups run one query per (series, bucket); fine for hundreds of endpoints, to be batched before thousands.
+- Alerts on component health, suspected missing and stale data are M6; M5 records and shows them only.
+- Charts of power and temperature history are M6 (rollups are ready).
+- NIC, PCIe and firmware inventory are out of scope (ADR-0008).
+
 ## Decisions
 
 - [ADR-0001](adr/0001-stack-and-pinned-versions.md): pinned versions; Go 1.27.5; TypeScript 5.9.3.
@@ -205,6 +243,7 @@ Skipped: **T61 (read-only lab test against a real BMC)**. No written authorisati
 - [ADR-0003](adr/0003-docker-first-development-and-db-roles.md): Docker-first, secret files, four DB roles.
 - [ADR-0004](adr/0004-hpke-envelope-for-bmc-credentials.md): **deviation**, HPKE-wrapped BMC envelopes (API encrypt-only), separate MFA key.
 - [ADR-0007](adr/0007-m4-redfish-onboarding-scope.md): **deviation**, M4 onboarding scope (CIDR allowlist, IP-only, CA or pin, job queue, CSV staging).
+- [ADR-0008](adr/0008-m5-monitoring-engine-scope.md): M5 monitoring engine scope.
 
 ## Incident during M0
 
@@ -228,6 +267,6 @@ Corrective actions:
 - Re-authentication endpoint exists but no action requires it yet; M7 (power) will. M4 credential changes rely on `credentials.manage` plus MFA at login.
 - No QR code for TOTP enrolment (manual key and otpauth URI only), to avoid a new dependency; can be added if the owner wants it.
 
-## Next: M5 (monitoring engine)
+## Next: M6 (NOC operations)
 
-Read the M5 row of plan section 15.1. Polling uses only endpoints with status `ready` and monitoring enabled, through the M4 transport and session manager, with the capabilities recorded at onboarding. Mock BMCs and documentation addresses only.
+Read the M6 row of plan section 15.1: NOC dashboard and monitoring tabs, alert rules with acknowledge and maintenance windows (the alert halves of T26/T28, T36), power and thermal charts from the M5 rollups, coverage, and live updates.

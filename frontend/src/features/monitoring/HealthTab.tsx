@@ -102,7 +102,9 @@ function usePaged<T>(key: string, deviceId: string, load: (id: string, cursor?: 
     queryKey: [key, deviceId],
     queryFn: ({ pageParam }) => load(deviceId, pageParam),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: last => last.next_cursor ?? undefined
+    getNextPageParam: last => last.next_cursor ?? undefined,
+    // New events and transitions arrive with every poll; refresh with the status above.
+    refetchInterval: MONITOR_REFRESH_MS
   })
 }
 

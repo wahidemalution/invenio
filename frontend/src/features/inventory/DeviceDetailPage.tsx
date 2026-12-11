@@ -96,7 +96,7 @@ export function DeviceDetailPage() {
       </div>}
     </div>
     <Tabs value={tab} onValueChange={setTab}>
-      <TabsList aria-label="Bagian perangkat"><TabsTrigger value="summary">Ringkasan</TabsTrigger><TabsTrigger value="location">Lokasi &amp; riwayat</TabsTrigger><TabsTrigger value="interfaces">Antarmuka</TabsTrigger><TabsTrigger value="health">Kesehatan</TabsTrigger><TabsTrigger value="bmc">BMC</TabsTrigger></TabsList>
+      <TabsList aria-label="Bagian perangkat" className="device-tabs"><TabsTrigger value="summary">Ringkasan</TabsTrigger><TabsTrigger value="location">Lokasi &amp; riwayat</TabsTrigger><TabsTrigger value="interfaces">Antarmuka</TabsTrigger><TabsTrigger value="health">Kesehatan</TabsTrigger><TabsTrigger value="bmc">BMC</TabsTrigger></TabsList>
       <TabsContent value="summary"><Section title="Ringkasan">
         <dl className="facts section-body" aria-label="Data perangkat">
           <div><dt>Nama</dt><dd>{d.name}</dd></div>

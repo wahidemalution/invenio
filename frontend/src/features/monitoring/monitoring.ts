@@ -40,7 +40,7 @@ export const groupLabel: Record<string, string> = { state: 'Status host', teleme
 export const completenessLabel: Record<string, string> = { complete: 'Lengkap', partial: 'Sebagian', failed: 'Gagal', unsupported: 'Tidak didukung' }
 
 export const readingLabel: Record<string, string> = {
-  power_consumed_w: 'Konsumsi daya', temperature_c: 'Suhu', fan_rpm: 'Kipas', fan_percent: 'Kipas'
+  power_consumed_w: 'Konsumsi daya', temperature_c: 'Suhu', fan_rpm: 'Putaran kipas', fan_percent: 'Kecepatan kipas'
 }
 
 export const roleLabel: Record<string, string> = { inlet: 'Inlet', exhaust: 'Exhaust', cpu: 'CPU', other: 'Lainnya' }
