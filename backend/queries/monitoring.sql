@@ -117,12 +117,14 @@ SELECT monitoring_ensure_partitions(sqlc.arg(days)::integer);
 SELECT monitoring_drop_partitions(sqlc.arg(before)::date)::integer AS dropped;
 
 -- Closed buckets (ended before `closed_before`) with samples since `since`
--- and no rollup of that resolution yet.
+-- and no rollup of that resolution yet. Samples of a deleted endpoint are
+-- skipped: they cannot be rolled up and go with their partition.
 -- name: PendingRollups :many
 SELECT DISTINCT s.endpoint_id, s.site_id, s.metric_key, s.scope,
   date_bin(sqlc.arg(width)::interval, s.sample_at, TIMESTAMPTZ '2000-01-01 00:00:00+00')::timestamptz AS bucket_start
 FROM metric_samples s
 WHERE s.sample_at >= sqlc.arg(since)::timestamptz
+  AND EXISTS (SELECT 1 FROM bmc_endpoints e WHERE e.id = s.endpoint_id)
   AND date_bin(sqlc.arg(width)::interval, s.sample_at, TIMESTAMPTZ '2000-01-01 00:00:00+00') + sqlc.arg(width)::interval <= sqlc.arg(closed_before)::timestamptz
   AND NOT EXISTS (SELECT 1 FROM metric_rollups r WHERE r.endpoint_id = s.endpoint_id AND r.metric_key = s.metric_key
     AND r.scope = s.scope AND r.resolution = sqlc.arg(resolution)::text

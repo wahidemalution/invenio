@@ -888,6 +888,7 @@ SELECT DISTINCT s.endpoint_id, s.site_id, s.metric_key, s.scope,
   date_bin($1::interval, s.sample_at, TIMESTAMPTZ '2000-01-01 00:00:00+00')::timestamptz AS bucket_start
 FROM metric_samples s
 WHERE s.sample_at >= $2::timestamptz
+  AND EXISTS (SELECT 1 FROM bmc_endpoints e WHERE e.id = s.endpoint_id)
   AND date_bin($1::interval, s.sample_at, TIMESTAMPTZ '2000-01-01 00:00:00+00') + $1::interval <= $3::timestamptz
   AND NOT EXISTS (SELECT 1 FROM metric_rollups r WHERE r.endpoint_id = s.endpoint_id AND r.metric_key = s.metric_key
     AND r.scope = s.scope AND r.resolution = $4::text
@@ -913,7 +914,8 @@ type PendingRollupsRow struct {
 }
 
 // Closed buckets (ended before `closed_before`) with samples since `since`
-// and no rollup of that resolution yet.
+// and no rollup of that resolution yet. Samples of a deleted endpoint are
+// skipped: they cannot be rolled up and go with their partition.
 func (q *Queries) PendingRollups(ctx context.Context, arg PendingRollupsParams) ([]PendingRollupsRow, error) {
 	rows, err := q.db.Query(ctx, pendingRollups,
 		arg.Width,

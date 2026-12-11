@@ -161,3 +161,27 @@ func TestSamplesWrittenByPoller(t *testing.T) {
 		t.Fatal("samples not stamped with the claim fence")
 	}
 }
+
+// Samples of a deleted endpoint (samples have no foreign key) neither stop
+// maintenance nor keep their day from being dropped.
+func TestOrphanSamplesDoNotBlockMaintenance(t *testing.T) {
+	h := newHarness(t)
+	ep := h.monitored(mock.New(t, "generic", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"}), "SYNTH-0001")
+	gone := uuid.New()
+	old := time.Now().UTC().AddDate(0, 0, -20).Truncate(24 * time.Hour).Add(time.Hour)
+	_, err := h.admin.Exec(h.ctx, `SELECT monitoring_ensure_partitions_for($1::date)`, old)
+	must(t, err)
+	h.sample(gone, "power_consumed_w", old, fv(100), "ok")
+	h.sample(ep, "power_consumed_w", old, fv(100), "ok")
+	recent := time.Now().UTC().Truncate(time.Hour).Add(-time.Hour)
+	h.sample(gone, "power_consumed_w", recent, fv(100), "ok")
+	h.sample(ep, "power_consumed_w", recent, fv(100), "ok")
+	m := h.maintainer(time.Now().UTC())
+	must(t, m.RunOnce(h.ctx))
+	if r := h.rollup(ep, "power_consumed_w", "5m", recent); r == nil {
+		t.Fatal("live endpoint not rolled up")
+	}
+	if n := h.count(`SELECT count(*) FROM pg_class WHERE relname = $1`, "metric_samples_"+old.Format("20060102")); n != 0 {
+		t.Fatal("orphan samples kept their day from being dropped")
+	}
+}
