@@ -309,3 +309,193 @@ func stateObs(power string) *redfish.Observation {
 	return &redfish.Observation{Group: redfish.GroupState, ObservedAt: time.Now().UTC(), Completeness: "complete",
 		State: &redfish.HostState{Power: power, Health: "ok"}}
 }
+
+const dellSys = "/redfish/v1/Systems/System.Embedded.1"
+
+// pollGroup makes one group of the endpoint due (others far away) and runs it.
+func (h *harness) pollGroup(p *Poller, ep uuid.UUID, grp string) {
+	h.t.Helper()
+	_, err := h.admin.Exec(h.ctx, `UPDATE poll_schedules SET next_due_at = CASE WHEN grp = $2 THEN now() - interval '1 second' ELSE now() + interval '1 hour' END,
+		paused_until = NULL WHERE endpoint_id = $1`, ep, grp)
+	must(h.t, err)
+	h.pollAll(p)
+}
+
+type comp struct {
+	Health, Presence string
+	Missing          int
+	Suspected        bool
+}
+
+func (h *harness) component(ep uuid.UUID, slot string) *comp {
+	var c comp
+	if err := h.admin.QueryRow(h.ctx, `SELECT health, presence, missing_count, suspected_missing FROM hardware_components
+		WHERE endpoint_id = $1 AND slot_key = $2 AND retired_at IS NULL`, ep, slot).Scan(&c.Health, &c.Presence, &c.Missing, &c.Suspected); err != nil {
+		return nil
+	}
+	return &c
+}
+
+func (h *harness) count(sql string, args ...any) int {
+	h.t.Helper()
+	var n int
+	must(h.t, h.admin.QueryRow(h.ctx, sql, args...).Scan(&n))
+	return n
+}
+
+// Review Focus 2: a partial inventory never marks anything missing.
+func TestPartialInventoryKeepsComponents(t *testing.T) {
+	h := newHarness(t)
+	s := mock.New(t, "dell-idrac9", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
+	ep := h.monitored(s, "SYNTH9A")
+	p := h.poller()
+	h.pollGroup(p, ep, "components")
+	if c := h.component(ep, "DIMM_A2"); c == nil || c.Presence != "present" {
+		t.Fatalf("first inventory: %+v", c)
+	}
+	appeared := h.count(`SELECT count(*) FROM component_changes WHERE endpoint_id = $1 AND kind = 'appeared'`, ep)
+	if appeared < 6 {
+		t.Fatalf("appeared %d", appeared)
+	}
+	s.Delete(dellSys + "/Memory/DIMM_A2") // the list still names it: memory incomplete
+	for range 3 {
+		h.pollGroup(p, ep, "components")
+	}
+	c := h.component(ep, "DIMM_A2")
+	if c == nil || c.Missing != 0 || c.Suspected || c.Presence != "not_observed" || c.Health != "ok" {
+		t.Fatalf("partial run changed the component: %+v", c)
+	}
+	if n := h.count(`SELECT count(*) FROM component_changes WHERE endpoint_id = $1 AND kind <> 'appeared'`, ep); n != 0 {
+		t.Fatalf("%d changes from partial runs", n)
+	}
+	if sn := h.snap(ep, "components"); sn.Completeness != "partial" {
+		t.Fatalf("snapshot %+v", sn)
+	}
+}
+
+func TestSuspectedMissingAfterTwoCompleteRuns(t *testing.T) {
+	h := newHarness(t)
+	s := mock.New(t, "dell-idrac9", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
+	ep := h.monitored(s, "SYNTH9A")
+	p := h.poller()
+	h.pollGroup(p, ep, "components")
+	mem := s.Resource(dellSys + "/Memory")
+	mem["Members"] = []any{map[string]any{"@odata.id": dellSys + "/Memory/DIMM_A1"}}
+	mem["Members@odata.count"] = 1
+	s.Set(dellSys+"/Memory", mem)
+	h.pollGroup(p, ep, "components")
+	if c := h.component(ep, "DIMM_A2"); c.Missing != 1 || c.Suspected {
+		t.Fatalf("once: %+v", c)
+	}
+	h.pollGroup(p, ep, "components")
+	if c := h.component(ep, "DIMM_A2"); c.Missing != 2 || !c.Suspected {
+		t.Fatalf("twice: %+v", c)
+	}
+	if n := h.count(`SELECT count(*) FROM component_changes WHERE endpoint_id = $1 AND kind = 'suspected_missing'`, ep); n != 1 {
+		t.Fatalf("suspected_missing changes %d", n)
+	}
+}
+
+// T26: a DIMM turning Critical is recorded with before/after evidence.
+func TestDimmCriticalRecordedWithEvidence(t *testing.T) {
+	h := newHarness(t)
+	s := mock.New(t, "dell-idrac9", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
+	ep := h.monitored(s, "SYNTH9A")
+	p := h.poller()
+	h.pollGroup(p, ep, "components")
+	dimm := s.Resource(dellSys + "/Memory/DIMM_A1")
+	dimm["Status"] = map[string]any{"Health": "Critical", "State": "Enabled"}
+	s.Set(dellSys+"/Memory/DIMM_A1", dimm)
+	h.pollGroup(p, ep, "components")
+	if c := h.component(ep, "DIMM_A1"); c.Health != "critical" {
+		t.Fatalf("%+v", c)
+	}
+	var before, after map[string]any
+	must(t, h.admin.QueryRow(h.ctx, `SELECT before, after FROM component_changes WHERE endpoint_id = $1 AND kind = 'health_changed'`, ep).Scan(&before, &after))
+	if before["health"] != "ok" || after["health"] != "critical" || after["uri"] != dellSys+"/Memory/DIMM_A1" || after["serial"] != "SYNTH-DIMM-1-1" {
+		t.Fatalf("before %v after %v", before, after)
+	}
+}
+
+func TestEventsDeduplicated(t *testing.T) {
+	h := newHarness(t)
+	s := mock.New(t, "dell-idrac9", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
+	ep := h.monitored(s, "SYNTH9A")
+	p := h.poller()
+	h.pollGroup(p, ep, "events")
+	h.pollGroup(p, ep, "events")
+	if n := h.count(`SELECT count(*) FROM hardware_events WHERE endpoint_id = $1`, ep); n != 3 {
+		t.Fatalf("%d events, want 3", n)
+	}
+	if n := h.count(`SELECT count(*) FROM hardware_events WHERE endpoint_id = $1 AND severity = 'critical' AND message_id = 'MEM0001'`, ep); n != 1 {
+		t.Fatalf("critical MEM0001 events %d", n)
+	}
+}
+
+func setPower(s *mock.Server, path, state string) {
+	sys := s.Resource(path)
+	sys["PowerState"] = state
+	s.Set(path, sys)
+}
+
+// T38: On → Off → On gives two transitions with both observation times.
+func TestPowerTransitionOffOn(t *testing.T) {
+	h := newHarness(t)
+	s := mock.New(t, "generic", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
+	ep := h.monitored(s, "SYNTH-0001")
+	p := h.poller()
+	h.pollGroup(p, ep, "state")
+	setPower(s, "/redfish/v1/Systems/1", "Off")
+	h.pollGroup(p, ep, "state")
+	setPower(s, "/redfish/v1/Systems/1", "On")
+	h.pollGroup(p, ep, "state")
+	rows, err := h.admin.Query(h.ctx, `SELECT from_state, to_state, from_observed_at, to_observed_at FROM host_power_transitions WHERE endpoint_id = $1 ORDER BY to_observed_at`, ep)
+	must(t, err)
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var f, to string
+		var fa, ta time.Time
+		must(t, rows.Scan(&f, &to, &fa, &ta))
+		if fa.IsZero() || ta.Before(fa) {
+			t.Fatalf("times %v %v", fa, ta)
+		}
+		got = append(got, f+">"+to)
+	}
+	if len(got) != 2 || got[0] != "on>off" || got[1] != "off>on" {
+		t.Fatalf("%v", got)
+	}
+}
+
+// T39: On then On is not a reboot; a gap (failed poll) between them infers nothing either.
+func TestNoRebootInferred(t *testing.T) {
+	h := newHarness(t)
+	s := mock.New(t, "generic", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
+	ep := h.monitored(s, "SYNTH-0001")
+	p := h.poller()
+	h.pollGroup(p, ep, "state")
+	s.SetDown(true)
+	h.pollGroup(p, ep, "state")
+	s.SetDown(false)
+	h.pollGroup(p, ep, "state")
+	h.pollGroup(p, ep, "state")
+	if n := h.count(`SELECT count(*) FROM host_power_transitions WHERE endpoint_id = $1`, ep); n != 0 {
+		t.Fatalf("%d transitions inferred", n)
+	}
+}
+
+// Off seen long ago (stale) then On now: no transition, the change time is unknown.
+func TestNoTransitionFromStaleState(t *testing.T) {
+	h := newHarness(t)
+	s := mock.New(t, "generic", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
+	ep := h.monitored(s, "SYNTH-0001")
+	p := h.poller()
+	h.pollGroup(p, ep, "state")
+	_, err := h.admin.Exec(h.ctx, `UPDATE bmc_snapshots SET observed_at = now() - interval '10 minutes' WHERE endpoint_id = $1 AND grp = 'state'`, ep)
+	must(t, err)
+	setPower(s, "/redfish/v1/Systems/1", "Off")
+	h.pollGroup(p, ep, "state")
+	if n := h.count(`SELECT count(*) FROM host_power_transitions WHERE endpoint_id = $1`, ep); n != 0 {
+		t.Fatalf("%d transitions from stale state", n)
+	}
+}

@@ -68,3 +68,39 @@ WHERE id = sqlc.arg(id) AND archived_at IS NULL AND connectivity IS DISTINCT FRO
 -- name: UpsertHeartbeat :exec
 INSERT INTO collector_heartbeats (owner, role, started_at, last_seen_at) VALUES ($1, $2, $3, now())
 ON CONFLICT (owner) DO UPDATE SET role = excluded.role, started_at = excluded.started_at, last_seen_at = now();
+
+-- name: ActiveComponents :many
+SELECT * FROM hardware_components WHERE endpoint_id = $1 AND retired_at IS NULL ORDER BY category, slot_key;
+
+-- name: InsertComponent :one
+INSERT INTO hardware_components (endpoint_id, device_id, site_id, category, slot_key, resource_uri, serial, part_number, model,
+  capacity_mib, health, state_raw, presence, first_seen_at, last_seen_at)
+VALUES (sqlc.arg(endpoint_id), sqlc.arg(device_id), sqlc.arg(site_id), sqlc.arg(category), sqlc.arg(slot_key), sqlc.arg(resource_uri),
+  sqlc.arg(serial), sqlc.arg(part_number), sqlc.arg(model), sqlc.arg(capacity_mib), sqlc.arg(health), sqlc.arg(state_raw),
+  sqlc.arg(presence), sqlc.arg(observed_at), sqlc.arg(observed_at))
+RETURNING id;
+
+-- name: UpdateComponent :exec
+UPDATE hardware_components SET resource_uri = sqlc.arg(resource_uri), serial = sqlc.arg(serial), part_number = sqlc.arg(part_number),
+  model = sqlc.arg(model), capacity_mib = sqlc.arg(capacity_mib), health = sqlc.arg(health), state_raw = sqlc.arg(state_raw),
+  presence = sqlc.arg(presence), missing_count = sqlc.arg(missing_count), suspected_missing = sqlc.arg(suspected_missing),
+  last_seen_at = CASE WHEN sqlc.arg(seen)::boolean THEN sqlc.arg(observed_at)::timestamptz ELSE last_seen_at END
+WHERE id = sqlc.arg(id) AND retired_at IS NULL;
+
+-- name: RetireComponent :exec
+UPDATE hardware_components SET retired_at = sqlc.arg(retired_at) WHERE id = sqlc.arg(id) AND retired_at IS NULL;
+
+-- name: InsertComponentChange :exec
+INSERT INTO component_changes (component_id, endpoint_id, site_id, kind, before, after, observed_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7);
+
+-- Event-log entries are deduplicated by fingerprint per endpoint.
+-- name: InsertHardwareEvent :execrows
+INSERT INTO hardware_events (endpoint_id, device_id, site_id, log_uri, entry_id, fingerprint, severity, severity_raw, message_id,
+  message, occurred_at, received_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+ON CONFLICT (endpoint_id, fingerprint) DO NOTHING;
+
+-- name: InsertPowerTransition :exec
+INSERT INTO host_power_transitions (endpoint_id, device_id, site_id, from_state, to_state, from_observed_at, to_observed_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7);

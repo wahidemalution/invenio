@@ -12,6 +12,50 @@ import (
 	"github.com/google/uuid"
 )
 
+const activeComponents = `-- name: ActiveComponents :many
+SELECT id, endpoint_id, device_id, site_id, category, slot_key, resource_uri, serial, part_number, model, capacity_mib, health, state_raw, presence, missing_count, suspected_missing, first_seen_at, last_seen_at, retired_at FROM hardware_components WHERE endpoint_id = $1 AND retired_at IS NULL ORDER BY category, slot_key
+`
+
+func (q *Queries) ActiveComponents(ctx context.Context, endpointID uuid.UUID) ([]HardwareComponent, error) {
+	rows, err := q.db.Query(ctx, activeComponents, endpointID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HardwareComponent
+	for rows.Next() {
+		var i HardwareComponent
+		if err := rows.Scan(
+			&i.ID,
+			&i.EndpointID,
+			&i.DeviceID,
+			&i.SiteID,
+			&i.Category,
+			&i.SlotKey,
+			&i.ResourceUri,
+			&i.Serial,
+			&i.PartNumber,
+			&i.Model,
+			&i.CapacityMib,
+			&i.Health,
+			&i.StateRaw,
+			&i.Presence,
+			&i.MissingCount,
+			&i.SuspectedMissing,
+			&i.FirstSeenAt,
+			&i.LastSeenAt,
+			&i.RetiredAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const claimPollSchedule = `-- name: ClaimPollSchedule :one
 
 WITH c AS (
@@ -121,6 +165,154 @@ func (q *Queries) GetSnapshot(ctx context.Context, arg GetSnapshotParams) (BmcSn
 	return i, err
 }
 
+const insertComponent = `-- name: InsertComponent :one
+INSERT INTO hardware_components (endpoint_id, device_id, site_id, category, slot_key, resource_uri, serial, part_number, model,
+  capacity_mib, health, state_raw, presence, first_seen_at, last_seen_at)
+VALUES ($1, $2, $3, $4, $5, $6,
+  $7, $8, $9, $10, $11, $12,
+  $13, $14, $14)
+RETURNING id
+`
+
+type InsertComponentParams struct {
+	EndpointID  uuid.UUID `json:"endpoint_id"`
+	DeviceID    uuid.UUID `json:"device_id"`
+	SiteID      uuid.UUID `json:"site_id"`
+	Category    string    `json:"category"`
+	SlotKey     string    `json:"slot_key"`
+	ResourceUri string    `json:"resource_uri"`
+	Serial      *string   `json:"serial"`
+	PartNumber  *string   `json:"part_number"`
+	Model       *string   `json:"model"`
+	CapacityMib *int64    `json:"capacity_mib"`
+	Health      string    `json:"health"`
+	StateRaw    *string   `json:"state_raw"`
+	Presence    string    `json:"presence"`
+	ObservedAt  time.Time `json:"observed_at"`
+}
+
+func (q *Queries) InsertComponent(ctx context.Context, arg InsertComponentParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertComponent,
+		arg.EndpointID,
+		arg.DeviceID,
+		arg.SiteID,
+		arg.Category,
+		arg.SlotKey,
+		arg.ResourceUri,
+		arg.Serial,
+		arg.PartNumber,
+		arg.Model,
+		arg.CapacityMib,
+		arg.Health,
+		arg.StateRaw,
+		arg.Presence,
+		arg.ObservedAt,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertComponentChange = `-- name: InsertComponentChange :exec
+INSERT INTO component_changes (component_id, endpoint_id, site_id, kind, before, after, observed_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+`
+
+type InsertComponentChangeParams struct {
+	ComponentID uuid.UUID `json:"component_id"`
+	EndpointID  uuid.UUID `json:"endpoint_id"`
+	SiteID      uuid.UUID `json:"site_id"`
+	Kind        string    `json:"kind"`
+	Before      []byte    `json:"before"`
+	After       []byte    `json:"after"`
+	ObservedAt  time.Time `json:"observed_at"`
+}
+
+func (q *Queries) InsertComponentChange(ctx context.Context, arg InsertComponentChangeParams) error {
+	_, err := q.db.Exec(ctx, insertComponentChange,
+		arg.ComponentID,
+		arg.EndpointID,
+		arg.SiteID,
+		arg.Kind,
+		arg.Before,
+		arg.After,
+		arg.ObservedAt,
+	)
+	return err
+}
+
+const insertHardwareEvent = `-- name: InsertHardwareEvent :execrows
+INSERT INTO hardware_events (endpoint_id, device_id, site_id, log_uri, entry_id, fingerprint, severity, severity_raw, message_id,
+  message, occurred_at, received_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+ON CONFLICT (endpoint_id, fingerprint) DO NOTHING
+`
+
+type InsertHardwareEventParams struct {
+	EndpointID  uuid.UUID  `json:"endpoint_id"`
+	DeviceID    uuid.UUID  `json:"device_id"`
+	SiteID      uuid.UUID  `json:"site_id"`
+	LogUri      string     `json:"log_uri"`
+	EntryID     string     `json:"entry_id"`
+	Fingerprint []byte     `json:"fingerprint"`
+	Severity    string     `json:"severity"`
+	SeverityRaw *string    `json:"severity_raw"`
+	MessageID   *string    `json:"message_id"`
+	Message     string     `json:"message"`
+	OccurredAt  *time.Time `json:"occurred_at"`
+	ReceivedAt  time.Time  `json:"received_at"`
+}
+
+// Event-log entries are deduplicated by fingerprint per endpoint.
+func (q *Queries) InsertHardwareEvent(ctx context.Context, arg InsertHardwareEventParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertHardwareEvent,
+		arg.EndpointID,
+		arg.DeviceID,
+		arg.SiteID,
+		arg.LogUri,
+		arg.EntryID,
+		arg.Fingerprint,
+		arg.Severity,
+		arg.SeverityRaw,
+		arg.MessageID,
+		arg.Message,
+		arg.OccurredAt,
+		arg.ReceivedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const insertPowerTransition = `-- name: InsertPowerTransition :exec
+INSERT INTO host_power_transitions (endpoint_id, device_id, site_id, from_state, to_state, from_observed_at, to_observed_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+`
+
+type InsertPowerTransitionParams struct {
+	EndpointID     uuid.UUID `json:"endpoint_id"`
+	DeviceID       uuid.UUID `json:"device_id"`
+	SiteID         uuid.UUID `json:"site_id"`
+	FromState      string    `json:"from_state"`
+	ToState        string    `json:"to_state"`
+	FromObservedAt time.Time `json:"from_observed_at"`
+	ToObservedAt   time.Time `json:"to_observed_at"`
+}
+
+func (q *Queries) InsertPowerTransition(ctx context.Context, arg InsertPowerTransitionParams) error {
+	_, err := q.db.Exec(ctx, insertPowerTransition,
+		arg.EndpointID,
+		arg.DeviceID,
+		arg.SiteID,
+		arg.FromState,
+		arg.ToState,
+		arg.FromObservedAt,
+		arg.ToObservedAt,
+	)
+	return err
+}
+
 const pausePollEndpoint = `-- name: PausePollEndpoint :exec
 UPDATE poll_schedules SET paused_until = $1 WHERE endpoint_id = $2
 `
@@ -178,6 +370,20 @@ func (q *Queries) ReleasePollSchedule(ctx context.Context, arg ReleasePollSchedu
 	return err
 }
 
+const retireComponent = `-- name: RetireComponent :exec
+UPDATE hardware_components SET retired_at = $1 WHERE id = $2 AND retired_at IS NULL
+`
+
+type RetireComponentParams struct {
+	RetiredAt *time.Time `json:"retired_at"`
+	ID        uuid.UUID  `json:"id"`
+}
+
+func (q *Queries) RetireComponent(ctx context.Context, arg RetireComponentParams) error {
+	_, err := q.db.Exec(ctx, retireComponent, arg.RetiredAt, arg.ID)
+	return err
+}
+
 const setEndpointConnectivity = `-- name: SetEndpointConnectivity :exec
 UPDATE bmc_endpoints SET connectivity = $1, updated_at = now()
 WHERE id = $2 AND archived_at IS NULL AND connectivity IS DISTINCT FROM $1
@@ -190,6 +396,49 @@ type SetEndpointConnectivityParams struct {
 
 func (q *Queries) SetEndpointConnectivity(ctx context.Context, arg SetEndpointConnectivityParams) error {
 	_, err := q.db.Exec(ctx, setEndpointConnectivity, arg.Connectivity, arg.ID)
+	return err
+}
+
+const updateComponent = `-- name: UpdateComponent :exec
+UPDATE hardware_components SET resource_uri = $1, serial = $2, part_number = $3,
+  model = $4, capacity_mib = $5, health = $6, state_raw = $7,
+  presence = $8, missing_count = $9, suspected_missing = $10,
+  last_seen_at = CASE WHEN $11::boolean THEN $12::timestamptz ELSE last_seen_at END
+WHERE id = $13 AND retired_at IS NULL
+`
+
+type UpdateComponentParams struct {
+	ResourceUri      string    `json:"resource_uri"`
+	Serial           *string   `json:"serial"`
+	PartNumber       *string   `json:"part_number"`
+	Model            *string   `json:"model"`
+	CapacityMib      *int64    `json:"capacity_mib"`
+	Health           string    `json:"health"`
+	StateRaw         *string   `json:"state_raw"`
+	Presence         string    `json:"presence"`
+	MissingCount     int32     `json:"missing_count"`
+	SuspectedMissing bool      `json:"suspected_missing"`
+	Seen             bool      `json:"seen"`
+	ObservedAt       time.Time `json:"observed_at"`
+	ID               uuid.UUID `json:"id"`
+}
+
+func (q *Queries) UpdateComponent(ctx context.Context, arg UpdateComponentParams) error {
+	_, err := q.db.Exec(ctx, updateComponent,
+		arg.ResourceUri,
+		arg.Serial,
+		arg.PartNumber,
+		arg.Model,
+		arg.CapacityMib,
+		arg.Health,
+		arg.StateRaw,
+		arg.Presence,
+		arg.MissingCount,
+		arg.SuspectedMissing,
+		arg.Seen,
+		arg.ObservedAt,
+		arg.ID,
+	)
 	return err
 }
 

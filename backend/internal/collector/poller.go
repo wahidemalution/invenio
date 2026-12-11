@@ -434,7 +434,126 @@ func (p *Poller) write(ctx context.Context, s store.PollSchedule, res pollResult
 // persist writes what a group observed beyond its snapshot (components,
 // samples, events, transitions).
 func (p *Poller) persist(ctx context.Context, q *store.Queries, s store.PollSchedule, e store.CollectorEndpointRow, obs *redfish.Observation) error {
+	switch obs.Group {
+	case redfish.GroupComponents:
+		return p.persistComponents(ctx, q, e, obs)
+	case redfish.GroupEvents:
+		return p.persistEvents(ctx, q, e, obs)
+	case redfish.GroupState:
+		return p.persistTransition(ctx, q, e, obs)
+	}
 	return nil
+}
+
+func (p *Poller) persistComponents(ctx context.Context, q *store.Queries, e store.CollectorEndpointRow, obs *redfish.Observation) error {
+	rows, err := q.ActiveComponents(ctx, e.ID)
+	if err != nil {
+		return err
+	}
+	prev := make([]monitoring.StoredComponent, len(rows))
+	for i, r := range rows {
+		prev[i] = monitoring.StoredComponent{ID: r.ID, Category: r.Category, SlotKey: r.SlotKey, URI: r.ResourceUri, Serial: r.Serial,
+			PartNumber: r.PartNumber, Model: r.Model, CapacityMiB: r.CapacityMib, Health: r.Health, StateRaw: r.StateRaw,
+			Presence: r.Presence, MissingCount: int(r.MissingCount), SuspectedMissing: r.SuspectedMissing}
+	}
+	at := obs.ObservedAt
+	for _, op := range monitoring.Reconcile(prev, obs.Components, obs.CompleteCategories, monitoring.MissingThreshold).Ops {
+		r := op.Row
+		switch op.Action {
+		case "retire":
+			if err := q.RetireComponent(ctx, store.RetireComponentParams{ID: r.ID, RetiredAt: &at}); err != nil {
+				return err
+			}
+		case "insert":
+			id, err := q.InsertComponent(ctx, store.InsertComponentParams{EndpointID: e.ID, DeviceID: e.DeviceID, SiteID: e.SiteID,
+				Category: r.Category, SlotKey: r.SlotKey, ResourceUri: r.URI, Serial: r.Serial, PartNumber: r.PartNumber, Model: r.Model,
+				CapacityMib: r.CapacityMiB, Health: r.Health, StateRaw: r.StateRaw, Presence: r.Presence, ObservedAt: at})
+			if err != nil {
+				return err
+			}
+			r.ID = id
+		case "update":
+			if err := q.UpdateComponent(ctx, store.UpdateComponentParams{ID: r.ID, ResourceUri: r.URI, Serial: r.Serial, PartNumber: r.PartNumber,
+				Model: r.Model, CapacityMib: r.CapacityMiB, Health: r.Health, StateRaw: r.StateRaw, Presence: r.Presence,
+				MissingCount: int32(r.MissingCount), SuspectedMissing: r.SuspectedMissing, Seen: op.Seen, ObservedAt: at}); err != nil {
+				return err
+			}
+		}
+		if op.Change == "" {
+			continue
+		}
+		before, err := jsonOrNil(op.Before)
+		if err != nil {
+			return err
+		}
+		after, err := jsonOrNil(op.After)
+		if err != nil {
+			return err
+		}
+		if err := q.InsertComponentChange(ctx, store.InsertComponentChangeParams{ComponentID: r.ID, EndpointID: e.ID, SiteID: e.SiteID,
+			Kind: op.Change, Before: before, After: after, ObservedAt: at}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func jsonOrNil(m map[string]any) ([]byte, error) {
+	if m == nil {
+		return nil, nil
+	}
+	return json.Marshal(m)
+}
+
+func (p *Poller) persistEvents(ctx context.Context, q *store.Queries, e store.CollectorEndpointRow, obs *redfish.Observation) error {
+	now := time.Now().UTC()
+	for i, ev := range obs.Events {
+		if i >= monitoring.MaxEventsPerRun {
+			break
+		}
+		fp := monitoring.Fingerprint(ev)
+		if _, err := q.InsertHardwareEvent(ctx, store.InsertHardwareEventParams{EndpointID: e.ID, DeviceID: e.DeviceID, SiteID: e.SiteID,
+			LogUri: ev.LogURI, EntryID: ev.EntryID, Fingerprint: fp[:], Severity: ev.Severity, SeverityRaw: ev.SeverityRaw,
+			MessageID: ev.MessageID, Message: ev.Message, OccurredAt: ev.Created, ReceivedAt: now}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// persistTransition records a host power change only between two known
+// states: the last successful state observation must still be fresh and
+// the new run complete. Nothing is inferred across a gap.
+func (p *Poller) persistTransition(ctx context.Context, q *store.Queries, e store.CollectorEndpointRow, obs *redfish.Observation) error {
+	if obs.Completeness != "complete" || obs.State == nil || !knownPower(obs.State.Power) {
+		return nil
+	}
+	prev, err := q.GetSnapshot(ctx, store.GetSnapshotParams{EndpointID: e.ID, Grp: string(redfish.GroupState)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if prev.ObservedAt == nil || monitoring.Freshness(prev.ObservedAt, string(redfish.GroupState), obs.ObservedAt) != monitoring.Fresh {
+		return nil
+	}
+	var d struct {
+		Power string `json:"power"`
+	}
+	if json.Unmarshal(prev.Data, &d) != nil || !knownPower(d.Power) || d.Power == obs.State.Power || obs.ObservedAt.Before(*prev.ObservedAt) {
+		return nil
+	}
+	return q.InsertPowerTransition(ctx, store.InsertPowerTransitionParams{EndpointID: e.ID, DeviceID: e.DeviceID, SiteID: e.SiteID,
+		FromState: d.Power, ToState: obs.State.Power, FromObservedAt: *prev.ObservedAt, ToObservedAt: obs.ObservedAt})
+}
+
+func knownPower(s string) bool {
+	switch s {
+	case "on", "off", "powering_on", "powering_off":
+		return true
+	}
+	return false
 }
 
 // snapshotData is the bounded summary kept per group.
