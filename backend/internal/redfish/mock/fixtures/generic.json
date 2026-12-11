@@ -1,0 +1,249 @@
+{
+ "_fixture": "synthetic: no real serials, tags, addresses or credentials",
+ "name": "generic",
+ "resources": {
+  "/redfish/v1": {
+   "@odata.id": "/redfish/v1",
+   "@odata.type": "#ServiceRoot.v1_5_0.ServiceRoot",
+   "Chassis": {
+    "@odata.id": "/redfish/v1/Chassis"
+   },
+   "Id": "RootService",
+   "Links": {
+    "Sessions": {
+     "@odata.id": "/redfish/v1/SessionService/Sessions"
+    }
+   },
+   "Managers": {
+    "@odata.id": "/redfish/v1/Managers"
+   },
+   "Name": "Root Service",
+   "RedfishVersion": "1.6.0",
+   "SessionService": {
+    "@odata.id": "/redfish/v1/SessionService"
+   },
+   "Systems": {
+    "@odata.id": "/redfish/v1/Systems"
+   },
+   "UpdateService": {
+    "@odata.id": "/redfish/v1/UpdateService"
+   },
+   "Vendor": "Synthetic"
+  },
+  "/redfish/v1/Chassis": {
+   "@odata.id": "/redfish/v1/Chassis",
+   "Members": [
+    {
+     "@odata.id": "/redfish/v1/Chassis/1"
+    }
+   ],
+   "Members@odata.count": 1,
+   "Name": "Chassis"
+  },
+  "/redfish/v1/Chassis/1": {
+   "@odata.id": "/redfish/v1/Chassis/1",
+   "ChassisType": "RackMount",
+   "Id": "1",
+   "Name": "Chassis",
+   "PowerSubsystem": {
+    "@odata.id": "/redfish/v1/Chassis/1/PowerSubsystem"
+   },
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   },
+   "ThermalSubsystem": {
+    "@odata.id": "/redfish/v1/Chassis/1/ThermalSubsystem"
+   }
+  },
+  "/redfish/v1/Chassis/1/PowerSubsystem": {
+   "@odata.id": "/redfish/v1/Chassis/1/PowerSubsystem",
+   "PowerSupplies": {
+    "@odata.id": "/redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies"
+   }
+  },
+  "/redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies": {
+   "@odata.id": "/redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies",
+   "Members": [],
+   "Members@odata.count": 0,
+   "Name": "Power Supplies"
+  },
+  "/redfish/v1/Chassis/1/ThermalSubsystem": {
+   "@odata.id": "/redfish/v1/Chassis/1/ThermalSubsystem",
+   "Fans": {
+    "@odata.id": "/redfish/v1/Chassis/1/ThermalSubsystem/Fans"
+   }
+  },
+  "/redfish/v1/Chassis/1/ThermalSubsystem/Fans": {
+   "@odata.id": "/redfish/v1/Chassis/1/ThermalSubsystem/Fans",
+   "Members": [],
+   "Members@odata.count": 0,
+   "Name": "Fans"
+  },
+  "/redfish/v1/Managers": {
+   "@odata.id": "/redfish/v1/Managers",
+   "Members": [
+    {
+     "@odata.id": "/redfish/v1/Managers/1"
+    }
+   ],
+   "Members@odata.count": 1,
+   "Name": "Managers"
+  },
+  "/redfish/v1/Managers/1": {
+   "@odata.id": "/redfish/v1/Managers/1",
+   "FirmwareVersion": "1.00.00",
+   "Id": "1",
+   "ManagerType": "BMC",
+   "Name": "Manager",
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   }
+  },
+  "/redfish/v1/SessionService": {
+   "@odata.id": "/redfish/v1/SessionService",
+   "ServiceEnabled": true,
+   "SessionTimeout": 1800,
+   "Sessions": {
+    "@odata.id": "/redfish/v1/SessionService/Sessions"
+   }
+  },
+  "/redfish/v1/Systems": {
+   "@odata.id": "/redfish/v1/Systems",
+   "Members": [
+    {
+     "@odata.id": "/redfish/v1/Systems/1"
+    }
+   ],
+   "Members@odata.count": 1,
+   "Name": "Systems"
+  },
+  "/redfish/v1/Systems/1": {
+   "@odata.id": "/redfish/v1/Systems/1",
+   "@odata.type": "#ComputerSystem.v1_5_0.ComputerSystem",
+   "Actions": {
+    "#ComputerSystem.Reset": {
+     "ResetType@Redfish.AllowableValues": [
+      "On",
+      "ForceOff",
+      "GracefulShutdown",
+      "GracefulRestart",
+      "ForceRestart"
+     ],
+     "target": "/redfish/v1/Systems/1/Actions/ComputerSystem.Reset"
+    }
+   },
+   "EthernetInterfaces": {
+    "@odata.id": "/redfish/v1/Systems/1/EthernetInterfaces"
+   },
+   "Id": "1",
+   "Manufacturer": "Synthetic",
+   "Memory": {
+    "@odata.id": "/redfish/v1/Systems/1/Memory"
+   },
+   "MemorySummary": {
+    "TotalSystemMemoryGiB": 64
+   },
+   "Model": "Generic Server",
+   "Name": "System",
+   "PowerState": "On",
+   "ProcessorSummary": {
+    "Count": 2,
+    "Model": "Synthetic CPU"
+   },
+   "Processors": {
+    "@odata.id": "/redfish/v1/Systems/1/Processors"
+   },
+   "SerialNumber": "SYNTH-0001",
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   },
+   "Storage": {
+    "@odata.id": "/redfish/v1/Systems/1/Storage"
+   },
+   "UUID": "00000000-0000-4000-8000-000000000001"
+  },
+  "/redfish/v1/Systems/1/EthernetInterfaces": {
+   "@odata.id": "/redfish/v1/Systems/1/EthernetInterfaces",
+   "Members": [],
+   "Members@odata.count": 0,
+   "Name": "Ethernet Interfaces"
+  },
+  "/redfish/v1/Systems/1/Memory": {
+   "@odata.id": "/redfish/v1/Systems/1/Memory",
+   "Members": [
+    {
+     "@odata.id": "/redfish/v1/Systems/1/Memory/DIMM_A1"
+    }
+   ],
+   "Members@odata.count": 1,
+   "Name": "Memory"
+  },
+  "/redfish/v1/Systems/1/Memory/DIMM_A1": {
+   "@odata.id": "/redfish/v1/Systems/1/Memory/DIMM_A1",
+   "CapacityMiB": 32768,
+   "DeviceLocator": "DIMM_A1",
+   "Id": "DIMM_A1",
+   "SerialNumber": "SYNTH-DIMM-0001",
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   }
+  },
+  "/redfish/v1/Systems/1/Processors": {
+   "@odata.id": "/redfish/v1/Systems/1/Processors",
+   "Members": [
+    {
+     "@odata.id": "/redfish/v1/Systems/1/Processors/CPU1"
+    },
+    {
+     "@odata.id": "/redfish/v1/Systems/1/Processors/CPU2"
+    }
+   ],
+   "Members@odata.count": 2,
+   "Name": "Processors"
+  },
+  "/redfish/v1/Systems/1/Processors/CPU1": {
+   "@odata.id": "/redfish/v1/Systems/1/Processors/CPU1",
+   "Id": "CPU1",
+   "Model": "Synthetic CPU",
+   "Socket": "CPU1",
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   },
+   "TotalCores": 16
+  },
+  "/redfish/v1/Systems/1/Processors/CPU2": {
+   "@odata.id": "/redfish/v1/Systems/1/Processors/CPU2",
+   "Id": "CPU2",
+   "Model": "Synthetic CPU",
+   "Socket": "CPU2",
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   },
+   "TotalCores": 16
+  },
+  "/redfish/v1/Systems/1/Storage": {
+   "@odata.id": "/redfish/v1/Systems/1/Storage",
+   "Members": [],
+   "Members@odata.count": 0,
+   "Name": "Storage"
+  },
+  "/redfish/v1/UpdateService": {
+   "@odata.id": "/redfish/v1/UpdateService",
+   "FirmwareInventory": {
+    "@odata.id": "/redfish/v1/UpdateService/FirmwareInventory"
+   }
+  },
+  "/redfish/v1/UpdateService/FirmwareInventory": {
+   "@odata.id": "/redfish/v1/UpdateService/FirmwareInventory",
+   "Members": [],
+   "Members@odata.count": 0,
+   "Name": "Firmware Inventory"
+  }
+ }
+}

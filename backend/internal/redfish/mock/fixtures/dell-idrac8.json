@@ -1,0 +1,294 @@
+{
+ "_fixture": "synthetic: no real serials, tags, addresses or credentials",
+ "name": "dell-idrac8",
+ "resources": {
+  "/redfish/v1": {
+   "@odata.id": "/redfish/v1",
+   "@odata.type": "#ServiceRoot.v1_5_0.ServiceRoot",
+   "Chassis": {
+    "@odata.id": "/redfish/v1/Chassis"
+   },
+   "Id": "RootService",
+   "Links": {
+    "Sessions": {
+     "@odata.id": "/redfish/v1/SessionService/Sessions"
+    }
+   },
+   "Managers": {
+    "@odata.id": "/redfish/v1/Managers"
+   },
+   "Name": "Root Service",
+   "Oem": {
+    "Dell": {
+     "@odata.type": "#DellServiceRoot.v1_0_0.ServiceRootSummary",
+     "ServiceTag": "SYNTH8A"
+    }
+   },
+   "RedfishVersion": "1.6.0",
+   "SessionService": {
+    "@odata.id": "/redfish/v1/SessionService"
+   },
+   "Systems": {
+    "@odata.id": "/redfish/v1/Systems"
+   },
+   "UpdateService": {
+    "@odata.id": "/redfish/v1/UpdateService"
+   }
+  },
+  "/redfish/v1/Chassis": {
+   "@odata.id": "/redfish/v1/Chassis",
+   "Members": [
+    {
+     "@odata.id": "/redfish/v1/Chassis/System.Embedded.1"
+    }
+   ],
+   "Members@odata.count": 1,
+   "Name": "Chassis"
+  },
+  "/redfish/v1/Chassis/System.Embedded.1": {
+   "@odata.id": "/redfish/v1/Chassis/System.Embedded.1",
+   "ChassisType": "RackMount",
+   "Id": "System.Embedded.1",
+   "Name": "Chassis",
+   "Power": {
+    "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Power"
+   },
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   },
+   "Thermal": {
+    "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Thermal"
+   }
+  },
+  "/redfish/v1/Chassis/System.Embedded.1/Power": {
+   "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Power",
+   "PowerControl": [
+    {
+     "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Power#/PowerControl/0",
+     "PowerConsumedWatts": 212
+    }
+   ],
+   "PowerSupplies": [
+    {
+     "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Power#/PowerSupplies/0",
+     "MemberId": "0",
+     "Name": "PSU 1",
+     "Status": {
+      "Health": "OK",
+      "State": "Enabled"
+     }
+    }
+   ]
+  },
+  "/redfish/v1/Chassis/System.Embedded.1/Thermal": {
+   "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Thermal",
+   "Fans": [
+    {
+     "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Thermal#/Fans/0",
+     "Name": "Fan 1",
+     "Reading": 4200
+    }
+   ],
+   "Temperatures": [
+    {
+     "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Thermal#/Temperatures/0",
+     "Name": "Inlet",
+     "ReadingCelsius": 23
+    }
+   ]
+  },
+  "/redfish/v1/Managers": {
+   "@odata.id": "/redfish/v1/Managers",
+   "Members": [
+    {
+     "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1"
+    }
+   ],
+   "Members@odata.count": 1,
+   "Name": "Managers"
+  },
+  "/redfish/v1/Managers/iDRAC.Embedded.1": {
+   "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1",
+   "FirmwareVersion": "2.70.70.70",
+   "Id": "iDRAC.Embedded.1",
+   "ManagerType": "BMC",
+   "Name": "Manager",
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   }
+  },
+  "/redfish/v1/SessionService": {
+   "@odata.id": "/redfish/v1/SessionService",
+   "ServiceEnabled": true,
+   "SessionTimeout": 1800,
+   "Sessions": {
+    "@odata.id": "/redfish/v1/SessionService/Sessions"
+   }
+  },
+  "/redfish/v1/Systems": {
+   "@odata.id": "/redfish/v1/Systems",
+   "Members": [
+    {
+     "@odata.id": "/redfish/v1/Systems/System.Embedded.1"
+    }
+   ],
+   "Members@odata.count": 1,
+   "Name": "Systems"
+  },
+  "/redfish/v1/Systems/System.Embedded.1": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1",
+   "@odata.type": "#ComputerSystem.v1_5_0.ComputerSystem",
+   "Actions": {
+    "#ComputerSystem.Reset": {
+     "ResetType@Redfish.AllowableValues": [
+      "On",
+      "ForceOff",
+      "GracefulShutdown",
+      "GracefulRestart",
+      "ForceRestart"
+     ],
+     "target": "/redfish/v1/Systems/System.Embedded.1/Actions/ComputerSystem.Reset"
+    }
+   },
+   "EthernetInterfaces": {
+    "@odata.id": "/redfish/v1/Systems/System.Embedded.1/EthernetInterfaces"
+   },
+   "Id": "System.Embedded.1",
+   "LogServices": {
+    "@odata.id": "/redfish/v1/Systems/System.Embedded.1/LogServices"
+   },
+   "Manufacturer": "Dell Inc.",
+   "Memory": {
+    "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Memory"
+   },
+   "MemorySummary": {
+    "TotalSystemMemoryGiB": 64
+   },
+   "Model": "PowerEdge R630",
+   "Name": "System",
+   "PowerState": "On",
+   "ProcessorSummary": {
+    "Count": 2,
+    "Model": "Synthetic CPU"
+   },
+   "Processors": {
+    "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Processors"
+   },
+   "SKU": "SYNTH8A",
+   "SerialNumber": "SYNTH-0008",
+   "SimpleStorage": {
+    "@odata.id": "/redfish/v1/Systems/System.Embedded.1/SimpleStorage"
+   },
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   },
+   "UUID": "00000000-0000-4000-8000-000000000008"
+  },
+  "/redfish/v1/Systems/System.Embedded.1/EthernetInterfaces": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/EthernetInterfaces",
+   "Members": [],
+   "Members@odata.count": 0,
+   "Name": "Ethernet Interfaces"
+  },
+  "/redfish/v1/Systems/System.Embedded.1/LogServices": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/LogServices",
+   "Members": [
+    {
+     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/LogServices/SEL"
+    }
+   ],
+   "Members@odata.count": 1,
+   "Name": "Log Services"
+  },
+  "/redfish/v1/Systems/System.Embedded.1/LogServices/SEL": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/LogServices/SEL",
+   "Entries": {
+    "@odata.id": "/redfish/v1/Systems/System.Embedded.1/LogServices/SEL/Entries"
+   },
+   "Id": "SEL"
+  },
+  "/redfish/v1/Systems/System.Embedded.1/LogServices/SEL/Entries": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/LogServices/SEL/Entries",
+   "Members": [],
+   "Members@odata.count": 0,
+   "Name": "Entries"
+  },
+  "/redfish/v1/Systems/System.Embedded.1/Memory": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Memory",
+   "Members": [
+    {
+     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Memory/DIMM_A1"
+    }
+   ],
+   "Members@odata.count": 1,
+   "Name": "Memory"
+  },
+  "/redfish/v1/Systems/System.Embedded.1/Memory/DIMM_A1": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Memory/DIMM_A1",
+   "CapacityMiB": 32768,
+   "DeviceLocator": "DIMM_A1",
+   "Id": "DIMM_A1",
+   "SerialNumber": "SYNTH-DIMM-0001",
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   }
+  },
+  "/redfish/v1/Systems/System.Embedded.1/Processors": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Processors",
+   "Members": [
+    {
+     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Processors/CPU1"
+    },
+    {
+     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Processors/CPU2"
+    }
+   ],
+   "Members@odata.count": 2,
+   "Name": "Processors"
+  },
+  "/redfish/v1/Systems/System.Embedded.1/Processors/CPU1": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Processors/CPU1",
+   "Id": "CPU1",
+   "Model": "Synthetic CPU",
+   "Socket": "CPU1",
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   },
+   "TotalCores": 16
+  },
+  "/redfish/v1/Systems/System.Embedded.1/Processors/CPU2": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Processors/CPU2",
+   "Id": "CPU2",
+   "Model": "Synthetic CPU",
+   "Socket": "CPU2",
+   "Status": {
+    "Health": "OK",
+    "State": "Enabled"
+   },
+   "TotalCores": 16
+  },
+  "/redfish/v1/Systems/System.Embedded.1/SimpleStorage": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/SimpleStorage",
+   "Members": [],
+   "Members@odata.count": 0,
+   "Name": "SimpleStorage"
+  },
+  "/redfish/v1/UpdateService": {
+   "@odata.id": "/redfish/v1/UpdateService",
+   "FirmwareInventory": {
+    "@odata.id": "/redfish/v1/UpdateService/FirmwareInventory"
+   }
+  },
+  "/redfish/v1/UpdateService/FirmwareInventory": {
+   "@odata.id": "/redfish/v1/UpdateService/FirmwareInventory",
+   "Members": [],
+   "Members@odata.count": 0,
+   "Name": "Firmware Inventory"
+  }
+ }
+}

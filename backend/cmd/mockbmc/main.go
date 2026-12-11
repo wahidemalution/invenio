@@ -1,0 +1,71 @@
+// Command mockbmc serves one synthetic Redfish tree over TLS for the e2e
+// stack (ADR-0007). It is built into the test image only, never into the
+// production image, and it contacts nothing.
+//
+//	mockbmc -listen :443 -fixture dell-idrac9 -ip 192.0.2.11 \
+//	        -username dcim-monitor -password-file /run/secrets/mock_pw -cert-dir /certs
+//
+// It writes <cert-dir>/<ip>.ca.pem and <cert-dir>/<ip>.pin (hex SPKI
+// SHA-256) so tests can enrol it with either trust mode.
+package main
+
+import (
+	"encoding/hex"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"invenio/backend/internal/redfish/mock"
+	"invenio/backend/internal/redfish/testpki"
+)
+
+func main() {
+	listen := flag.String("listen", ":443", "listen address")
+	fixture := flag.String("fixture", "generic", "fixture name: "+strings.Join(mock.Fixtures(), ", "))
+	ip := flag.String("ip", "", "IP address placed in the certificate SAN (documentation range)")
+	user := flag.String("username", "dcim-monitor", "username this mock accepts")
+	pwFile := flag.String("password-file", "", "file holding the password this mock accepts")
+	certDir := flag.String("cert-dir", "", "directory to write the CA and pin into")
+	flag.Parse()
+	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	if err := run(*listen, *fixture, *ip, *user, *pwFile, *certDir); err != nil {
+		log.Error("mockbmc failed", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+}
+
+func run(listen, fixture, ipStr, user, pwFile, certDir string) error {
+	addr, err := netip.ParseAddr(ipStr)
+	if err != nil {
+		return fmt.Errorf("-ip: %w", err)
+	}
+	pw, err := os.ReadFile(pwFile)
+	if err != nil {
+		return fmt.Errorf("read password file: %w", err)
+	}
+	h, err := mock.NewHandler(fixture, mock.Creds{Username: user, Password: strings.TrimSpace(string(pw))}, mock.Options{})
+	if err != nil {
+		return err
+	}
+	p, err := testpki.New(addr)
+	if err != nil {
+		return err
+	}
+	if certDir != "" {
+		base := filepath.Join(certDir, addr.String())
+		if err := os.WriteFile(base+".ca.pem", p.CAPEM, 0o644); err != nil {
+			return err
+		}
+		if err := os.WriteFile(base+".pin", []byte(hex.EncodeToString(p.PinSHA256[:])+"\n"), 0o644); err != nil {
+			return err
+		}
+	}
+	srv := &http.Server{Addr: listen, Handler: h, TLSConfig: mock.TLSConfig(p), ReadHeaderTimeout: 5 * time.Second}
+	return srv.ListenAndServeTLS("", "")
+}

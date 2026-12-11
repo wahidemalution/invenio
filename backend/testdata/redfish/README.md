@@ -1,10 +1,20 @@
 # Redfish fixtures
 
-Synthetic or sanitised data only. Rules:
+The synthetic Redfish trees live in `backend/internal/redfish/mock/fixtures/`
+(embedded into the mock server and the `mockbmc` test binary; Go cannot import
+`testdata` directories). Regenerate them with
+`python3 -I backend/internal/redfish/mock/fixtures/generate.py backend/internal/redfish/mock/fixtures`.
 
-- No real serial numbers, service tags, MAC addresses, hostnames, IPs or credentials.
+Rules:
+
+- Synthetic or sanitised data only. No real serial numbers, service tags, MAC addresses, hostnames, IPs or credentials.
 - Addresses come from documentation ranges (`192.0.2.0/24`, `2001:db8::/32`).
-- Every file is labelled synthetic in its directory name or a top-level `"_fixture"` note.
+- Every fixture carries a top-level `"_fixture"` note saying it is synthetic.
 - Sanitised captures from real hardware require owner authorisation and a review of the diff before commit.
 
-Fixtures for the generic adapter and Dell iDRAC8/iDRAC9 adapters are added in M4 (W18).
+| Fixture | Shape |
+|---|---|
+| `generic` | one system `Systems/1`, modern `PowerSubsystem`/`ThermalSubsystem`, no `LogServices` |
+| `dell-idrac8` | Dell OEM root, `System.Embedded.1`, legacy `Power`/`Thermal`, `SimpleStorage`, service tag in `SKU` |
+| `dell-idrac9` | Dell OEM root with `Vendor`, `PowerSubsystem`/`ThermalSubsystem` |
+| `multi-system` | two systems behind one manager (needs operator mapping) |
