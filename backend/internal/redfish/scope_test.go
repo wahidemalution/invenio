@@ -49,11 +49,11 @@ func TestValidateTarget(t *testing.T) {
 func TestLinkValidation(t *testing.T) {
 	base, _ := url.Parse("https://192.0.2.11:443")
 	ok := map[string]string{
-		"/redfish/v1/Systems/1":                         "https://192.0.2.11:443/redfish/v1/Systems/1",
-		"/redfish/v1/Systems/System.Embedded.1":         "https://192.0.2.11:443/redfish/v1/Systems/System.Embedded.1",
-		"/redfish/v1/Chassis/1/Power#/PowerSupplies/0":  "https://192.0.2.11:443/redfish/v1/Chassis/1/Power",
+		"/redfish/v1/Systems/1":                                  "https://192.0.2.11:443/redfish/v1/Systems/1",
+		"/redfish/v1/Systems/System.Embedded.1":                  "https://192.0.2.11:443/redfish/v1/Systems/System.Embedded.1",
+		"/redfish/v1/Chassis/1/Power#/PowerSupplies/0":           "https://192.0.2.11:443/redfish/v1/Chassis/1/Power",
 		"/redfish/v1/Systems/1/LogServices/SEL/Entries?$skip=50": "https://192.0.2.11:443/redfish/v1/Systems/1/LogServices/SEL/Entries?$skip=50",
-		"/redfish/v1":                                   "https://192.0.2.11:443/redfish/v1",
+		"/redfish/v1": "https://192.0.2.11:443/redfish/v1",
 	}
 	for ref, want := range ok {
 		u, err := ResolveLink(base, ref)
