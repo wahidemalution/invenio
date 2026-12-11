@@ -499,3 +499,28 @@ func TestNoTransitionFromStaleState(t *testing.T) {
 		t.Fatalf("%d transitions from stale state", n)
 	}
 }
+
+// Review #1: switching monitoring off and on recreates the schedules. The
+// next poll must still replace the snapshot written before.
+func TestSnapshotsUpdateAfterMonitoringReenabled(t *testing.T) {
+	h := newHarness(t)
+	s := mock.New(t, "dell-idrac9", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
+	ep := h.monitored(s, "SYNTH9A")
+	p := h.poller()
+	for i := 0; i < 3; i++ { // a few generations, as after hours of polling
+		h.pollAll(p)
+		h.due(ep)
+	}
+	before := h.snap(ep, "state")
+	_, err := h.admin.Exec(h.ctx, `DELETE FROM poll_schedules WHERE endpoint_id = $1`, ep)
+	must(t, err)
+	_, err = h.admin.Exec(h.ctx, `INSERT INTO poll_schedules (endpoint_id, grp, site_id, next_due_at)
+		SELECT $1, g, $2, now() FROM unnest(ARRAY['state','telemetry','components','events']) g`, ep, h.site)
+	must(t, err)
+	setPower(s, "/redfish/v1/Systems/System.Embedded.1", "Off")
+	h.pollAll(p)
+	after := h.snap(ep, "state")
+	if after.Generation <= before.Generation || !after.ObservedAt.After(*before.ObservedAt) || after.Data["power"] != "off" {
+		t.Fatalf("snapshot frozen after re-enable: before gen=%d after gen=%d power=%v", before.Generation, after.Generation, after.Data["power"])
+	}
+}

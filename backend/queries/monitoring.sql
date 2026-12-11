@@ -3,8 +3,9 @@
 
 -- Claim the most overdue schedule whose endpoint is ready and monitored,
 -- with no other group of that endpoint in flight and the site under its
--- cap. The fence increments on every claim, so an earlier owner can no
--- longer finish.
+-- cap. Every claim takes a new fence from a global sequence, so an earlier
+-- owner can no longer finish, and a recreated schedule never reuses a
+-- fence (snapshot generations stay increasing).
 -- name: ClaimPollSchedule :one
 WITH c AS (
   SELECT s.endpoint_id, s.grp FROM poll_schedules s
@@ -21,7 +22,7 @@ WITH c AS (
   FOR UPDATE OF s SKIP LOCKED
 )
 UPDATE poll_schedules p SET lease_owner = sqlc.arg(owner),
-  lease_expires_at = now() + make_interval(secs => sqlc.arg(lease_seconds)::double precision), fence = p.fence + 1
+  lease_expires_at = now() + make_interval(secs => sqlc.arg(lease_seconds)::double precision), fence = nextval('poll_fence_seq')
 FROM c WHERE p.endpoint_id = c.endpoint_id AND p.grp = c.grp
 RETURNING p.*;
 

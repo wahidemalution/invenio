@@ -176,22 +176,25 @@ func runBackground(ctx context.Context, cfg *config.Config, log *slog.Logger, ro
 		slog.String("env", string(cfg.Env)),
 		slog.String("role", role))
 
+	// Loops are waited for after Serve returns and before the deferred
+	// pool.Close, so the poller can log out of its BMC sessions.
+	var bg process.Background
 	if role == "collector" {
 		opt := collector.DefaultOptions()
 		opt.Owner = hostOwner()
 		opt.Workers = cfg.OnboardingWorkers
-		go func() { _ = collector.NewRunner(pool, bmcKeys, log, opt).Run(ctx) }()
+		bg.Go(func() { _ = collector.NewRunner(pool, bmcKeys, log, opt).Run(ctx) })
 		popt := collector.DefaultPollOptions()
 		popt.Owner = hostOwner()
 		popt.Workers = cfg.CollectorWorkers
 		popt.SiteCap = cfg.PollSiteCap
-		go func() { _ = collector.NewPoller(pool, bmcKeys, log, popt).Run(ctx) }()
+		bg.Go(func() { _ = collector.NewPoller(pool, bmcKeys, log, popt).Run(ctx) })
 	}
 	if role == "worker" {
 		mopt := collector.DefaultMaintainOptions()
 		mopt.Owner = hostOwner()
 		mopt.RawRetention = cfg.MetricsRawRetention
-		go func() { _ = collector.NewMaintainer(pool, log, mopt).Run(ctx) }()
+		bg.Go(func() { _ = collector.NewMaintainer(pool, log, mopt).Run(ctx) })
 	}
 
 	const interval = 15 * time.Second
@@ -206,7 +209,11 @@ func runBackground(ctx context.Context, cfg *config.Config, log *slog.Logger, ro
 		log.Debug("heartbeat")
 		return nil
 	})
-	return process.Serve(ctx, log, process.NewServer(cfg.HealthAddr, health.Handler()), cfg.ShutdownGracePeriod)
+	err = process.Serve(ctx, log, process.NewServer(cfg.HealthAddr, health.Handler()), cfg.ShutdownGracePeriod)
+	if !bg.Wait(cfg.ShutdownGracePeriod) {
+		log.Warn("background work did not stop within the shutdown grace period")
+	}
+	return err
 }
 
 func runMigrate(ctx context.Context, cfg *config.Config, log *slog.Logger, args []string) error {

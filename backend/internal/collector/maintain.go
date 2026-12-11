@@ -21,7 +21,7 @@ type MaintainOptions struct {
 	Every         time.Duration
 	FullSweep     time.Duration // how often rollups look back over all raw data
 	RecentWindow  time.Duration // normal look-back for unrolled buckets
-	Grace         time.Duration // a bucket is closed this long after its end
+	Grace         time.Duration // a bucket is closed this long after its end (energy gap + poll deadline)
 	MaxBuckets    int
 	SampleSpacing time.Duration // telemetry interval, for the energy gap rule
 	Now           func() time.Time
@@ -29,7 +29,7 @@ type MaintainOptions struct {
 
 func DefaultMaintainOptions() MaintainOptions {
 	return MaintainOptions{Owner: "worker", RawRetention: 14, FiveMinDays: 90, HourDays: 365, Every: time.Minute,
-		FullSweep: time.Hour, RecentWindow: 48 * time.Hour, Grace: 2 * time.Minute, MaxBuckets: 5000,
+		FullSweep: time.Hour, RecentWindow: 48 * time.Hour, Grace: 4 * time.Minute, MaxBuckets: 5000,
 		SampleSpacing: monitoring.Interval("telemetry"), Now: time.Now}
 }
 

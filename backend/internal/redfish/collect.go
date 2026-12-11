@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -125,10 +128,16 @@ func Collect(ctx context.Context, c *Client, systemURI string, g Group) (*Observ
 	case GroupState:
 		o.State = &HostState{Power: powerState(sys.PowerState), PowerRaw: capped(sys.PowerState),
 			Health: health(first2(sys.Status.HealthRollup, sys.Status.Health)), HealthRaw: capped(first2(sys.Status.HealthRollup, sys.Status.Health))}
-	case GroupTelemetry:
-		err = k.telemetry(ctx, k.chassis(ctx, sys.Links.Chassis))
-	case GroupComponents:
-		err = k.components(ctx, sys.Memory, sys.Processors, sys.Storage, sys.SimpleStorage, k.chassis(ctx, sys.Links.Chassis))
+	case GroupTelemetry, GroupComponents:
+		ch, missing, cerr := k.chassis(ctx, sys.Links.Chassis)
+		switch {
+		case cerr != nil:
+			err = cerr
+		case g == GroupTelemetry:
+			err = k.telemetry(ctx, ch, missing)
+		default:
+			err = k.components(ctx, sys.Memory, sys.Processors, sys.Storage, sys.SimpleStorage, ch, missing)
+		}
 	case GroupEvents:
 		if sys.LogServices == nil || sys.LogServices.ID == "" {
 			o.Completeness = "unsupported"
@@ -193,8 +202,10 @@ type chassisRes struct {
 }
 
 // chassis follows the system's chassis links (falls back to the only
-// chassis of the service). Unreadable chassis are recorded and skipped.
-func (k *collector) chassis(ctx context.Context, links []link) []chassisRes {
+// chassis of the service). A fatal error ends the poll; other unreadable
+// chassis are recorded, skipped and counted in missing, so no category
+// that lives under them is reported complete.
+func (k *collector) chassis(ctx context.Context, links []link) (out []chassisRes, missing int, err error) {
 	var uris []string
 	for _, l := range links {
 		if l.ID != "" && len(uris) < maxChassis {
@@ -202,27 +213,38 @@ func (k *collector) chassis(ctx context.Context, links []link) []chassisRes {
 		}
 	}
 	if len(uris) == 0 {
-		if ms, err := members(ctx, k.c, "/redfish/v1/Chassis"); err == nil && len(ms) == 1 {
+		ms, err := members(ctx, k.c, "/redfish/v1/Chassis")
+		switch {
+		case err != nil && fatal(err):
+			return nil, 0, err
+		case err != nil:
+			k.fail("/redfish/v1/Chassis", err)
+			return nil, 1, nil
+		case len(ms) == 1:
 			uris = ms
 		}
 	}
-	var out []chassisRes
 	for _, u := range uris {
 		var ch chassisRes
-		if ok, err := k.get(ctx, u, &ch); err != nil || !ok {
+		ok, err := k.get(ctx, u, &ch)
+		if err != nil {
+			return nil, 0, err
+		}
+		if !ok {
+			missing++
 			continue
 		}
 		ch.ID = u
 		out = append(out, ch)
 	}
-	return out
+	return out, missing, nil
 }
 
 // ---- telemetry ----
 
 type reading = json.RawMessage
 
-func (k *collector) telemetry(ctx context.Context, chassis []chassisRes) error {
+func (k *collector) telemetry(ctx context.Context, chassis []chassisRes, missing int) error {
 	sawSource := false
 	havePower := false
 	for _, ch := range chassis {
@@ -295,7 +317,9 @@ func (k *collector) telemetry(ctx context.Context, chassis []chassisRes) error {
 			}
 		}
 	}
-	if !sawSource {
+	// "Unsupported" only when every chassis was read and none offers a
+	// source; an unreadable chassis leaves the result to the error count.
+	if !sawSource && missing == 0 {
 		k.o.Completeness = "unsupported"
 	}
 	return nil
@@ -490,7 +514,7 @@ func (k *collector) collection(ctx context.Context, cat string, l *link, slot fu
 	return all, nil
 }
 
-func (k *collector) components(ctx context.Context, memory, processors, storage, simple *link, chassis []chassisRes) error {
+func (k *collector) components(ctx context.Context, memory, processors, storage, simple *link, chassis []chassisRes, missing int) error {
 	ok, err := k.collection(ctx, "memory", memory, func(r rfComponent) string { return first2s(r.DeviceLocator, r.Id) })
 	if err != nil {
 		return err
@@ -506,7 +530,7 @@ func (k *collector) components(ctx context.Context, memory, processors, storage,
 	if err := k.storage(ctx, storage, simple); err != nil {
 		return err
 	}
-	psuOK, fanOK := len(chassis) > 0, len(chassis) > 0
+	psuOK, fanOK := len(chassis) > 0 && missing == 0, len(chassis) > 0 && missing == 0
 	sawPSU, sawFan := false, false
 	for _, ch := range chassis {
 		switch {
@@ -707,6 +731,9 @@ func (k *collector) entries(ctx context.Context, logURI, path string) error {
 		all = append(all, col.Members...)
 		next = col.NextLink
 	}
+	// Logs differ in order (Dell lists the newest first), so order by
+	// creation time, then numeric id, before keeping the newest entries.
+	sortEntries(all)
 	if len(all) > maxEvents {
 		all = all[len(all)-maxEvents:]
 	}
@@ -819,4 +846,52 @@ func partialCode(err error) string {
 		return "body_too_large"
 	}
 	return "protocol"
+}
+
+// sortEntries orders log entries oldest first: by Created when both have
+// one, otherwise by numeric Id when both have one; entries without either
+// keep their relative order ahead of those that have them.
+func sortEntries(all []rfEntry) {
+	type key struct {
+		created time.Time
+		hasT    bool
+		num     uint64
+		hasN    bool
+	}
+	keys := make(map[*rfEntry]key, len(all))
+	for i := range all {
+		e := &all[i]
+		var k key
+		if e.Created != nil {
+			if t, err := time.Parse(time.RFC3339, *e.Created); err == nil {
+				k.created, k.hasT = t, true
+			}
+		}
+		if n, err := strconv.ParseUint(first2s(e.Id, path.Base(e.ID)), 10, 64); err == nil {
+			k.num, k.hasN = n, true
+		}
+		keys[e] = k
+	}
+	idx := make([]int, len(all))
+	for i := range idx {
+		idx[i] = i
+	}
+	sort.SliceStable(idx, func(a, b int) bool {
+		ka, kb := keys[&all[idx[a]]], keys[&all[idx[b]]]
+		if ka.hasT != kb.hasT {
+			return !ka.hasT
+		}
+		if ka.hasT && !ka.created.Equal(kb.created) {
+			return ka.created.Before(kb.created)
+		}
+		if ka.hasN != kb.hasN {
+			return !ka.hasN
+		}
+		return ka.hasN && ka.num < kb.num
+	})
+	sorted := make([]rfEntry, len(all))
+	for i, j := range idx {
+		sorted[i] = all[j]
+	}
+	copy(all, sorted)
 }

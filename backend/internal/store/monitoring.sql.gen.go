@@ -74,7 +74,7 @@ WITH c AS (
   FOR UPDATE OF s SKIP LOCKED
 )
 UPDATE poll_schedules p SET lease_owner = $1,
-  lease_expires_at = now() + make_interval(secs => $2::double precision), fence = p.fence + 1
+  lease_expires_at = now() + make_interval(secs => $2::double precision), fence = nextval('poll_fence_seq')
 FROM c WHERE p.endpoint_id = c.endpoint_id AND p.grp = c.grp
 RETURNING p.endpoint_id, p.grp, p.site_id, p.next_due_at, p.lease_owner, p.lease_expires_at, p.fence, p.failures, p.paused_until, p.sync_requested_at
 `
@@ -89,8 +89,9 @@ type ClaimPollScheduleParams struct {
 // for the monitoring engine (ADR-0008).
 // Claim the most overdue schedule whose endpoint is ready and monitored,
 // with no other group of that endpoint in flight and the site under its
-// cap. The fence increments on every claim, so an earlier owner can no
-// longer finish.
+// cap. Every claim takes a new fence from a global sequence, so an earlier
+// owner can no longer finish, and a recreated schedule never reuses a
+// fence (snapshot generations stay increasing).
 func (q *Queries) ClaimPollSchedule(ctx context.Context, arg ClaimPollScheduleParams) (PollSchedule, error) {
 	row := q.db.QueryRow(ctx, claimPollSchedule, arg.Owner, arg.LeaseSeconds, arg.SiteCap)
 	var i PollSchedule

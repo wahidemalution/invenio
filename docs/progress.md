@@ -213,7 +213,7 @@ Plan and decisions: [M5 plan](superpowers/plans/2026-12-12-m5-monitoring-engine.
 
 | Command | Result |
 |---|---|
-| `scripts/test.sh` (go-unit, go-integration, web-unit) | exit 0: gofmt, vet, `sqlc diff`, race unit tests, govulncheck no vulnerabilities; integration store, auth, inventory, httpapi, collector ok; web 11 files |
+| `scripts/test.sh` (go-unit, go-integration, web-unit) | exit 0 after the review fixes: gofmt, vet, `sqlc diff`, race unit tests, govulncheck no vulnerabilities; integration store, auth, inventory, httpapi, collector ok; web 11 files |
 | `scripts/test-e2e.sh` | exit 0: 50 passed (45 earlier + 5 monitoring against the iDRAC9 mock) |
 
 | Test | Status |
@@ -222,10 +222,13 @@ Plan and decisions: [M5 plan](superpowers/plans/2026-12-12-m5-monitoring-engine.
 | T26 DIMM critical with evidence, T27 partial inventory, T28 suspected missing, T29/T30 replacement and drive/volume separation | Pass for detection and storage; the **alert halves of T26 and T28 are M6** (alert engine) |
 | T36 (alert storm) | M6 |
 
+Independent review: a separate agent (most capable model) reviewed the whole milestone: 1 Critical, 5 Important, 6 Minor. Fixed, each with a test that failed first: switching monitoring off and on reset the poll fence, so every later snapshot write was refused as older and host state froze as stale (fences now come from one global sequence, migration 00011); a BMC that stopped answering while its chassis was read was recorded as a fresh "unsupported" telemetry success; an unreadable second chassis marked PSUs and fans complete (would lead to false "suspected missing"); newest-first event logs over 200 entries lost the newest events; the rollup grace (2 min) was shorter than the energy gap plus poll deadline (now 4 min); the collector did not wait for the poller to log out of BMC sessions before shutdown. Deferred minors are listed in the milestone report.
+
 ## M5 decisions and deviations
 
 - ADR-0008 (written before implementation): four groups with fixed intervals, freshness computed on read, per-category completeness, daily partitions with SECURITY DEFINER partition functions, sync limited to once per 60 s.
 - Migration 00010 replaces `monitoring_drop_partitions`: samples of a deleted endpoint no longer keep their day (found while gating, with a regression test).
+- Migration 00011 adds `poll_fence_seq`: poll fences are global, so recreated schedules never reuse a fence (review fix).
 - Poll concurrency reuses `COLLECTOR_WORKERS`; new setting `COLLECTOR_POLL_SITE_CAP` (default 10).
 - Every other ruling is listed in the milestone report.
 

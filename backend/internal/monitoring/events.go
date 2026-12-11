@@ -28,5 +28,7 @@ func Fingerprint(e redfish.Event) [32]byte {
 	return out
 }
 
-// MaxEventsPerRun bounds the log entries stored from one poll.
-const MaxEventsPerRun = 200
+// MaxEventsPerRun bounds the log entries stored from one poll: up to four
+// log services, the newest 200 entries of each (redfish collection bounds).
+// A lower cap would let the first service starve the others.
+const MaxEventsPerRun = 4 * 200

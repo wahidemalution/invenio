@@ -3,8 +3,10 @@ package redfish_test
 import (
 	"context"
 	"math"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"invenio/backend/internal/redfish"
 	"invenio/backend/internal/redfish/mock"
@@ -222,5 +224,71 @@ func TestCollectStringCaps(t *testing.T) {
 	o := collect(t, s, genericSys, redfish.GroupComponents)
 	if m := comps(o, "processor")[0].Model; m == nil || len(*m) != 256 {
 		t.Fatalf("model not capped")
+	}
+}
+
+const dellChassis = "/redfish/v1/Chassis/System.Embedded.1"
+
+// Review #2: a BMC that stops answering while the chassis is read is a
+// failed poll, not a fresh "unsupported" telemetry success.
+func TestTelemetryChassisUnreachableIsError(t *testing.T) {
+	s := newMock(t, "dell-idrac9", mock.Options{Unreachable: []string{dellChassis}})
+	c, _ := clientFor(t, s, redfish.NewSessions(), "u", testPassword)
+	if o, err := redfish.Collect(context.Background(), c, dellSys, redfish.GroupTelemetry); err == nil {
+		t.Fatalf("want fatal error, got %s %+v", o.Completeness, o.Errors)
+	}
+	if _, err := redfish.Collect(context.Background(), c, dellSys, redfish.GroupComponents); err == nil {
+		t.Fatal("components: want fatal error")
+	}
+}
+
+func TestTelemetryChassisUnreadableIsFailed(t *testing.T) {
+	s := newMock(t, "dell-idrac9", mock.Options{Forbidden: []string{dellChassis}})
+	if o := collect(t, s, dellSys, redfish.GroupTelemetry); o.Completeness != "failed" {
+		t.Fatalf("completeness %s, want failed", o.Completeness)
+	}
+}
+
+// Review #3: with two linked chassis and one unreadable, its PSUs and fans
+// were not observed, so neither category is complete.
+func TestComponentsUnreadableSecondChassisNotComplete(t *testing.T) {
+	const second = "/redfish/v1/Chassis/Enclosure.1"
+	s := newMock(t, "dell-idrac9", mock.Options{Forbidden: []string{second}, Transform: func(r map[string]map[string]any) {
+		sys := r[dellSys]
+		sys["Links"] = map[string]any{"Chassis": []any{map[string]any{"@odata.id": dellChassis}, map[string]any{"@odata.id": second}}}
+		r[second] = map[string]any{"@odata.id": second}
+	}})
+	o := collect(t, s, dellSys, redfish.GroupComponents)
+	for _, c := range o.CompleteCategories {
+		if c == "psu" || c == "fan" {
+			t.Fatalf("%s marked complete with an unreadable chassis", c)
+		}
+	}
+	if o.Completeness != "partial" || len(comps(o, "psu")) != 2 {
+		t.Fatalf("%s psu=%d", o.Completeness, len(comps(o, "psu")))
+	}
+}
+
+// Review #4: Dell logs list the newest entry first. Above 200 entries the
+// newest ones must be kept, not the oldest.
+func TestEventsNewestKeptWhenLogNewestFirst(t *testing.T) {
+	s := newMock(t, "dell-idrac9")
+	ep := dellSys + "/LogServices/SEL/Entries"
+	col := s.Resource(ep)
+	base := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	var ms []any
+	for i := 250; i >= 1; i-- { // newest first
+		ms = append(ms, map[string]any{"Id": strconv.Itoa(i), "Severity": "OK", "Message": "m",
+			"Created": base.Add(time.Duration(i) * time.Minute).Format(time.RFC3339)})
+	}
+	col["Members"] = ms
+	s.Set(ep, col)
+	o := collect(t, s, dellSys, redfish.GroupEvents)
+	ids := map[string]bool{}
+	for _, e := range o.Events {
+		ids[e.EntryID] = true
+	}
+	if len(o.Events) != 200 || !ids["250"] || ids["1"] || ids["50"] {
+		t.Fatalf("kept %d events; newest present=%v oldest present=%v", len(o.Events), ids["250"], ids["1"])
 	}
 }

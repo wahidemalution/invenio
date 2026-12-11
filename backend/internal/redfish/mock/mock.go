@@ -36,6 +36,9 @@ type Options struct {
 	Forbidden []string
 	// Transform edits the resource map before serving (tests only).
 	Transform func(resources map[string]map[string]any)
+	// Unreachable paths drop the connection without an answer, like a BMC
+	// that stops responding in the middle of a poll.
+	Unreachable []string
 }
 
 // Fixtures lists the embedded fixture names.
@@ -54,6 +57,7 @@ func Fixtures() []string {
 type Handler struct {
 	creds     Creds
 	forbidden map[string]bool
+	dropped   map[string]bool
 
 	mu        sync.Mutex
 	resources map[string][]byte
@@ -81,9 +85,12 @@ func NewHandler(fixture string, creds Creds, o Options) (*Handler, error) {
 	if o.Transform != nil {
 		o.Transform(doc.Resources)
 	}
-	h := &Handler{creds: creds, forbidden: map[string]bool{}, resources: map[string][]byte{}, sessions: map[string]string{}}
+	h := &Handler{creds: creds, forbidden: map[string]bool{}, dropped: map[string]bool{}, resources: map[string][]byte{}, sessions: map[string]string{}}
 	for _, p := range o.Forbidden {
 		h.forbidden[p] = true
+	}
+	for _, p := range o.Unreachable {
+		h.dropped[p] = true
 	}
 	for p, r := range doc.Resources {
 		b, err := json.Marshal(r)
@@ -99,7 +106,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := strings.TrimSuffix(r.URL.Path, "/")
 	h.mu.Lock()
 	h.requests = append(h.requests, r.Method+" "+p)
-	down, delay := h.down, h.delay
+	down, delay := h.down || h.dropped[p], h.delay
 	h.mu.Unlock()
 	if down {
 		// Drop the connection without an HTTP answer, like a BMC that
