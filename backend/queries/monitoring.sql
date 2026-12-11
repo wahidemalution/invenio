@@ -143,3 +143,88 @@ ON CONFLICT (endpoint_id, metric_key, scope, resolution, bucket_start) DO UPDATE
 
 -- name: DeleteRollupsBefore :execrows
 DELETE FROM metric_rollups WHERE resolution = $1 AND bucket_start < $2;
+
+-- ---- API read models (dcim_api) --------------------------------------------
+
+-- name: EnablePollSchedules :exec
+INSERT INTO poll_schedules (endpoint_id, grp, site_id, next_due_at)
+SELECT sqlc.arg(endpoint_id)::uuid, g, sqlc.arg(site_id)::uuid, now() FROM unnest(ARRAY['state', 'telemetry', 'components', 'events']) g
+ON CONFLICT (endpoint_id, grp) DO UPDATE SET next_due_at = now();
+
+-- name: DeletePollSchedules :exec
+DELETE FROM poll_schedules WHERE endpoint_id = $1;
+
+-- Sync now: every group due immediately, at most once per 60 s.
+-- name: RequestPollSync :execrows
+UPDATE poll_schedules SET next_due_at = now(), sync_requested_at = now()
+WHERE endpoint_id = $1 AND (sync_requested_at IS NULL OR sync_requested_at <= now() - interval '60 seconds');
+
+-- name: EndpointPollSchedules :many
+SELECT grp, paused_until, sync_requested_at FROM poll_schedules WHERE endpoint_id = $1;
+
+-- name: EndpointSnapshots :many
+SELECT * FROM bmc_snapshots WHERE endpoint_id = $1;
+
+-- Latest sample of each series in the last day.
+-- name: LatestReadings :many
+SELECT DISTINCT ON (metric_key, scope) metric_key, scope, role, value, unit, quality, sample_at
+FROM metric_samples WHERE endpoint_id = $1 AND sample_at > now() - interval '1 day'
+ORDER BY metric_key, scope, sample_at DESC;
+
+-- name: DeviceComponents :many
+SELECT * FROM hardware_components WHERE device_id = $1 AND retired_at IS NULL ORDER BY category, slot_key;
+
+-- name: ListComponentChanges :many
+SELECT c.id, c.component_id, h.category, h.slot_key, c.kind, c.before, c.after, c.observed_at
+FROM component_changes c JOIN hardware_components h ON h.id = c.component_id
+WHERE h.device_id = sqlc.arg(device_id) AND (c.observed_at, c.id) < (sqlc.arg(after_at)::timestamptz, sqlc.arg(after_id)::uuid)
+ORDER BY c.observed_at DESC, c.id DESC
+LIMIT sqlc.arg(page_limit);
+
+-- name: ListHardwareEvents :many
+SELECT ev.id, ev.device_id, d.name AS device_name, ev.site_id, ev.entry_id, ev.severity, ev.severity_raw, ev.message_id, ev.message,
+  ev.occurred_at, ev.received_at
+FROM hardware_events ev JOIN devices d ON d.id = ev.device_id
+WHERE (sqlc.arg(all_sites)::boolean OR ev.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
+  AND (sqlc.narg(site_id)::uuid IS NULL OR ev.site_id = sqlc.narg(site_id))
+  AND (sqlc.narg(device_id)::uuid IS NULL OR ev.device_id = sqlc.narg(device_id))
+  AND (sqlc.narg(severity)::text IS NULL OR ev.severity = sqlc.narg(severity))
+  AND (ev.received_at, ev.id) < (sqlc.arg(after_at)::timestamptz, sqlc.arg(after_id)::uuid)
+ORDER BY ev.received_at DESC, ev.id DESC
+LIMIT sqlc.arg(page_limit);
+
+-- name: ListPowerTransitions :many
+SELECT id, from_state, to_state, from_observed_at, to_observed_at FROM host_power_transitions
+WHERE device_id = sqlc.arg(device_id) AND (to_observed_at, id) < (sqlc.arg(after_at)::timestamptz, sqlc.arg(after_id)::uuid)
+ORDER BY to_observed_at DESC, id DESC
+LIMIT sqlc.arg(page_limit);
+
+-- One row per monitored device; worst component health ranks
+-- critical > warning > unknown > ok.
+-- name: ListHealthRows :many
+SELECT d.id AS device_id, d.name AS device_name, e.site_id, s.code AS site_code, e.id AS endpoint_id, e.connectivity,
+  st.data AS state_data, st.observed_at, st.last_success_at,
+  (SELECT CASE max(CASE c.health WHEN 'critical' THEN 3 WHEN 'warning' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END)
+     WHEN 3 THEN 'critical' WHEN 2 THEN 'warning' WHEN 1 THEN 'unknown' WHEN 0 THEN 'ok' ELSE '' END
+   FROM hardware_components c WHERE c.endpoint_id = e.id AND c.retired_at IS NULL)::text AS worst_component_health
+FROM bmc_endpoints e
+JOIN devices d ON d.id = e.device_id
+JOIN sites s ON s.id = e.site_id
+LEFT JOIN bmc_snapshots st ON st.endpoint_id = e.id AND st.grp = 'state'
+WHERE e.archived_at IS NULL AND e.monitoring_enabled
+  AND (sqlc.arg(all_sites)::boolean OR e.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
+  AND (sqlc.narg(site_id)::uuid IS NULL OR e.site_id = sqlc.narg(site_id))
+  AND (lower(d.name), e.id) > (sqlc.arg(after_key)::text, sqlc.arg(after_id)::uuid)
+ORDER BY lower(d.name), e.id
+LIMIT sqlc.arg(page_limit);
+
+-- name: ListHeartbeats :many
+SELECT * FROM collector_heartbeats WHERE last_seen_at > now() - interval '1 day' ORDER BY role, owner;
+
+-- Polls past due and not running, for endpoints that should be polled.
+-- name: PollLag :one
+SELECT count(*)::integer AS overdue, COALESCE(EXTRACT(EPOCH FROM now() - min(s.next_due_at)), 0)::double precision AS lag_seconds
+FROM poll_schedules s JOIN bmc_endpoints e ON e.id = s.endpoint_id
+WHERE s.next_due_at < now() AND (s.lease_expires_at IS NULL OR s.lease_expires_at < now())
+  AND (s.paused_until IS NULL OR s.paused_until <= now())
+  AND e.status = 'ready' AND e.monitoring_enabled AND e.archived_at IS NULL;

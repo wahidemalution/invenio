@@ -22,6 +22,7 @@ tags:
   - name: infrastructure
   - name: ipam
   - name: bmc
+  - name: monitoring
   - name: devices
   - name: imports
   - name: users
@@ -1437,6 +1438,145 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/BmcEndpoint' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/devices/{deviceID}/monitoring:
+    parameters:
+      - { name: deviceID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [monitoring]
+      operationId: getDeviceMonitoring
+      summary: Host state, BMC connectivity, per-group freshness and latest readings of one device. Needs monitoring.read.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceMonitoring' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/devices/{deviceID}/monitoring/sync:
+    parameters:
+      - { name: deviceID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [monitoring]
+      operationId: syncDeviceMonitoring
+      summary: Poll every group of the device now. Needs monitoring.sync. At most once per 60 s (429 sync_rate_limited); 409 monitoring_disabled.
+      responses:
+        '202':
+          description: Accepted; the collector polls on its next claim.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SyncAccepted' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/devices/{deviceID}/components:
+    parameters:
+      - { name: deviceID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [monitoring]
+      operationId: listDeviceComponents
+      summary: Active hardware components of the device, grouped by category.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ComponentGroups' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/devices/{deviceID}/component-changes:
+    parameters:
+      - { name: deviceID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [monitoring]
+      operationId: listComponentChanges
+      summary: Component change history, newest first.
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ComponentChangePage' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/devices/{deviceID}/events:
+    parameters:
+      - { name: deviceID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [monitoring]
+      operationId: listDeviceEvents
+      summary: Hardware event-log entries of the device, newest first.
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { name: severity, in: query, schema: { $ref: '#/components/schemas/Health' } }
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HardwareEventPage' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/devices/{deviceID}/power-transitions:
+    parameters:
+      - { name: deviceID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [monitoring]
+      operationId: listPowerTransitions
+      summary: Observed host power changes, newest first. Only changes between two fresh observations are listed.
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PowerTransitionPage' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/monitoring/events:
+    get:
+      tags: [monitoring]
+      operationId: listMonitoringEvents
+      summary: Hardware events across the sites the caller may monitor, newest first.
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { name: severity, in: query, schema: { $ref: '#/components/schemas/Health' } }
+        - { name: site_id, in: query, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HardwareEventPage' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/monitoring/health:
+    get:
+      tags: [monitoring]
+      operationId: listMonitoringHealth
+      summary: One row per monitored device in the caller scope, sorted by device name.
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { name: site_id, in: query, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthRowPage' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/monitoring/collector:
+    get:
+      tags: [monitoring]
+      operationId: getCollectorStatus
+      summary: Collector and worker heartbeats and the oldest overdue poll. Needs monitoring.read on any site.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CollectorStatus' }
+        default: { $ref: '#/components/responses/Error' }
   /api/v1/bmc/endpoints/{endpointID}:
     parameters:
       - { name: endpointID, in: path, required: true, schema: { type: string, format: uuid } }
@@ -2832,6 +2972,196 @@ components:
         row_version: { type: integer }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    Health:
+      type: string
+      enum: [ok, warning, critical, unknown]
+    Freshness:
+      type: string
+      enum: [fresh, stale, never_observed]
+      description: Computed when read; a value older than 3 intervals plus 30 s is stale.
+    PowerState:
+      type: string
+      enum: [on, off, powering_on, powering_off, unknown]
+    HostState:
+      type: object
+      required: [power, power_raw, health, health_raw, observed_at, freshness]
+      properties:
+        power: { oneOf: [{ $ref: '#/components/schemas/PowerState' }, { type: 'null' }] }
+        power_raw: { type: [string, 'null'] }
+        health: { oneOf: [{ $ref: '#/components/schemas/Health' }, { type: 'null' }] }
+        health_raw: { type: [string, 'null'] }
+        observed_at: { type: [string, 'null'], format: date-time }
+        freshness: { $ref: '#/components/schemas/Freshness' }
+    MonitoringGroup:
+      type: object
+      required: [group, freshness, completeness, last_attempt_at, last_success_at, observed_at, error_code]
+      properties:
+        group: { type: string, enum: [state, telemetry, components, events] }
+        freshness: { $ref: '#/components/schemas/Freshness' }
+        completeness: { type: [string, 'null'], enum: [complete, partial, failed, unsupported, null] }
+        observed_at: { type: [string, 'null'], format: date-time }
+        last_attempt_at: { type: [string, 'null'], format: date-time }
+        last_success_at: { type: [string, 'null'], format: date-time }
+        error_code: { type: [string, 'null'] }
+    Reading:
+      type: object
+      required: [key, scope, role, value, unit, quality, sample_at, freshness]
+      properties:
+        key: { type: string, enum: [power_consumed_w, temperature_c, fan_rpm, fan_percent] }
+        scope: { type: string }
+        role: { type: [string, 'null'], enum: [inlet, exhaust, cpu, other, null] }
+        value: { type: [number, 'null'], description: null when the BMC gave an unusable value. }
+        unit: { type: string, enum: [W, Cel, RPM, '%'] }
+        quality: { type: string, enum: [ok, invalid] }
+        sample_at: { type: string, format: date-time }
+        freshness: { $ref: '#/components/schemas/Freshness' }
+    DeviceMonitoring:
+      type: object
+      required: [device_id, endpoint_id, monitoring_enabled, connectivity, paused_until, host, groups, readings]
+      properties:
+        device_id: { type: string, format: uuid }
+        endpoint_id: { type: [string, 'null'], format: uuid }
+        monitoring_enabled: { type: boolean }
+        connectivity: { type: [string, 'null'], enum: [reachable, unreachable, auth_failed, tls_failed, unknown, null] }
+        paused_until: { type: [string, 'null'], format: date-time }
+        host: { $ref: '#/components/schemas/HostState' }
+        groups: { type: array, items: { $ref: '#/components/schemas/MonitoringGroup' } }
+        readings: { type: array, items: { $ref: '#/components/schemas/Reading' } }
+    SyncAccepted:
+      type: object
+      required: [requested_at]
+      properties:
+        requested_at: { type: string, format: date-time }
+    Component:
+      type: object
+      required: [id, category, slot_key, resource_uri, serial, part_number, model, capacity_mib, health, state_raw, presence, suspected_missing, missing_count, first_seen_at, last_seen_at]
+      properties:
+        id: { type: string, format: uuid }
+        category: { $ref: '#/components/schemas/ComponentCategory' }
+        slot_key: { type: string }
+        resource_uri: { type: string }
+        serial: { type: [string, 'null'] }
+        part_number: { type: [string, 'null'] }
+        model: { type: [string, 'null'] }
+        capacity_mib: { type: [integer, 'null'] }
+        health: { $ref: '#/components/schemas/Health' }
+        state_raw: { type: [string, 'null'] }
+        presence: { type: string, enum: [present, absent, not_observed] }
+        suspected_missing: { type: boolean }
+        missing_count: { type: integer }
+        first_seen_at: { type: string, format: date-time }
+        last_seen_at: { type: string, format: date-time }
+    ComponentCategory:
+      type: string
+      enum: [memory, processor, psu, fan, drive, volume]
+    ComponentGroups:
+      type: object
+      required: [groups, observed_at, completeness]
+      properties:
+        observed_at: { type: [string, 'null'], format: date-time }
+        completeness: { type: [string, 'null'], enum: [complete, partial, failed, unsupported, null] }
+        groups:
+          type: array
+          items:
+            type: object
+            required: [category, worst_health, items]
+            properties:
+              category: { $ref: '#/components/schemas/ComponentCategory' }
+              worst_health: { $ref: '#/components/schemas/Health' }
+              items: { type: array, items: { $ref: '#/components/schemas/Component' } }
+    ComponentChange:
+      type: object
+      required: [id, component_id, category, slot_key, kind, before, after, observed_at]
+      properties:
+        id: { type: string, format: uuid }
+        component_id: { type: string, format: uuid }
+        category: { $ref: '#/components/schemas/ComponentCategory' }
+        slot_key: { type: string }
+        kind: { type: string, enum: [appeared, health_changed, replaced, suspected_missing, returned, retired] }
+        before: { type: [object, 'null'], additionalProperties: true }
+        after: { type: [object, 'null'], additionalProperties: true }
+        observed_at: { type: string, format: date-time }
+    ComponentChangePage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/ComponentChange' } }
+        next_cursor: { type: [string, 'null'] }
+    HardwareEvent:
+      type: object
+      required: [id, device_id, device_name, site_id, entry_id, severity, severity_raw, message_id, message, occurred_at, received_at]
+      properties:
+        id: { type: string, format: uuid }
+        device_id: { type: string, format: uuid }
+        device_name: { type: string }
+        site_id: { type: string, format: uuid }
+        entry_id: { type: string }
+        severity: { $ref: '#/components/schemas/Health' }
+        severity_raw: { type: [string, 'null'] }
+        message_id: { type: [string, 'null'] }
+        message: { type: string }
+        occurred_at: { type: [string, 'null'], format: date-time }
+        received_at: { type: string, format: date-time }
+    HardwareEventPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/HardwareEvent' } }
+        next_cursor: { type: [string, 'null'] }
+    PowerTransition:
+      type: object
+      required: [id, from_state, to_state, from_observed_at, to_observed_at]
+      properties:
+        id: { type: string, format: uuid }
+        from_state: { $ref: '#/components/schemas/PowerState' }
+        to_state: { $ref: '#/components/schemas/PowerState' }
+        from_observed_at: { type: string, format: date-time }
+        to_observed_at: { type: string, format: date-time }
+    PowerTransitionPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/PowerTransition' } }
+        next_cursor: { type: [string, 'null'] }
+    HealthRow:
+      type: object
+      required: [device_id, device_name, site_id, site_code, endpoint_id, connectivity, power, health, worst_component_health, freshness, observed_at, last_success_at]
+      properties:
+        device_id: { type: string, format: uuid }
+        device_name: { type: string }
+        site_id: { type: string, format: uuid }
+        site_code: { type: string }
+        endpoint_id: { type: string, format: uuid }
+        connectivity: { type: [string, 'null'], enum: [reachable, unreachable, auth_failed, tls_failed, unknown, null] }
+        power: { oneOf: [{ $ref: '#/components/schemas/PowerState' }, { type: 'null' }] }
+        health: { oneOf: [{ $ref: '#/components/schemas/Health' }, { type: 'null' }] }
+        worst_component_health: { oneOf: [{ $ref: '#/components/schemas/Health' }, { type: 'null' }] }
+        freshness: { $ref: '#/components/schemas/Freshness' }
+        observed_at: { type: [string, 'null'], format: date-time }
+        last_success_at: { type: [string, 'null'], format: date-time }
+    HealthRowPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/HealthRow' } }
+        next_cursor: { type: [string, 'null'] }
+    CollectorStatus:
+      type: object
+      required: [heartbeats, lag_seconds, overdue]
+      properties:
+        lag_seconds: { type: number, description: Age of the oldest overdue poll; 0 when nothing is overdue. }
+        overdue: { type: integer, description: Polls past their due time and not running. }
+        heartbeats:
+          type: array
+          items:
+            type: object
+            required: [owner, role, started_at, last_seen_at, alive]
+            properties:
+              owner: { type: string }
+              role: { type: string, enum: [collector, worker] }
+              started_at: { type: string, format: date-time }
+              last_seen_at: { type: string, format: date-time }
+              alive: { type: boolean, description: Seen in the last 45 s. }
     BmcEndpointPage:
       type: object
       required: [items, next_cursor]

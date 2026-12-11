@@ -11,6 +11,7 @@ type Permission string
 const (
 	PermInventoryRead     Permission = "inventory.read"
 	PermMonitoringRead    Permission = "monitoring.read"
+	PermMonitoringSync    Permission = "monitoring.sync"
 	PermInventoryWrite    Permission = "inventory.write"
 	PermAlertsAck         Permission = "alerts.ack"
 	PermCredentialsManage Permission = "credentials.manage"

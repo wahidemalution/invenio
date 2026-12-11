@@ -295,6 +295,10 @@ func (a *api) enqueueTest(r *http.Request, q *store.Queries, e store.BmcEndpoint
 		if _, err := q.CancelActiveBmcJobs(r.Context(), e.ID); err != nil {
 			return store.BmcJob{}, false, err
 		}
+		// The target changed and monitoring was switched off: stop polling.
+		if err := q.DeletePollSchedules(r.Context(), e.ID); err != nil {
+			return store.BmcJob{}, false, err
+		}
 	}
 	cred, err := q.GetBmcCredential(r.Context(), e.CredentialID)
 	if err != nil {
@@ -813,6 +817,9 @@ func (a *api) archiveBmcEndpoint(w http.ResponseWriter, r *http.Request) {
 		if _, err := q.CancelActiveBmcJobs(r.Context(), e.ID); err != nil {
 			return err
 		}
+		if err := q.DeletePollSchedules(r.Context(), e.ID); err != nil {
+			return err
+		}
 		if _, err := q.TransitionBmcSecret(r.Context(), store.TransitionBmcSecretParams{ID: e.CredentialID, FromStatus: "active", ToStatus: "revoked"}); err != nil {
 			return err
 		}
@@ -997,6 +1004,14 @@ func (a *api) setBmcMonitoring(w http.ResponseWriter, r *http.Request) {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return errStaleRow
 			}
+			return err
+		}
+		if req.Enabled {
+			err = q.EnablePollSchedules(r.Context(), store.EnablePollSchedulesParams{EndpointID: e.ID, SiteID: e.SiteID})
+		} else {
+			err = q.DeletePollSchedules(r.Context(), e.ID)
+		}
+		if err != nil {
 			return err
 		}
 		if err := a.recordAudit(r, q, "bmc.monitoring.changed", "bmc_endpoint", e.ID, &e.SiteID, map[string]any{"enabled": req.Enabled}); err != nil {

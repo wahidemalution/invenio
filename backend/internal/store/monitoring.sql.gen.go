@@ -109,6 +109,15 @@ func (q *Queries) ClaimPollSchedule(ctx context.Context, arg ClaimPollSchedulePa
 	return i, err
 }
 
+const deletePollSchedules = `-- name: DeletePollSchedules :exec
+DELETE FROM poll_schedules WHERE endpoint_id = $1
+`
+
+func (q *Queries) DeletePollSchedules(ctx context.Context, endpointID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deletePollSchedules, endpointID)
+	return err
+}
+
 const deleteRollupsBefore = `-- name: DeleteRollupsBefore :execrows
 DELETE FROM metric_rollups WHERE resolution = $1 AND bucket_start < $2
 `
@@ -126,6 +135,50 @@ func (q *Queries) DeleteRollupsBefore(ctx context.Context, arg DeleteRollupsBefo
 	return result.RowsAffected(), nil
 }
 
+const deviceComponents = `-- name: DeviceComponents :many
+SELECT id, endpoint_id, device_id, site_id, category, slot_key, resource_uri, serial, part_number, model, capacity_mib, health, state_raw, presence, missing_count, suspected_missing, first_seen_at, last_seen_at, retired_at FROM hardware_components WHERE device_id = $1 AND retired_at IS NULL ORDER BY category, slot_key
+`
+
+func (q *Queries) DeviceComponents(ctx context.Context, deviceID uuid.UUID) ([]HardwareComponent, error) {
+	rows, err := q.db.Query(ctx, deviceComponents, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HardwareComponent
+	for rows.Next() {
+		var i HardwareComponent
+		if err := rows.Scan(
+			&i.ID,
+			&i.EndpointID,
+			&i.DeviceID,
+			&i.SiteID,
+			&i.Category,
+			&i.SlotKey,
+			&i.ResourceUri,
+			&i.Serial,
+			&i.PartNumber,
+			&i.Model,
+			&i.CapacityMib,
+			&i.Health,
+			&i.StateRaw,
+			&i.Presence,
+			&i.MissingCount,
+			&i.SuspectedMissing,
+			&i.FirstSeenAt,
+			&i.LastSeenAt,
+			&i.RetiredAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const dropOldPartitions = `-- name: DropOldPartitions :one
 SELECT monitoring_drop_partitions($1::date)::integer AS dropped
 `
@@ -135,6 +188,88 @@ func (q *Queries) DropOldPartitions(ctx context.Context, before pgtype.Date) (in
 	var dropped int32
 	err := row.Scan(&dropped)
 	return dropped, err
+}
+
+const enablePollSchedules = `-- name: EnablePollSchedules :exec
+
+INSERT INTO poll_schedules (endpoint_id, grp, site_id, next_due_at)
+SELECT $1::uuid, g, $2::uuid, now() FROM unnest(ARRAY['state', 'telemetry', 'components', 'events']) g
+ON CONFLICT (endpoint_id, grp) DO UPDATE SET next_due_at = now()
+`
+
+type EnablePollSchedulesParams struct {
+	EndpointID uuid.UUID `json:"endpoint_id"`
+	SiteID     uuid.UUID `json:"site_id"`
+}
+
+// ---- API read models (dcim_api) --------------------------------------------
+func (q *Queries) EnablePollSchedules(ctx context.Context, arg EnablePollSchedulesParams) error {
+	_, err := q.db.Exec(ctx, enablePollSchedules, arg.EndpointID, arg.SiteID)
+	return err
+}
+
+const endpointPollSchedules = `-- name: EndpointPollSchedules :many
+SELECT grp, paused_until, sync_requested_at FROM poll_schedules WHERE endpoint_id = $1
+`
+
+type EndpointPollSchedulesRow struct {
+	Grp             string     `json:"grp"`
+	PausedUntil     *time.Time `json:"paused_until"`
+	SyncRequestedAt *time.Time `json:"sync_requested_at"`
+}
+
+func (q *Queries) EndpointPollSchedules(ctx context.Context, endpointID uuid.UUID) ([]EndpointPollSchedulesRow, error) {
+	rows, err := q.db.Query(ctx, endpointPollSchedules, endpointID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EndpointPollSchedulesRow
+	for rows.Next() {
+		var i EndpointPollSchedulesRow
+		if err := rows.Scan(&i.Grp, &i.PausedUntil, &i.SyncRequestedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const endpointSnapshots = `-- name: EndpointSnapshots :many
+SELECT endpoint_id, grp, generation, observed_at, last_attempt_at, last_success_at, completeness, error_code, data FROM bmc_snapshots WHERE endpoint_id = $1
+`
+
+func (q *Queries) EndpointSnapshots(ctx context.Context, endpointID uuid.UUID) ([]BmcSnapshot, error) {
+	rows, err := q.db.Query(ctx, endpointSnapshots, endpointID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BmcSnapshot
+	for rows.Next() {
+		var i BmcSnapshot
+		if err := rows.Scan(
+			&i.EndpointID,
+			&i.Grp,
+			&i.Generation,
+			&i.ObservedAt,
+			&i.LastAttemptAt,
+			&i.LastSuccessAt,
+			&i.Completeness,
+			&i.ErrorCode,
+			&i.Data,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const ensurePartitions = `-- name: EnsurePartitions :exec
@@ -388,6 +523,352 @@ func (q *Queries) InsertSample(ctx context.Context, arg InsertSampleParams) erro
 	return err
 }
 
+const latestReadings = `-- name: LatestReadings :many
+SELECT DISTINCT ON (metric_key, scope) metric_key, scope, role, value, unit, quality, sample_at
+FROM metric_samples WHERE endpoint_id = $1 AND sample_at > now() - interval '1 day'
+ORDER BY metric_key, scope, sample_at DESC
+`
+
+type LatestReadingsRow struct {
+	MetricKey string    `json:"metric_key"`
+	Scope     string    `json:"scope"`
+	Role      *string   `json:"role"`
+	Value     *float64  `json:"value"`
+	Unit      string    `json:"unit"`
+	Quality   string    `json:"quality"`
+	SampleAt  time.Time `json:"sample_at"`
+}
+
+// Latest sample of each series in the last day.
+func (q *Queries) LatestReadings(ctx context.Context, endpointID uuid.UUID) ([]LatestReadingsRow, error) {
+	rows, err := q.db.Query(ctx, latestReadings, endpointID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LatestReadingsRow
+	for rows.Next() {
+		var i LatestReadingsRow
+		if err := rows.Scan(
+			&i.MetricKey,
+			&i.Scope,
+			&i.Role,
+			&i.Value,
+			&i.Unit,
+			&i.Quality,
+			&i.SampleAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listComponentChanges = `-- name: ListComponentChanges :many
+SELECT c.id, c.component_id, h.category, h.slot_key, c.kind, c.before, c.after, c.observed_at
+FROM component_changes c JOIN hardware_components h ON h.id = c.component_id
+WHERE h.device_id = $1 AND (c.observed_at, c.id) < ($2::timestamptz, $3::uuid)
+ORDER BY c.observed_at DESC, c.id DESC
+LIMIT $4
+`
+
+type ListComponentChangesParams struct {
+	DeviceID  uuid.UUID `json:"device_id"`
+	AfterAt   time.Time `json:"after_at"`
+	AfterID   uuid.UUID `json:"after_id"`
+	PageLimit int32     `json:"page_limit"`
+}
+
+type ListComponentChangesRow struct {
+	ID          uuid.UUID `json:"id"`
+	ComponentID uuid.UUID `json:"component_id"`
+	Category    string    `json:"category"`
+	SlotKey     string    `json:"slot_key"`
+	Kind        string    `json:"kind"`
+	Before      []byte    `json:"before"`
+	After       []byte    `json:"after"`
+	ObservedAt  time.Time `json:"observed_at"`
+}
+
+func (q *Queries) ListComponentChanges(ctx context.Context, arg ListComponentChangesParams) ([]ListComponentChangesRow, error) {
+	rows, err := q.db.Query(ctx, listComponentChanges,
+		arg.DeviceID,
+		arg.AfterAt,
+		arg.AfterID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListComponentChangesRow
+	for rows.Next() {
+		var i ListComponentChangesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ComponentID,
+			&i.Category,
+			&i.SlotKey,
+			&i.Kind,
+			&i.Before,
+			&i.After,
+			&i.ObservedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listHardwareEvents = `-- name: ListHardwareEvents :many
+SELECT ev.id, ev.device_id, d.name AS device_name, ev.site_id, ev.entry_id, ev.severity, ev.severity_raw, ev.message_id, ev.message,
+  ev.occurred_at, ev.received_at
+FROM hardware_events ev JOIN devices d ON d.id = ev.device_id
+WHERE ($1::boolean OR ev.site_id = ANY($2::uuid[]))
+  AND ($3::uuid IS NULL OR ev.site_id = $3)
+  AND ($4::uuid IS NULL OR ev.device_id = $4)
+  AND ($5::text IS NULL OR ev.severity = $5)
+  AND (ev.received_at, ev.id) < ($6::timestamptz, $7::uuid)
+ORDER BY ev.received_at DESC, ev.id DESC
+LIMIT $8
+`
+
+type ListHardwareEventsParams struct {
+	AllSites  bool        `json:"all_sites"`
+	SiteIds   []uuid.UUID `json:"site_ids"`
+	SiteID    *uuid.UUID  `json:"site_id"`
+	DeviceID  *uuid.UUID  `json:"device_id"`
+	Severity  *string     `json:"severity"`
+	AfterAt   time.Time   `json:"after_at"`
+	AfterID   uuid.UUID   `json:"after_id"`
+	PageLimit int32       `json:"page_limit"`
+}
+
+type ListHardwareEventsRow struct {
+	ID          uuid.UUID  `json:"id"`
+	DeviceID    uuid.UUID  `json:"device_id"`
+	DeviceName  string     `json:"device_name"`
+	SiteID      uuid.UUID  `json:"site_id"`
+	EntryID     string     `json:"entry_id"`
+	Severity    string     `json:"severity"`
+	SeverityRaw *string    `json:"severity_raw"`
+	MessageID   *string    `json:"message_id"`
+	Message     string     `json:"message"`
+	OccurredAt  *time.Time `json:"occurred_at"`
+	ReceivedAt  time.Time  `json:"received_at"`
+}
+
+func (q *Queries) ListHardwareEvents(ctx context.Context, arg ListHardwareEventsParams) ([]ListHardwareEventsRow, error) {
+	rows, err := q.db.Query(ctx, listHardwareEvents,
+		arg.AllSites,
+		arg.SiteIds,
+		arg.SiteID,
+		arg.DeviceID,
+		arg.Severity,
+		arg.AfterAt,
+		arg.AfterID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListHardwareEventsRow
+	for rows.Next() {
+		var i ListHardwareEventsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DeviceID,
+			&i.DeviceName,
+			&i.SiteID,
+			&i.EntryID,
+			&i.Severity,
+			&i.SeverityRaw,
+			&i.MessageID,
+			&i.Message,
+			&i.OccurredAt,
+			&i.ReceivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listHealthRows = `-- name: ListHealthRows :many
+SELECT d.id AS device_id, d.name AS device_name, e.site_id, s.code AS site_code, e.id AS endpoint_id, e.connectivity,
+  st.data AS state_data, st.observed_at, st.last_success_at,
+  (SELECT CASE max(CASE c.health WHEN 'critical' THEN 3 WHEN 'warning' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END)
+     WHEN 3 THEN 'critical' WHEN 2 THEN 'warning' WHEN 1 THEN 'unknown' WHEN 0 THEN 'ok' ELSE '' END
+   FROM hardware_components c WHERE c.endpoint_id = e.id AND c.retired_at IS NULL)::text AS worst_component_health
+FROM bmc_endpoints e
+JOIN devices d ON d.id = e.device_id
+JOIN sites s ON s.id = e.site_id
+LEFT JOIN bmc_snapshots st ON st.endpoint_id = e.id AND st.grp = 'state'
+WHERE e.archived_at IS NULL AND e.monitoring_enabled
+  AND ($1::boolean OR e.site_id = ANY($2::uuid[]))
+  AND ($3::uuid IS NULL OR e.site_id = $3)
+  AND (lower(d.name), e.id) > ($4::text, $5::uuid)
+ORDER BY lower(d.name), e.id
+LIMIT $6
+`
+
+type ListHealthRowsParams struct {
+	AllSites  bool        `json:"all_sites"`
+	SiteIds   []uuid.UUID `json:"site_ids"`
+	SiteID    *uuid.UUID  `json:"site_id"`
+	AfterKey  string      `json:"after_key"`
+	AfterID   uuid.UUID   `json:"after_id"`
+	PageLimit int32       `json:"page_limit"`
+}
+
+type ListHealthRowsRow struct {
+	DeviceID             uuid.UUID  `json:"device_id"`
+	DeviceName           string     `json:"device_name"`
+	SiteID               uuid.UUID  `json:"site_id"`
+	SiteCode             string     `json:"site_code"`
+	EndpointID           uuid.UUID  `json:"endpoint_id"`
+	Connectivity         *string    `json:"connectivity"`
+	StateData            []byte     `json:"state_data"`
+	ObservedAt           *time.Time `json:"observed_at"`
+	LastSuccessAt        *time.Time `json:"last_success_at"`
+	WorstComponentHealth string     `json:"worst_component_health"`
+}
+
+// One row per monitored device; worst component health ranks
+// critical > warning > unknown > ok.
+func (q *Queries) ListHealthRows(ctx context.Context, arg ListHealthRowsParams) ([]ListHealthRowsRow, error) {
+	rows, err := q.db.Query(ctx, listHealthRows,
+		arg.AllSites,
+		arg.SiteIds,
+		arg.SiteID,
+		arg.AfterKey,
+		arg.AfterID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListHealthRowsRow
+	for rows.Next() {
+		var i ListHealthRowsRow
+		if err := rows.Scan(
+			&i.DeviceID,
+			&i.DeviceName,
+			&i.SiteID,
+			&i.SiteCode,
+			&i.EndpointID,
+			&i.Connectivity,
+			&i.StateData,
+			&i.ObservedAt,
+			&i.LastSuccessAt,
+			&i.WorstComponentHealth,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listHeartbeats = `-- name: ListHeartbeats :many
+SELECT owner, role, started_at, last_seen_at FROM collector_heartbeats WHERE last_seen_at > now() - interval '1 day' ORDER BY role, owner
+`
+
+func (q *Queries) ListHeartbeats(ctx context.Context) ([]CollectorHeartbeat, error) {
+	rows, err := q.db.Query(ctx, listHeartbeats)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CollectorHeartbeat
+	for rows.Next() {
+		var i CollectorHeartbeat
+		if err := rows.Scan(
+			&i.Owner,
+			&i.Role,
+			&i.StartedAt,
+			&i.LastSeenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPowerTransitions = `-- name: ListPowerTransitions :many
+SELECT id, from_state, to_state, from_observed_at, to_observed_at FROM host_power_transitions
+WHERE device_id = $1 AND (to_observed_at, id) < ($2::timestamptz, $3::uuid)
+ORDER BY to_observed_at DESC, id DESC
+LIMIT $4
+`
+
+type ListPowerTransitionsParams struct {
+	DeviceID  uuid.UUID `json:"device_id"`
+	AfterAt   time.Time `json:"after_at"`
+	AfterID   uuid.UUID `json:"after_id"`
+	PageLimit int32     `json:"page_limit"`
+}
+
+type ListPowerTransitionsRow struct {
+	ID             uuid.UUID `json:"id"`
+	FromState      string    `json:"from_state"`
+	ToState        string    `json:"to_state"`
+	FromObservedAt time.Time `json:"from_observed_at"`
+	ToObservedAt   time.Time `json:"to_observed_at"`
+}
+
+func (q *Queries) ListPowerTransitions(ctx context.Context, arg ListPowerTransitionsParams) ([]ListPowerTransitionsRow, error) {
+	rows, err := q.db.Query(ctx, listPowerTransitions,
+		arg.DeviceID,
+		arg.AfterAt,
+		arg.AfterID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPowerTransitionsRow
+	for rows.Next() {
+		var i ListPowerTransitionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FromState,
+			&i.ToState,
+			&i.FromObservedAt,
+			&i.ToObservedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pausePollEndpoint = `-- name: PausePollEndpoint :exec
 UPDATE poll_schedules SET paused_until = $1 WHERE endpoint_id = $2
 `
@@ -465,6 +946,27 @@ func (q *Queries) PendingRollups(ctx context.Context, arg PendingRollupsParams) 
 	return items, nil
 }
 
+const pollLag = `-- name: PollLag :one
+SELECT count(*)::integer AS overdue, COALESCE(EXTRACT(EPOCH FROM now() - min(s.next_due_at)), 0)::double precision AS lag_seconds
+FROM poll_schedules s JOIN bmc_endpoints e ON e.id = s.endpoint_id
+WHERE s.next_due_at < now() AND (s.lease_expires_at IS NULL OR s.lease_expires_at < now())
+  AND (s.paused_until IS NULL OR s.paused_until <= now())
+  AND e.status = 'ready' AND e.monitoring_enabled AND e.archived_at IS NULL
+`
+
+type PollLagRow struct {
+	Overdue    int32   `json:"overdue"`
+	LagSeconds float64 `json:"lag_seconds"`
+}
+
+// Polls past due and not running, for endpoints that should be polled.
+func (q *Queries) PollLag(ctx context.Context) (PollLagRow, error) {
+	row := q.db.QueryRow(ctx, pollLag)
+	var i PollLagRow
+	err := row.Scan(&i.Overdue, &i.LagSeconds)
+	return i, err
+}
+
 const recordSnapshotFailure = `-- name: RecordSnapshotFailure :exec
 INSERT INTO bmc_snapshots (endpoint_id, grp, generation, observed_at, last_attempt_at, last_success_at, completeness, error_code, data)
 VALUES ($1, $2, $3, NULL, now(), NULL, 'failed', $4, NULL)
@@ -506,6 +1008,20 @@ type ReleasePollScheduleParams struct {
 func (q *Queries) ReleasePollSchedule(ctx context.Context, arg ReleasePollScheduleParams) error {
 	_, err := q.db.Exec(ctx, releasePollSchedule, arg.EndpointID, arg.Grp, arg.Fence)
 	return err
+}
+
+const requestPollSync = `-- name: RequestPollSync :execrows
+UPDATE poll_schedules SET next_due_at = now(), sync_requested_at = now()
+WHERE endpoint_id = $1 AND (sync_requested_at IS NULL OR sync_requested_at <= now() - interval '60 seconds')
+`
+
+// Sync now: every group due immediately, at most once per 60 s.
+func (q *Queries) RequestPollSync(ctx context.Context, endpointID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, requestPollSync, endpointID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const retireComponent = `-- name: RetireComponent :exec

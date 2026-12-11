@@ -1205,6 +1205,171 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/devices/{deviceID}/monitoring": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        /** Host state, BMC connectivity, per-group freshness and latest readings of one device. Needs monitoring.read. */
+        get: operations["getDeviceMonitoring"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{deviceID}/monitoring/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Poll every group of the device now. Needs monitoring.sync. At most once per 60 s (429 sync_rate_limited); 409 monitoring_disabled. */
+        post: operations["syncDeviceMonitoring"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{deviceID}/components": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        /** Active hardware components of the device, grouped by category. */
+        get: operations["listDeviceComponents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{deviceID}/component-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        /** Component change history, newest first. */
+        get: operations["listComponentChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{deviceID}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        /** Hardware event-log entries of the device, newest first. */
+        get: operations["listDeviceEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{deviceID}/power-transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        /** Observed host power changes, newest first. Only changes between two fresh observations are listed. */
+        get: operations["listPowerTransitions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Hardware events across the sites the caller may monitor, newest first. */
+        get: operations["listMonitoringEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One row per monitored device in the caller scope, sorted by device name. */
+        get: operations["listMonitoringHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/collector": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Collector and worker heartbeats and the oldest overdue poll. Needs monitoring.read on any site. */
+        get: operations["getCollectorStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/bmc/endpoints/{endpointID}": {
         parameters: {
             query?: never;
@@ -2534,6 +2699,205 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        /** @enum {string} */
+        Health: "ok" | "warning" | "critical" | "unknown";
+        /**
+         * @description Computed when read; a value older than 3 intervals plus 30 s is stale.
+         * @enum {string}
+         */
+        Freshness: "fresh" | "stale" | "never_observed";
+        /** @enum {string} */
+        PowerState: "on" | "off" | "powering_on" | "powering_off" | "unknown";
+        HostState: {
+            power: components["schemas"]["PowerState"] | null;
+            power_raw: string | null;
+            health: components["schemas"]["Health"] | null;
+            health_raw: string | null;
+            /** Format: date-time */
+            observed_at: string | null;
+            freshness: components["schemas"]["Freshness"];
+        };
+        MonitoringGroup: {
+            /** @enum {string} */
+            group: "state" | "telemetry" | "components" | "events";
+            freshness: components["schemas"]["Freshness"];
+            /** @enum {string|null} */
+            completeness: "complete" | "partial" | "failed" | "unsupported" | null;
+            /** Format: date-time */
+            observed_at: string | null;
+            /** Format: date-time */
+            last_attempt_at: string | null;
+            /** Format: date-time */
+            last_success_at: string | null;
+            error_code: string | null;
+        };
+        Reading: {
+            /** @enum {string} */
+            key: "power_consumed_w" | "temperature_c" | "fan_rpm" | "fan_percent";
+            scope: string;
+            /** @enum {string|null} */
+            role: "inlet" | "exhaust" | "cpu" | "other" | null;
+            /** @description null when the BMC gave an unusable value. */
+            value: number | null;
+            /** @enum {string} */
+            unit: "W" | "Cel" | "RPM" | "%";
+            /** @enum {string} */
+            quality: "ok" | "invalid";
+            /** Format: date-time */
+            sample_at: string;
+            freshness: components["schemas"]["Freshness"];
+        };
+        DeviceMonitoring: {
+            /** Format: uuid */
+            device_id: string;
+            /** Format: uuid */
+            endpoint_id: string | null;
+            monitoring_enabled: boolean;
+            /** @enum {string|null} */
+            connectivity: "reachable" | "unreachable" | "auth_failed" | "tls_failed" | "unknown" | null;
+            /** Format: date-time */
+            paused_until: string | null;
+            host: components["schemas"]["HostState"];
+            groups: components["schemas"]["MonitoringGroup"][];
+            readings: components["schemas"]["Reading"][];
+        };
+        SyncAccepted: {
+            /** Format: date-time */
+            requested_at: string;
+        };
+        Component: {
+            /** Format: uuid */
+            id: string;
+            category: components["schemas"]["ComponentCategory"];
+            slot_key: string;
+            resource_uri: string;
+            serial: string | null;
+            part_number: string | null;
+            model: string | null;
+            capacity_mib: number | null;
+            health: components["schemas"]["Health"];
+            state_raw: string | null;
+            /** @enum {string} */
+            presence: "present" | "absent" | "not_observed";
+            suspected_missing: boolean;
+            missing_count: number;
+            /** Format: date-time */
+            first_seen_at: string;
+            /** Format: date-time */
+            last_seen_at: string;
+        };
+        /** @enum {string} */
+        ComponentCategory: "memory" | "processor" | "psu" | "fan" | "drive" | "volume";
+        ComponentGroups: {
+            /** Format: date-time */
+            observed_at: string | null;
+            /** @enum {string|null} */
+            completeness: "complete" | "partial" | "failed" | "unsupported" | null;
+            groups: {
+                category: components["schemas"]["ComponentCategory"];
+                worst_health: components["schemas"]["Health"];
+                items: components["schemas"]["Component"][];
+            }[];
+        };
+        ComponentChange: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            component_id: string;
+            category: components["schemas"]["ComponentCategory"];
+            slot_key: string;
+            /** @enum {string} */
+            kind: "appeared" | "health_changed" | "replaced" | "suspected_missing" | "returned" | "retired";
+            before: {
+                [key: string]: unknown;
+            } | null;
+            after: {
+                [key: string]: unknown;
+            } | null;
+            /** Format: date-time */
+            observed_at: string;
+        };
+        ComponentChangePage: {
+            items: components["schemas"]["ComponentChange"][];
+            next_cursor: string | null;
+        };
+        HardwareEvent: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            device_id: string;
+            device_name: string;
+            /** Format: uuid */
+            site_id: string;
+            entry_id: string;
+            severity: components["schemas"]["Health"];
+            severity_raw: string | null;
+            message_id: string | null;
+            message: string;
+            /** Format: date-time */
+            occurred_at: string | null;
+            /** Format: date-time */
+            received_at: string;
+        };
+        HardwareEventPage: {
+            items: components["schemas"]["HardwareEvent"][];
+            next_cursor: string | null;
+        };
+        PowerTransition: {
+            /** Format: uuid */
+            id: string;
+            from_state: components["schemas"]["PowerState"];
+            to_state: components["schemas"]["PowerState"];
+            /** Format: date-time */
+            from_observed_at: string;
+            /** Format: date-time */
+            to_observed_at: string;
+        };
+        PowerTransitionPage: {
+            items: components["schemas"]["PowerTransition"][];
+            next_cursor: string | null;
+        };
+        HealthRow: {
+            /** Format: uuid */
+            device_id: string;
+            device_name: string;
+            /** Format: uuid */
+            site_id: string;
+            site_code: string;
+            /** Format: uuid */
+            endpoint_id: string;
+            /** @enum {string|null} */
+            connectivity: "reachable" | "unreachable" | "auth_failed" | "tls_failed" | "unknown" | null;
+            power: components["schemas"]["PowerState"] | null;
+            health: components["schemas"]["Health"] | null;
+            worst_component_health: components["schemas"]["Health"] | null;
+            freshness: components["schemas"]["Freshness"];
+            /** Format: date-time */
+            observed_at: string | null;
+            /** Format: date-time */
+            last_success_at: string | null;
+        };
+        HealthRowPage: {
+            items: components["schemas"]["HealthRow"][];
+            next_cursor: string | null;
+        };
+        CollectorStatus: {
+            /** @description Age of the oldest overdue poll; 0 when nothing is overdue. */
+            lag_seconds: number;
+            /** @description Polls past their due time and not running. */
+            overdue: number;
+            heartbeats: {
+                owner: string;
+                /** @enum {string} */
+                role: "collector" | "worker";
+                /** Format: date-time */
+                started_at: string;
+                /** Format: date-time */
+                last_seen_at: string;
+                /** @description Seen in the last 45 s. */
+                alive: boolean;
+            }[];
         };
         BmcEndpointPage: {
             items: components["schemas"]["BmcEndpoint"][];
@@ -4828,6 +5192,231 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BmcEndpoint"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getDeviceMonitoring: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceMonitoring"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    syncDeviceMonitoring: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted; the collector polls on its next claim. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncAccepted"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listDeviceComponents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComponentGroups"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listComponentChanges: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComponentChangePage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listDeviceEvents: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+                severity?: components["schemas"]["Health"];
+            };
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HardwareEventPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listPowerTransitions: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PowerTransitionPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listMonitoringEvents: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+                severity?: components["schemas"]["Health"];
+                site_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HardwareEventPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listMonitoringHealth: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+                site_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthRowPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getCollectorStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectorStatus"];
                 };
             };
             default: components["responses"]["Error"];
