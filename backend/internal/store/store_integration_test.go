@@ -148,8 +148,12 @@ func TestMigrateFromPriorSchemaKeepsData(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migrate up from the prior schema: %v", err)
 	}
-	if len(applied) != 4 {
-		t.Fatalf("expected migrations 3 to 6 to apply, got %d", len(applied))
+	latest, err := ExpectedSchemaVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := int(latest) - 2; len(applied) != want {
+		t.Fatalf("expected migrations 3 to %d to apply, got %d", latest, len(applied))
 	}
 	var defaults int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM vrfs WHERE is_default`).Scan(&defaults); err != nil || defaults != 1 {

@@ -1,6 +1,6 @@
 # ADR-0007: M4 Redfish onboarding scope, trust policy and onboarding jobs
 
-Status: Proposed (deviation from plan sections 7.2, 8.1 and 8.4 wording, written before implementation)
+Status: Accepted (deviation from plan sections 7.2, 8.1 and 8.4 wording, written before implementation)
 
 ## Context
 
