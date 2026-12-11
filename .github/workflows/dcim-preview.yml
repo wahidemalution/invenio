@@ -29,7 +29,8 @@ jobs:
           npx --yes shadcn@latest add login-01 sidebar card button badge input separator table select chart progress sheet --yes --overwrite
           cp ../mockups/shadcn-dcim/v2/page.tsx src/app/page.tsx
           rm -rf src/app/login
-          npm install lucide-react recharts
+          npm install lucide-react recharts tw-animate-css shadcn tailwindcss @tailwindcss/postcss
+          printf '%s\n' 'export default { plugins: { "@tailwindcss/postcss": {} } };' > postcss.config.mjs
           cat > next.config.ts <<'EOF'
           import type { NextConfig } from "next";
           const nextConfig: NextConfig = {
@@ -40,7 +41,7 @@ jobs:
           };
           export default nextConfig;
           EOF
-          npm run build
+          npm run build -- --webpack
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dcim-preview-build/out
