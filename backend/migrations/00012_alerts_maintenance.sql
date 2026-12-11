@@ -96,8 +96,16 @@ BEGIN
   RETURN NULL;
 END $$;
 -- +goose StatementEnd
-CREATE TRIGGER alerts_notify AFTER INSERT OR UPDATE ON alerts FOR EACH ROW EXECUTE FUNCTION dcim_notify_alert();
-CREATE TRIGGER bmc_snapshots_notify AFTER INSERT OR UPDATE ON bmc_snapshots FOR EACH ROW EXECUTE FUNCTION dcim_notify_snapshot();
+-- Only changes a viewer would see notify; repeated evaluations and polls
+-- with the same result stay quiet.
+CREATE TRIGGER alerts_notify_insert AFTER INSERT ON alerts FOR EACH ROW EXECUTE FUNCTION dcim_notify_alert();
+CREATE TRIGGER alerts_notify_update AFTER UPDATE ON alerts FOR EACH ROW
+  WHEN ((OLD.status, OLD.severity, OLD.suppressed_by, OLD.title) IS DISTINCT FROM (NEW.status, NEW.severity, NEW.suppressed_by, NEW.title))
+  EXECUTE FUNCTION dcim_notify_alert();
+CREATE TRIGGER bmc_snapshots_notify_insert AFTER INSERT ON bmc_snapshots FOR EACH ROW EXECUTE FUNCTION dcim_notify_snapshot();
+CREATE TRIGGER bmc_snapshots_notify_update AFTER UPDATE ON bmc_snapshots FOR EACH ROW
+  WHEN ((OLD.data, OLD.completeness, OLD.error_code) IS DISTINCT FROM (NEW.data, NEW.completeness, NEW.error_code))
+  EXECUTE FUNCTION dcim_notify_snapshot();
 
 REVOKE ALL ON maintenance_windows, alerts, alert_history, alert_settings FROM dcim_api, dcim_worker, dcim_collector;
 REVOKE ALL ON SEQUENCE alert_history_id_seq FROM dcim_api, dcim_worker, dcim_collector;
@@ -116,7 +124,8 @@ GRANT SELECT ON bmc_snapshots, hardware_components, collector_heartbeats, sites,
 -- already may read.
 
 -- +goose Down
-DROP TRIGGER bmc_snapshots_notify ON bmc_snapshots;
+DROP TRIGGER bmc_snapshots_notify_insert ON bmc_snapshots;
+DROP TRIGGER bmc_snapshots_notify_update ON bmc_snapshots;
 DROP TABLE alert_history, alerts, alert_settings, maintenance_windows;
 DROP FUNCTION dcim_notify_alert();
 DROP FUNCTION dcim_notify_snapshot();

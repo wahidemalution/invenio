@@ -195,6 +195,7 @@ func runBackground(ctx context.Context, cfg *config.Config, log *slog.Logger, ro
 		mopt.Owner = hostOwner()
 		mopt.RawRetention = cfg.MetricsRawRetention
 		bg.Go(func() { _ = collector.NewMaintainer(pool, log, mopt).Run(ctx) })
+		bg.Go(func() { _ = collector.NewAlertEvaluator(pool, log, collector.DefaultAlertOptions()).Run(ctx) })
 	}
 
 	const interval = 15 * time.Second

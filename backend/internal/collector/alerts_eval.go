@@ -1,0 +1,469 @@
+package collector
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"invenio/backend/internal/alerts"
+	"invenio/backend/internal/monitoring"
+	"invenio/backend/internal/store"
+)
+
+// AlertOptions configures the worker's alert evaluation (ADR-0009).
+type AlertOptions struct {
+	Every time.Duration
+	Now   func() time.Time
+}
+
+func DefaultAlertOptions() AlertOptions {
+	return AlertOptions{Every: 30 * time.Second, Now: time.Now}
+}
+
+// AlertEvaluator turns the stored monitoring state into alerts. Each run
+// is idempotent and holds a transaction-scoped advisory lock, so only one
+// worker evaluates at a time.
+type AlertEvaluator struct {
+	pool *pgxpool.Pool
+	log  *slog.Logger
+	opt  AlertOptions
+}
+
+func NewAlertEvaluator(pool *pgxpool.Pool, log *slog.Logger, opt AlertOptions) *AlertEvaluator {
+	if opt.Now == nil {
+		opt.Now = time.Now
+	}
+	if opt.Every <= 0 {
+		opt.Every = 30 * time.Second
+	}
+	return &AlertEvaluator{pool: pool, log: log, opt: opt}
+}
+
+func (e *AlertEvaluator) Run(ctx context.Context) error {
+	t := time.NewTicker(e.opt.Every)
+	defer t.Stop()
+	for {
+		if err := e.RunOnce(ctx); err != nil && ctx.Err() == nil {
+			e.log.Warn("alert evaluation failed", slog.String("error", err.Error()))
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+		}
+	}
+}
+
+func (e *AlertEvaluator) RunOnce(ctx context.Context) error {
+	return pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+		q := store.New(tx)
+		locked, err := q.TryAlertLock(ctx)
+		if err != nil || !locked {
+			return err
+		}
+		conds, err := e.conditions(ctx, q)
+		if err != nil {
+			return err
+		}
+		if err := e.apply(ctx, q, conds); err != nil {
+			return err
+		}
+		return e.suppress(ctx, q)
+	})
+}
+
+// builtinAlertSettings mirror the column defaults of alert_settings, used
+// when the default row is missing.
+var builtinAlertSettings = store.AlertSetting{InletWarnC: 35, InletCritC: 40, InletHysteresisC: 2,
+	UnreachableAttempts: 3, CollectorOfflineS: 60, PollLagS: 120}
+
+func keyOf(rule string, ep *uuid.UUID, scope string) string {
+	if ep == nil {
+		return rule + "||" + scope
+	}
+	return rule + "|" + ep.String() + "|" + scope
+}
+
+// merge keeps one condition per key: bad over healthy over unknown (two
+// component rows can share a slot after a replacement).
+func merge(m map[string]alerts.Condition, order *[]string, c alerts.Condition) {
+	k := keyOf(c.Key.Rule, c.Key.EndpointID, c.Key.Scope)
+	old, ok := m[k]
+	if !ok {
+		*order = append(*order, k)
+		m[k] = c
+		return
+	}
+	rank := func(s alerts.State) int {
+		switch s {
+		case alerts.Bad:
+			return 2
+		case alerts.Healthy:
+			return 1
+		}
+		return 0
+	}
+	if rank(c.State) > rank(old.State) {
+		m[k] = c
+	}
+}
+
+func (e *AlertEvaluator) conditions(ctx context.Context, q *store.Queries) ([]alerts.Condition, error) {
+	now := e.opt.Now().UTC()
+	set, err := q.DefaultAlertSettings(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		set, err = builtinAlertSettings, nil // the migration's defaults
+	}
+	if err != nil {
+		return nil, err
+	}
+	m := map[string]alerts.Condition{}
+	var order []string
+	add := func(c alerts.Condition) { merge(m, &order, c) }
+
+	// Global: collector heartbeat and poll lag.
+	ci, err := q.AlertCollectorInputs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	collectorDown := ci.Monitored > 0 && now.Sub(ci.LastCollectorSeen) > time.Duration(set.CollectorOfflineS)*time.Second
+	c := alerts.Condition{Key: alerts.Key{Rule: "collector_offline"}, Severity: "critical", Title: "Collector tidak aktif",
+		ObservedAt: now, Evidence: map[string]any{"monitored_endpoints": ci.Monitored}}
+	if collectorDown {
+		c.State = alerts.Bad
+		if !ci.LastCollectorSeen.Equal(time.Unix(0, 0)) {
+			c.Evidence["last_seen_at"] = ci.LastCollectorSeen
+		}
+	} else {
+		c.State = alerts.Healthy
+	}
+	add(c)
+	lag := now.Sub(ci.OldestDue)
+	c = alerts.Condition{Key: alerts.Key{Rule: "poll_lag"}, Severity: "warning", Title: "Polling tertunda", ObservedAt: now,
+		Evidence: map[string]any{"lag_seconds": int(lag.Seconds())}}
+	switch {
+	case collectorDown:
+		c.State = alerts.Unknown // the parent alert covers it
+	case lag > time.Duration(set.PollLagS)*time.Second:
+		c.State = alerts.Bad
+	default:
+		c.State = alerts.Healthy
+	}
+	add(c)
+
+	eps, err := q.AlertEndpointInputs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range eps {
+		ep, site, dev := ptr(r.EndpointID), ptr(r.SiteID), ptr(r.DeviceID)
+		base := func(rule, sev, title string) alerts.Condition {
+			return alerts.Condition{Key: alerts.Key{Rule: rule, EndpointID: ep}, Severity: sev, Title: title,
+				SiteID: site, DeviceID: dev, Evidence: map[string]any{"device": r.DeviceName}}
+		}
+		fresh := monitoring.Freshness(r.LastSuccessAt, "state", now) == monitoring.Fresh
+		healthyAt := func(c alerts.Condition) alerts.Condition {
+			if fresh && r.ErrorCode == nil {
+				c.State, c.ObservedAt = alerts.Healthy, *r.LastSuccessAt
+			}
+			return c
+		}
+		conn := ""
+		if r.Connectivity != nil {
+			conn = *r.Connectivity
+		}
+		attempt := now
+		if r.LastAttemptAt != nil {
+			attempt = *r.LastAttemptAt
+		}
+		for _, x := range []struct{ rule, conn, title string }{
+			{"bmc_auth_failed", "auth_failed", "Kredensial BMC ditolak"},
+			{"bmc_tls_failed", "tls_failed", "Sertifikat BMC tidak cocok"},
+		} {
+			c := base(x.rule, "critical", x.title+": "+r.DeviceName)
+			if conn == x.conn {
+				c.State, c.ObservedAt = alerts.Bad, attempt
+			} else {
+				c = healthyAt(c)
+			}
+			add(c)
+		}
+		c := base("bmc_unreachable", "critical", "BMC tidak menjawab: "+r.DeviceName)
+		c.Evidence["consecutive_failures"] = r.Failures
+		switch {
+		case collectorDown:
+		case r.ErrorCode != nil && *r.ErrorCode == "unreachable" && r.Failures >= set.UnreachableAttempts:
+			c.State, c.ObservedAt = alerts.Bad, attempt
+		default:
+			c = healthyAt(c)
+		}
+		add(c)
+		c = base("data_stale", "warning", "Data basi: "+r.DeviceName)
+		if r.LastSuccessAt != nil {
+			c.Evidence["last_success_at"] = *r.LastSuccessAt
+		}
+		paused := r.PausedUntil != nil && r.PausedUntil.After(now)
+		switch {
+		case collectorDown, paused, conn == "unreachable", conn == "auth_failed", conn == "tls_failed":
+			// Unknown: a parent or the endpoint's own alert names the cause.
+		case fresh:
+			c.State, c.ObservedAt = alerts.Healthy, *r.LastSuccessAt
+		case r.LastSuccessAt != nil:
+			c.State, c.ObservedAt = alerts.Bad, attempt
+		}
+		add(c)
+	}
+
+	comps, err := q.AlertComponentInputs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range comps {
+		ep, site, dev := ptr(r.EndpointID), ptr(r.SiteID), ptr(r.DeviceID)
+		fresh := monitoring.Freshness(r.GroupSuccessAt, "components", now) == monitoring.Fresh
+		scope := r.Category + ":" + r.SlotKey
+		ev := map[string]any{"device": r.DeviceName, "category": r.Category, "slot": r.SlotKey, "uri": r.ResourceUri,
+			"health": r.Health, "presence": r.Presence, "last_seen_at": r.LastSeenAt}
+		if r.Serial != nil {
+			ev["serial"] = *r.Serial
+		}
+		if r.StateRaw != nil {
+			ev["state_raw"] = *r.StateRaw
+		}
+		if r.GroupSuccessAt != nil {
+			ev["observed_at"] = *r.GroupSuccessAt
+		}
+		mk := func(rule, sev, title string) alerts.Condition {
+			return alerts.Condition{Key: alerts.Key{Rule: rule, EndpointID: ep, Scope: scope}, Severity: sev,
+				Title: title + ": " + r.DeviceName + " " + r.SlotKey, SiteID: site, DeviceID: dev, Evidence: ev}
+		}
+		var at time.Time
+		if r.GroupSuccessAt != nil {
+			at = *r.GroupSuccessAt
+		}
+		retired := r.RetiredAt != nil
+		crit := mk("component_critical", "critical", "Komponen kritis")
+		warn := mk("component_warning", "warning", "Komponen peringatan")
+		miss := mk("component_missing", "warning", "Komponen diduga hilang")
+		if fresh {
+			crit.ObservedAt, warn.ObservedAt, miss.ObservedAt = at, at, at
+			switch {
+			case retired:
+				crit.State, warn.State, miss.State = alerts.Healthy, alerts.Healthy, alerts.Healthy
+			case r.Health == "critical":
+				crit.State, warn.State = alerts.Bad, alerts.Healthy // escalated: the critical alert carries it
+			case r.Health == "warning":
+				crit.State, warn.State = alerts.Healthy, alerts.Bad
+			case r.Health == "ok":
+				crit.State, warn.State = alerts.Healthy, alerts.Healthy
+			}
+			if !retired {
+				switch {
+				case r.SuspectedMissing:
+					miss.State = alerts.Bad
+				case r.Presence == "present":
+					miss.State = alerts.Healthy
+				}
+			}
+		} else if r.SuspectedMissing && !retired {
+			// Suspected missing is itself the result of complete runs.
+			miss.State, miss.ObservedAt = alerts.Bad, r.LastSeenAt
+		}
+		add(crit)
+		add(warn)
+		add(miss)
+	}
+
+	inlet, err := q.AlertInletSamples(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := 0; i < len(inlet); {
+		j := i
+		for j < len(inlet) && inlet[j].EndpointID == inlet[i].EndpointID && inlet[j].Scope == inlet[i].Scope {
+			j++
+		}
+		e.inletCondition(add, inlet[i:j], set, now)
+		i = j
+	}
+
+	out := make([]alerts.Condition, 0, len(order))
+	for _, k := range order {
+		out = append(out, m[k])
+	}
+	return out, nil
+}
+
+// inletCondition: rows are one sensor's samples, newest first.
+func (e *AlertEvaluator) inletCondition(add func(alerts.Condition), rows []store.AlertInletSamplesRow, set store.AlertSetting, now time.Time) {
+	r0 := rows[0]
+	var vals []float64
+	var times []time.Time
+	for _, r := range rows {
+		if r.Quality != "ok" || r.Value == nil || monitoring.Freshness(&r.SampleAt, "telemetry", now) != monitoring.Fresh {
+			break // consecutive fresh valid samples only
+		}
+		vals, times = append(vals, *r.Value), append(times, r.SampleAt)
+		if len(vals) == 3 {
+			break
+		}
+	}
+	c := alerts.Condition{Key: alerts.Key{Rule: "inlet_temperature", EndpointID: ptr(r0.EndpointID), Scope: r0.Scope},
+		SiteID: ptr(r0.SiteID), DeviceID: ptr(r0.DeviceID), Severity: "warning",
+		Title: fmt.Sprintf("Suhu inlet tinggi: %s", r0.DeviceName),
+		Evidence: map[string]any{"device": r0.DeviceName, "sensor": r0.Scope, "source": r0.SourcePath, "values_c": vals,
+			"warn_c": set.InletWarnC, "crit_c": set.InletCritC}}
+	if len(vals) == 0 {
+		add(c)
+		return
+	}
+	c.ObservedAt = times[0]
+	above := func(th float64) bool {
+		if len(vals) < 3 {
+			return false
+		}
+		for _, v := range vals {
+			if v < th {
+				return false
+			}
+		}
+		return true
+	}
+	switch {
+	case above(set.InletCritC):
+		c.State, c.Severity = alerts.Bad, "critical"
+	case above(set.InletWarnC):
+		c.State = alerts.Bad
+	case vals[0] < set.InletWarnC-set.InletHysteresisC:
+		c.State = alerts.Healthy
+	}
+	add(c)
+}
+
+func (e *AlertEvaluator) apply(ctx context.Context, q *store.Queries, conds []alerts.Condition) error {
+	active, err := q.ActiveAlerts(ctx)
+	if err != nil {
+		return err
+	}
+	byKey := map[string]store.Alert{}
+	for _, a := range active {
+		byKey[keyOf(a.Rule, a.EndpointID, a.Scope)] = a
+	}
+	for _, c := range conds {
+		row, has := byKey[keyOf(c.Key.Rule, c.Key.EndpointID, c.Key.Scope)]
+		var act *alerts.Active
+		if has {
+			act = &alerts.Active{Status: row.Status, Severity: row.Severity, HealthyStreak: int(row.HealthyStreak), LastObservedAt: row.LastObservedAt}
+		}
+		d := alerts.Decide(act, c)
+		var observed *time.Time
+		if !c.ObservedAt.IsZero() {
+			observed = ptr(c.ObservedAt.UTC())
+		}
+		switch d.Action {
+		case alerts.Open:
+			ev, err := json.Marshal(c.Evidence)
+			if err != nil {
+				return err
+			}
+			id, err := q.InsertAlert(ctx, store.InsertAlertParams{Rule: c.Key.Rule, SiteID: c.SiteID, EndpointID: c.Key.EndpointID,
+				DeviceID: c.DeviceID, Scope: c.Key.Scope, Severity: c.Severity, Title: c.Title, Evidence: ev, LastObservedAt: observed})
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if err := q.InsertAlertHistory(ctx, store.InsertAlertHistoryParams{AlertID: id, Kind: "opened"}); err != nil {
+				return err
+			}
+		case alerts.Touch:
+			ev, err := json.Marshal(c.Evidence)
+			if err != nil {
+				return err
+			}
+			if err := q.TouchAlert(ctx, store.TouchAlertParams{ID: row.ID, LastObservedAt: observed, Severity: c.Severity, Title: c.Title, Evidence: ev}); err != nil {
+				return err
+			}
+			if c.Severity != row.Severity {
+				note := row.Severity + " -> " + c.Severity
+				if err := q.InsertAlertHistory(ctx, store.InsertAlertHistoryParams{AlertID: row.ID, Kind: "severity_changed", Note: &note}); err != nil {
+					return err
+				}
+			}
+		case alerts.Count:
+			if err := q.CountAlertHealthy(ctx, store.CountAlertHealthyParams{ID: row.ID, HealthyStreak: int32(d.HealthyStreak), LastObservedAt: observed}); err != nil {
+				return err
+			}
+		case alerts.Resolve:
+			n, err := q.ResolveAlertAuto(ctx, store.ResolveAlertAutoParams{ID: row.ID, HealthyStreak: int32(d.HealthyStreak), LastObservedAt: observed})
+			if err != nil {
+				return err
+			}
+			if n == 1 {
+				if err := q.InsertAlertHistory(ctx, store.InsertAlertHistoryParams{AlertID: row.ID, Kind: "resolved"}); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// suppress marks active alerts covered by a maintenance window now and
+// clears the mark when no window covers them. Global alerts are never
+// suppressed.
+func (e *AlertEvaluator) suppress(ctx context.Context, q *store.Queries) error {
+	wins, err := q.ActiveMaintenance(ctx)
+	if err != nil {
+		return err
+	}
+	active, err := q.ActiveAlerts(ctx)
+	if err != nil {
+		return err
+	}
+	for _, a := range active {
+		var win *uuid.UUID
+		if a.SiteID != nil {
+			for _, w := range wins {
+				if w.SiteID != *a.SiteID {
+					continue
+				}
+				if w.DeviceIds == nil || (a.DeviceID != nil && containsID(w.DeviceIds, *a.DeviceID)) {
+					win = ptr(w.ID)
+					break
+				}
+			}
+		}
+		if (win == nil) == (a.SuppressedBy == nil) && (win == nil || *win == *a.SuppressedBy) {
+			continue
+		}
+		if err := q.SetAlertSuppression(ctx, store.SetAlertSuppressionParams{ID: a.ID, WindowID: win}); err != nil {
+			return err
+		}
+		kind := "suppressed"
+		if win == nil {
+			kind = "unsuppressed"
+		}
+		if err := q.InsertAlertHistory(ctx, store.InsertAlertHistoryParams{AlertID: a.ID, Kind: kind}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func containsID(ids []uuid.UUID, id uuid.UUID) bool {
+	for _, x := range ids {
+		if x == id {
+			return true
+		}
+	}
+	return false
+}

@@ -94,6 +94,213 @@ func (q *Queries) ActiveMaintenance(ctx context.Context) ([]ActiveMaintenanceRow
 	return items, nil
 }
 
+const alertCollectorInputs = `-- name: AlertCollectorInputs :one
+SELECT COALESCE((SELECT max(last_seen_at) FROM collector_heartbeats WHERE role = 'collector'), 'epoch'::timestamptz)::timestamptz AS last_collector_seen,
+  (SELECT count(*) FROM bmc_endpoints WHERE status = 'ready' AND monitoring_enabled AND archived_at IS NULL)::integer AS monitored,
+  COALESCE((SELECT min(s.next_due_at) FROM poll_schedules s JOIN bmc_endpoints e ON e.id = s.endpoint_id
+    WHERE (s.lease_expires_at IS NULL OR s.lease_expires_at < now())
+      AND (s.paused_until IS NULL OR s.paused_until <= now())
+      AND e.status = 'ready' AND e.monitoring_enabled AND e.archived_at IS NULL), now())::timestamptz AS oldest_due
+`
+
+type AlertCollectorInputsRow struct {
+	LastCollectorSeen time.Time `json:"last_collector_seen"`
+	Monitored         int32     `json:"monitored"`
+	OldestDue         time.Time `json:"oldest_due"`
+}
+
+// 'epoch' means no collector was ever seen; now() means nothing is due.
+func (q *Queries) AlertCollectorInputs(ctx context.Context) (AlertCollectorInputsRow, error) {
+	row := q.db.QueryRow(ctx, alertCollectorInputs)
+	var i AlertCollectorInputsRow
+	err := row.Scan(&i.LastCollectorSeen, &i.Monitored, &i.OldestDue)
+	return i, err
+}
+
+const alertComponentInputs = `-- name: AlertComponentInputs :many
+SELECT c.id, c.endpoint_id, c.site_id, c.device_id, d.name AS device_name, c.category, c.slot_key, c.resource_uri,
+  c.serial, c.health, c.state_raw, c.presence, c.suspected_missing, c.last_seen_at, c.retired_at,
+  s.last_success_at AS group_success_at
+FROM hardware_components c
+JOIN bmc_endpoints e ON e.id = c.endpoint_id
+JOIN devices d ON d.id = c.device_id
+LEFT JOIN bmc_snapshots s ON s.endpoint_id = c.endpoint_id AND s.grp = 'components'
+WHERE e.status = 'ready' AND e.monitoring_enabled AND e.archived_at IS NULL
+  AND (c.retired_at IS NULL OR c.retired_at > now() - interval '1 day')
+ORDER BY c.endpoint_id, c.category, c.slot_key, c.id
+`
+
+type AlertComponentInputsRow struct {
+	ID               uuid.UUID  `json:"id"`
+	EndpointID       uuid.UUID  `json:"endpoint_id"`
+	SiteID           uuid.UUID  `json:"site_id"`
+	DeviceID         uuid.UUID  `json:"device_id"`
+	DeviceName       string     `json:"device_name"`
+	Category         string     `json:"category"`
+	SlotKey          string     `json:"slot_key"`
+	ResourceUri      string     `json:"resource_uri"`
+	Serial           *string    `json:"serial"`
+	Health           string     `json:"health"`
+	StateRaw         *string    `json:"state_raw"`
+	Presence         string     `json:"presence"`
+	SuspectedMissing bool       `json:"suspected_missing"`
+	LastSeenAt       time.Time  `json:"last_seen_at"`
+	RetiredAt        *time.Time `json:"retired_at"`
+	GroupSuccessAt   *time.Time `json:"group_success_at"`
+}
+
+// Components of polled endpoints, with the components group's last good read.
+func (q *Queries) AlertComponentInputs(ctx context.Context) ([]AlertComponentInputsRow, error) {
+	rows, err := q.db.Query(ctx, alertComponentInputs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AlertComponentInputsRow
+	for rows.Next() {
+		var i AlertComponentInputsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EndpointID,
+			&i.SiteID,
+			&i.DeviceID,
+			&i.DeviceName,
+			&i.Category,
+			&i.SlotKey,
+			&i.ResourceUri,
+			&i.Serial,
+			&i.Health,
+			&i.StateRaw,
+			&i.Presence,
+			&i.SuspectedMissing,
+			&i.LastSeenAt,
+			&i.RetiredAt,
+			&i.GroupSuccessAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const alertEndpointInputs = `-- name: AlertEndpointInputs :many
+
+SELECT e.id AS endpoint_id, e.site_id, e.device_id, d.name AS device_name, e.connectivity,
+  s.observed_at, s.last_success_at, s.last_attempt_at, s.error_code,
+  COALESCE(p.failures, 0)::integer AS failures, p.paused_until
+FROM bmc_endpoints e
+JOIN devices d ON d.id = e.device_id
+LEFT JOIN bmc_snapshots s ON s.endpoint_id = e.id AND s.grp = 'state'
+LEFT JOIN poll_schedules p ON p.endpoint_id = e.id AND p.grp = 'state'
+WHERE e.status = 'ready' AND e.monitoring_enabled AND e.archived_at IS NULL
+ORDER BY e.id
+`
+
+type AlertEndpointInputsRow struct {
+	EndpointID    uuid.UUID  `json:"endpoint_id"`
+	SiteID        uuid.UUID  `json:"site_id"`
+	DeviceID      uuid.UUID  `json:"device_id"`
+	DeviceName    string     `json:"device_name"`
+	Connectivity  *string    `json:"connectivity"`
+	ObservedAt    *time.Time `json:"observed_at"`
+	LastSuccessAt *time.Time `json:"last_success_at"`
+	LastAttemptAt *time.Time `json:"last_attempt_at"`
+	ErrorCode     *string    `json:"error_code"`
+	Failures      int32      `json:"failures"`
+	PausedUntil   *time.Time `json:"paused_until"`
+}
+
+// ---- rule inputs (dcim_worker) ----
+// Every endpoint that should be polled, with its state group.
+func (q *Queries) AlertEndpointInputs(ctx context.Context) ([]AlertEndpointInputsRow, error) {
+	rows, err := q.db.Query(ctx, alertEndpointInputs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AlertEndpointInputsRow
+	for rows.Next() {
+		var i AlertEndpointInputsRow
+		if err := rows.Scan(
+			&i.EndpointID,
+			&i.SiteID,
+			&i.DeviceID,
+			&i.DeviceName,
+			&i.Connectivity,
+			&i.ObservedAt,
+			&i.LastSuccessAt,
+			&i.LastAttemptAt,
+			&i.ErrorCode,
+			&i.Failures,
+			&i.PausedUntil,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const alertInletSamples = `-- name: AlertInletSamples :many
+SELECT m.endpoint_id, m.site_id, e.device_id, d.name AS device_name, m.scope, m.value, m.quality, m.sample_at, m.source_path
+FROM metric_samples m
+JOIN bmc_endpoints e ON e.id = m.endpoint_id
+JOIN devices d ON d.id = e.device_id
+WHERE m.metric_key = 'temperature_c' AND m.role = 'inlet' AND m.sample_at > now() - interval '15 minutes'
+  AND e.status = 'ready' AND e.monitoring_enabled AND e.archived_at IS NULL
+ORDER BY m.endpoint_id, m.scope, m.sample_at DESC
+`
+
+type AlertInletSamplesRow struct {
+	EndpointID uuid.UUID `json:"endpoint_id"`
+	SiteID     uuid.UUID `json:"site_id"`
+	DeviceID   uuid.UUID `json:"device_id"`
+	DeviceName string    `json:"device_name"`
+	Scope      string    `json:"scope"`
+	Value      *float64  `json:"value"`
+	Quality    string    `json:"quality"`
+	SampleAt   time.Time `json:"sample_at"`
+	SourcePath string    `json:"source_path"`
+}
+
+// Recent inlet temperature samples, newest first per sensor.
+func (q *Queries) AlertInletSamples(ctx context.Context) ([]AlertInletSamplesRow, error) {
+	rows, err := q.db.Query(ctx, alertInletSamples)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AlertInletSamplesRow
+	for rows.Next() {
+		var i AlertInletSamplesRow
+		if err := rows.Scan(
+			&i.EndpointID,
+			&i.SiteID,
+			&i.DeviceID,
+			&i.DeviceName,
+			&i.Scope,
+			&i.Value,
+			&i.Quality,
+			&i.SampleAt,
+			&i.SourcePath,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countAlertHealthy = `-- name: CountAlertHealthy :exec
 UPDATE alerts SET healthy_streak = $1, last_observed_at = $2, updated_at = now()
 WHERE id = $3 AND status <> 'resolved'
@@ -245,4 +452,15 @@ func (q *Queries) TouchAlert(ctx context.Context, arg TouchAlertParams) error {
 		arg.ID,
 	)
 	return err
+}
+
+const tryAlertLock = `-- name: TryAlertLock :one
+SELECT pg_try_advisory_xact_lock(7230001) AS locked
+`
+
+func (q *Queries) TryAlertLock(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, tryAlertLock)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
 }
