@@ -74,12 +74,13 @@ less machinery.
    fallback for screen readers, gaps drawn as breaks (never a line across
    missing data), and min/avg/max per bucket.
 8. **Metrics API.** `GET /devices/{id}/metrics?key&scope&range` with range
-   `1h|6h|24h|7d|30d`: raw samples for 1 h and 6 h, 5-minute rollups for
-   24 h, hourly rollups for 7 d and 30 d (at most 720 buckets). Each bucket
-   carries count, min, max, avg and covered seconds; the response carries
-   energy (estimated kWh, covered seconds, expected seconds, coverage %) for
-   `power_consumed_w`. The current, not-yet-rolled bucket is computed from
-   raw samples.
+   `1h|6h|24h|7d|30d`. Raw samples are kept 14 days, so 1 h and 6 h return
+   raw points, 24 h and 7 d return 5-minute and 1-hour buckets computed from
+   raw samples (at most 288 and 168 buckets; the current bucket is always
+   included), and 30 d returns the stored hourly rollups (ending at the last
+   closed hour). Each bucket carries count, min, max, avg and covered
+   seconds. For `power_consumed_w` the response carries energy: estimated
+   kWh, covered seconds, expected seconds and coverage %.
 9. **Aggregates (T36).** Site and rack power is the sum of the latest fresh
    `power_consumed_w` device-aggregate reading (scope `''`) of each device,
    one reading per device, with coverage `fresh / monitored / total`.
