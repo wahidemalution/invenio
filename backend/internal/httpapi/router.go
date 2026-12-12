@@ -40,6 +40,8 @@ type Deps struct {
 	// BMCSealer encrypts BMC credentials with the public key only; the API
 	// can never decrypt them (ADR-0004).
 	BMCSealer secrets.KeyWrapper
+	// Shutdown ends open event streams when the process stops; nil: never.
+	Shutdown context.Context
 }
 
 type api struct {
@@ -48,6 +50,7 @@ type api struct {
 	loginIP     *limiter
 	mfaAttempts *limiter
 	sensitive   *limiter
+	hub         *eventHub
 }
 
 func NewRouter(d Deps) http.Handler {
@@ -65,6 +68,7 @@ func NewRouter(d Deps) http.Handler {
 		loginIP:     newLimiter(10, time.Minute),
 		mfaAttempts: newLimiter(5, 15*time.Minute),
 		sensitive:   newLimiter(10, 15*time.Minute),
+		hub:         newEventHub(d.Pool, d.Log),
 	}
 
 	r.Route("/api/v1", func(api chi.Router) {
@@ -226,6 +230,17 @@ func (a *api) mount(r chi.Router) {
 			r.Get("/monitoring/events", a.listMonitoringEvents)
 			r.Get("/monitoring/health", a.listMonitoringHealth)
 			r.Get("/monitoring/collector", a.getCollectorStatus)
+			r.Get("/monitoring/power", a.getMonitoringPower)
+			r.Get("/devices/{deviceID}/metrics", a.getDeviceMetrics)
+			r.Get("/overview", a.getOverview)
+			r.Get("/events/stream", a.streamEvents)
+			r.Get("/alerts", a.listAlerts)
+			r.Get("/alerts/{alertID}", a.getAlert)
+			r.Post("/alerts/{alertID}/ack", a.ackAlert)
+			r.Post("/alerts/{alertID}/resolve", a.resolveAlert)
+			r.Get("/maintenance-windows", a.listMaintenanceWindows)
+			r.Post("/maintenance-windows", a.createMaintenanceWindow)
+			r.Post("/maintenance-windows/{windowID}/end", a.endMaintenanceWindow)
 
 			r.Get("/ipam/vrfs", a.listVrfs)
 			r.Post("/ipam/vrfs", a.createVrf)

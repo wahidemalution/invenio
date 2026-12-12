@@ -137,6 +137,7 @@ func runAPI(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		BMCSealer:             bmcSealer,
 		AllowedOrigins:        cfg.AllowedOrigins,
 		TrustedProxies:        cfg.TrustedProxyCIDRs,
+		Shutdown:              ctx,
 	})
 	if len(cfg.AllowedOrigins) == 0 {
 		log.Warn("no allowed origins configured; all browser mutations will be rejected (set APP_PUBLIC_URL)")

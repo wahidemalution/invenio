@@ -1,0 +1,290 @@
+//go:build integration
+
+package httpapi
+
+import (
+	"bufio"
+	"math"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+func (e *env) openAlert(site, ep, rule, scope, severity string) string {
+	e.t.Helper()
+	var id string
+	err := e.admin.QueryRow(e.t.Context(), `INSERT INTO alerts (rule, site_id, endpoint_id, device_id, scope, severity, title, evidence)
+		SELECT $1, $2::uuid, e.id, e.device_id, $3, $4, 'Komponen kritis', '{"slot":"DIMM_A1"}' FROM bmc_endpoints e WHERE e.id = $5::uuid
+		RETURNING id`, rule, site, scope, severity, ep).Scan(&id)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.exec(`INSERT INTO alert_history (alert_id, kind) VALUES ($1, 'opened')`, id)
+	return id
+}
+
+func TestAlertAckResolvePermissions(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	l := e.bmcLab(admin, "ALR1")
+	_, ep := e.monitoredDevice(admin, l, "srv-alr1", "192.0.2.71")
+	id := e.openAlert(l.site, ep, "component_critical", "memory:DIMM_A1", "critical")
+	viewer := e.mkUser(admin, "view.alr", "viewer", &l.site)
+	noc := e.mkUser(admin, "noc.alr", "noc_operator", &l.site)
+
+	r := viewer.do("GET", "/alerts", nil)
+	expect(t, r, 200, "")
+	if got := items(t, r); len(got) != 1 || got[0]["status"] != "open" || got[0]["device_name"] != "srv-alr1" {
+		t.Fatalf("%s", r.raw)
+	}
+	expect(t, viewer.do("POST", "/alerts/"+id+"/ack", map[string]any{}), 403, "forbidden")
+	r = noc.do("POST", "/alerts/"+id+"/ack", map[string]any{"note": "Teknisi menuju lokasi"})
+	expect(t, r, 200, "")
+	if r.body["status"] != "acknowledged" || r.body["acknowledged_by"] != "noc.alr" {
+		t.Fatalf("%s", r.raw)
+	}
+	expect(t, noc.do("POST", "/alerts/"+id+"/ack", map[string]any{}), 409, "alert_not_open")
+	expect(t, noc.do("POST", "/alerts/"+id+"/resolve", map[string]any{"reason": ""}), 422, "validation_failed")
+	r = noc.do("POST", "/alerts/"+id+"/resolve", map[string]any{"reason": "DIMM diganti, tiket INC-1"})
+	expect(t, r, 200, "")
+	if r.body["status"] != "resolved" || r.body["resolution"] != "manual" || r.body["resolve_reason"] != "DIMM diganti, tiket INC-1" {
+		t.Fatalf("%s", r.raw)
+	}
+	hist := r.body["history"].([]any)
+	if len(hist) != 3 || hist[1].(map[string]any)["kind"] != "acknowledged" || hist[1].(map[string]any)["note"] != "Teknisi menuju lokasi" {
+		t.Fatalf("history %v", hist)
+	}
+	expect(t, noc.do("POST", "/alerts/"+id+"/resolve", map[string]any{"reason": "lagi"}), 409, "alert_resolved")
+	if n := e.sqlCount(`SELECT count(*) FROM audit_events WHERE action IN ('alert.acknowledged', 'alert.resolved')`); n != 2 {
+		t.Fatalf("audits %d", n)
+	}
+	if got := items(t, viewer.do("GET", "/alerts?status=resolved", nil)); len(got) != 1 {
+		t.Fatal("resolved filter")
+	}
+	if got := items(t, viewer.do("GET", "/alerts", nil)); len(got) != 0 {
+		t.Fatal("resolved alert still active")
+	}
+}
+
+func TestAlertSiteIsolation(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	a := e.bmcLab(admin, "ALRA")
+	b := bmcLab{lab: e.lab(admin, "ALRB"), server: a.server}
+	expect(t, admin.do("POST", "/bmc/management-cidrs", map[string]any{"site_id": b.site, "cidr": "198.51.100.0/24"}), 201, "")
+	_, epA := e.monitoredDevice(admin, a, "srv-ia", "192.0.2.72")
+	_, epB := e.monitoredDevice(admin, b, "srv-ib", "198.51.100.72")
+	idA := e.openAlert(a.site, epA, "component_critical", "memory:DIMM_A1", "critical")
+	e.openAlert(b.site, epB, "component_critical", "memory:DIMM_A1", "critical")
+	e.exec(`INSERT INTO alerts (rule, severity, title) VALUES ('collector_offline', 'critical', 'Collector tidak aktif')`)
+	noc := e.mkUser(admin, "noc.ib", "noc_operator", &b.site)
+	r := noc.do("GET", "/alerts", nil)
+	got := items(t, r)
+	if len(got) != 2 {
+		t.Fatalf("want own site + global: %s", r.raw)
+	}
+	for _, x := range got {
+		if x["site_id"] == a.site {
+			t.Fatalf("leak: %s", r.raw)
+		}
+	}
+	expect(t, noc.do("GET", "/alerts/"+idA, nil), 404, "not_found")
+	expect(t, noc.do("POST", "/alerts/"+idA+"/ack", map[string]any{}), 404, "not_found")
+	if c := noc.do("GET", "/overview", nil); c.body["alerts"].(map[string]any)["critical"].(float64) != 2 {
+		t.Fatalf("overview counts %s", c.raw)
+	}
+}
+
+func TestMaintenanceWindowValidation(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	l := e.bmcLab(admin, "MW1")
+	dev, _ := e.monitoredDevice(admin, l, "srv-mw1", "192.0.2.73")
+	otherDev, _ := admin.device(e.lab(admin, "MW2"), l.server, "srv-mw2")
+	noc := e.mkUser(admin, "noc.mw", "noc_operator", &l.site)
+	viewer := e.mkUser(admin, "view.mw", "viewer", &l.site)
+	now := time.Now().UTC()
+	body := func(start, end time.Time, devs []string) map[string]any {
+		m := map[string]any{"site_id": l.site, "starts_at": start.Format(time.RFC3339), "ends_at": end.Format(time.RFC3339), "reason": "Ganti DIMM rack A01"}
+		if devs != nil {
+			m["device_ids"] = devs
+		}
+		return m
+	}
+	expect(t, viewer.do("POST", "/maintenance-windows", body(now, now.Add(time.Hour), nil)), 403, "forbidden")
+	expect(t, noc.do("POST", "/maintenance-windows", body(now.Add(time.Hour), now, nil)), 422, "validation_failed")
+	expect(t, noc.do("POST", "/maintenance-windows", body(now, now.Add(15*24*time.Hour), nil)), 422, "validation_failed")
+	expect(t, noc.do("POST", "/maintenance-windows", body(now.Add(-2*time.Hour), now.Add(-time.Hour), nil)), 422, "validation_failed")
+	expect(t, noc.do("POST", "/maintenance-windows", body(now, now.Add(time.Hour), []string{otherDev})), 422, "validation_failed")
+	r := noc.do("POST", "/maintenance-windows", body(now, now.Add(time.Hour), []string{dev}))
+	expect(t, r, 201, "")
+	id := str(t, r, "id")
+	if r.body["active"] != true || r.body["created_by"] != "noc.mw" {
+		t.Fatalf("%s", r.raw)
+	}
+	if got := items(t, viewer.do("GET", "/maintenance-windows", nil)); len(got) != 1 {
+		t.Fatal("list")
+	}
+	expect(t, viewer.do("POST", "/maintenance-windows/"+id+"/end", nil), 403, "forbidden")
+	expect(t, noc.do("POST", "/maintenance-windows/"+id+"/end", nil), 204, "")
+	expect(t, noc.do("POST", "/maintenance-windows/"+id+"/end", nil), 409, "window_not_active")
+	if got := items(t, viewer.do("GET", "/maintenance-windows", nil)); len(got) != 0 {
+		t.Fatal("ended window still listed as current")
+	}
+	if n := e.sqlCount(`SELECT count(*) FROM audit_events WHERE action IN ('maintenance.created', 'maintenance.ended')`); n != 2 {
+		t.Fatalf("audits %d", n)
+	}
+}
+
+// T34/T35 through the API: 300 W for 24 h is 7.2 kWh; a 6 h gap is not
+// integrated and lowers coverage.
+func TestMetricsRangeAndEnergy(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	l := e.bmcLab(admin, "MET1")
+	dev, ep := e.monitoredDevice(admin, l, "srv-met1", "192.0.2.74")
+	e.exec(`SELECT monitoring_ensure_partitions_for(current_date - 2), monitoring_ensure_partitions_for(current_date - 1)`)
+	e.exec(`INSERT INTO metric_samples (endpoint_id, site_id, metric_key, scope, value, unit, quality, source_path, sample_at, generation)
+		SELECT $1, $2, 'power_consumed_w', '', 300, 'W', 'ok', '/p', now() - make_interval(secs => g * 60), 1
+		FROM generate_series(0, 1440) g`, ep, l.site)
+	r := admin.do("GET", "/devices/"+dev+"/metrics?key=power_consumed_w&range=24h", nil)
+	expect(t, r, 200, "")
+	en := r.body["energy"].(map[string]any)
+	if kwh := en["kwh"].(float64); math.Abs(kwh-7.2) > 0.02 || en["coverage"].(float64) < 0.99 {
+		t.Fatalf("energy %v", en)
+	}
+	if r.body["resolution"] != "5m" || len(r.body["buckets"].([]any)) < 280 || len(r.body["buckets"].([]any)) > 290 {
+		t.Fatalf("buckets %v %d", r.body["resolution"], len(r.body["buckets"].([]any)))
+	}
+	e.exec(`DELETE FROM metric_samples WHERE endpoint_id = $1 AND sample_at BETWEEN now() - interval '12 hours' AND now() - interval '6 hours'`, ep)
+	r = admin.do("GET", "/devices/"+dev+"/metrics?key=power_consumed_w&range=24h", nil)
+	en = r.body["energy"].(map[string]any)
+	if kwh := en["kwh"].(float64); math.Abs(kwh-5.4) > 0.05 || math.Abs(en["coverage"].(float64)-0.75) > 0.01 {
+		t.Fatalf("gap energy %v", en)
+	}
+	r = admin.do("GET", "/devices/"+dev+"/metrics?key=power_consumed_w&range=1h", nil)
+	if r.body["resolution"] != "raw" || len(r.body["buckets"].([]any)) < 59 {
+		t.Fatalf("raw %s", r.raw[:200])
+	}
+	expect(t, admin.do("GET", "/devices/"+dev+"/metrics?key=power_consumed_w&range=2d", nil), 422, "validation_failed")
+	expect(t, admin.do("GET", "/devices/"+dev+"/metrics?key=voltage", nil), 422, "validation_failed")
+	r = admin.do("GET", "/devices/"+dev+"/metrics", nil)
+	if s := r.body["series"].([]any); len(s) != 1 || s[0].(map[string]any)["key"] != "power_consumed_w" {
+		t.Fatalf("series %s", r.raw)
+	}
+}
+
+// T36: stale or unmonitored servers count in coverage, never as 0 W; one
+// reading per device.
+func TestSitePowerCoverage(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	l := e.bmcLab(admin, "PWR1")
+	_, ep1 := e.monitoredDevice(admin, l, "srv-pw1", "192.0.2.75")
+	_, ep2 := e.monitoredDevice(admin, l, "srv-pw2", "192.0.2.76")
+	admin.device(l.lab, l.server, "srv-pw3") // not monitored
+	admin.device(l.lab, l.server, "srv-pw4")
+	e.exec(`INSERT INTO metric_samples (endpoint_id, site_id, metric_key, scope, value, unit, quality, source_path, sample_at, generation) VALUES
+		($1, $3, 'power_consumed_w', '', 300, 'W', 'ok', '/p', now() - interval '30 seconds', 1),
+		($1, $3, 'power_consumed_w', 'PSU1', 150, 'W', 'ok', '/p', now() - interval '30 seconds', 1),
+		($2, $3, 'power_consumed_w', '', 500, 'W', 'ok', '/p', now() - interval '50 minutes', 1)`, ep1, ep2, l.site)
+	r := admin.do("GET", "/monitoring/power", nil)
+	expect(t, r, 200, "")
+	tot := r.body["total"].(map[string]any)
+	if tot["watts"].(float64) != 300 || tot["fresh"].(float64) != 1 || tot["monitored"].(float64) != 2 || tot["total"].(float64) != 4 {
+		t.Fatalf("total %v", tot)
+	}
+	r = admin.do("GET", "/overview?site_id="+l.site, nil)
+	if p := r.body["power"].(map[string]any); p["watts"].(float64) != 300 || p["fresh"].(float64) != 1 {
+		t.Fatalf("overview power %s", r.raw)
+	}
+	e.exec(`DELETE FROM metric_samples WHERE endpoint_id = $1`, ep1)
+	r = admin.do("GET", "/monitoring/power", nil)
+	if tot := r.body["total"].(map[string]any); tot["watts"] != nil || tot["fresh"].(float64) != 0 {
+		t.Fatalf("no fresh reading must be null: %v", tot)
+	}
+}
+
+func TestStreamSiteScoped(t *testing.T) {
+	old := streamHeartbeat
+	streamHeartbeat = 300 * time.Millisecond
+	t.Cleanup(func() { streamHeartbeat = old })
+	e := setup(t)
+	admin := e.bootstrap()
+	a := e.bmcLab(admin, "SSEA")
+	b := bmcLab{lab: e.lab(admin, "SSEB"), server: a.server}
+	expect(t, admin.do("POST", "/bmc/management-cidrs", map[string]any{"site_id": b.site, "cidr": "198.51.100.0/24"}), 201, "")
+	_, epA := e.monitoredDevice(admin, a, "srv-sa", "192.0.2.77")
+	_, epB := e.monitoredDevice(admin, b, "srv-sb", "198.51.100.77")
+	noc := e.mkUser(admin, "noc.sse", "noc_operator", &b.site)
+
+	req, _ := http.NewRequestWithContext(t.Context(), "GET", e.srv.URL+"/api/v1/events/stream", nil)
+	req.AddCookie(&http.Cookie{Name: SessionCookie, Value: noc.cookie})
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/event-stream") {
+		t.Fatalf("status %d %s", res.StatusCode, res.Header.Get("Content-Type"))
+	}
+	lines := make(chan string, 100)
+	go func() {
+		sc := bufio.NewScanner(res.Body)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+		close(lines)
+	}()
+	time.Sleep(200 * time.Millisecond) // listener attached
+	idA := e.openAlert(a.site, epA, "component_critical", "memory:DIMM_A1", "critical")
+	idB := e.openAlert(b.site, epB, "component_critical", "memory:DIMM_A1", "critical")
+	deadline := time.After(5 * time.Second)
+	sawB := false
+	for !sawB {
+		select {
+		case l, ok := <-lines:
+			if !ok {
+				t.Fatal("stream closed early")
+			}
+			if strings.Contains(l, idA) {
+				t.Fatalf("event of another site leaked: %s", l)
+			}
+			if strings.HasPrefix(l, "data:") && strings.Contains(l, idB) && strings.Contains(l, `"alert.changed"`) {
+				sawB = true
+			}
+		case <-deadline:
+			t.Fatal("no event for own site")
+		}
+	}
+	expect(t, noc.do("POST", "/auth/logout", nil), 204, "")
+	deadline = time.After(5 * time.Second)
+	for {
+		select {
+		case _, ok := <-lines:
+			if !ok {
+				return // closed after the session ended
+			}
+		case <-deadline:
+			t.Fatal("stream still open after logout")
+		}
+	}
+}
+
+// An open stream re-checks its session but must not keep it alive.
+func TestStreamCheckDoesNotExtendIdle(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	e.exec(`UPDATE sessions SET idle_expires_at = now() + interval '3 minutes'`)
+	if _, _, err := e.svc.Check(t.Context(), admin.cookie); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.sqlCount(`SELECT count(*) FROM sessions WHERE idle_expires_at > now() + interval '4 minutes'`); n != 0 {
+		t.Fatal("Check extended the idle window")
+	}
+	expect(t, admin.do("GET", "/auth/me", nil), 200, "")
+	if n := e.sqlCount(`SELECT count(*) FROM sessions WHERE idle_expires_at > now() + interval '4 minutes'`); n != 1 {
+		t.Fatal("a normal request should extend the idle window")
+	}
+}

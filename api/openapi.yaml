@@ -23,6 +23,7 @@ tags:
   - name: ipam
   - name: bmc
   - name: monitoring
+  - name: alerts
   - name: devices
   - name: imports
   - name: users
@@ -1577,6 +1578,177 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CollectorStatus' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/alerts:
+    get:
+      tags: [alerts]
+      operationId: listAlerts
+      summary: Alerts in the caller's monitoring scope (global alerts included), newest first.
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { name: status, in: query, schema: { type: string, enum: [active, resolved, all], default: active } }
+        - { name: severity, in: query, schema: { $ref: '#/components/schemas/AlertSeverity' } }
+        - { name: site_id, in: query, schema: { type: string, format: uuid } }
+        - { name: device_id, in: query, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AlertPage' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/alerts/{alertID}:
+    parameters:
+      - { name: alertID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [alerts]
+      operationId: getAlert
+      summary: One alert with evidence and history.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AlertDetail' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/alerts/{alertID}/ack:
+    parameters:
+      - { name: alertID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [alerts]
+      operationId: ackAlert
+      summary: Acknowledge an open alert (alerts.ack). Evaluation continues. 409 alert_not_open.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AlertAckRequest' }
+      responses:
+        '200':
+          description: Acknowledged.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AlertDetail' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/alerts/{alertID}/resolve:
+    parameters:
+      - { name: alertID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [alerts]
+      operationId: resolveAlert
+      summary: Resolve manually with a reason (alerts.ack). An active fault opens a new alert at the next evaluation. 409 alert_resolved.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AlertResolveRequest' }
+      responses:
+        '200':
+          description: Resolved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AlertDetail' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/maintenance-windows:
+    get:
+      tags: [alerts]
+      operationId: listMaintenanceWindows
+      summary: Maintenance windows in the caller's monitoring scope, latest start first.
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+        - { name: include_past, in: query, schema: { type: boolean, default: false } }
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MaintenanceWindowPage' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [alerts]
+      operationId: createMaintenanceWindow
+      summary: Plan a window for a site or some of its devices (alerts.ack on the site). Alerts stay visible; collection continues.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MaintenanceWindowCreate' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MaintenanceWindow' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/maintenance-windows/{windowID}/end:
+    parameters:
+      - { name: windowID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [alerts]
+      operationId: endMaintenanceWindow
+      summary: End a window now. 409 window_not_active.
+      responses:
+        '204': { description: Ended. }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/devices/{deviceID}/metrics:
+    parameters:
+      - { name: deviceID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [monitoring]
+      operationId: getDeviceMetrics
+      summary: One series over a range, bucketed; energy and coverage for power. Without key, lists the series the device offers.
+      parameters:
+        - { name: key, in: query, schema: { $ref: '#/components/schemas/MetricKey' } }
+        - { name: scope, in: query, schema: { type: string, maxLength: 256, default: '' } }
+        - { name: range, in: query, schema: { $ref: '#/components/schemas/MetricRange' } }
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MetricSeries' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/monitoring/power:
+    get:
+      tags: [monitoring]
+      operationId: getMonitoringPower
+      summary: Monitored server power per site and rack, from fresh device readings only, with coverage.
+      parameters:
+        - { name: site_id, in: query, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PowerSummary' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/overview:
+    get:
+      tags: [monitoring]
+      operationId: getOverview
+      summary: Health, alert and power counts for the caller's monitoring scope.
+      parameters:
+        - { name: site_id, in: query, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Overview' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/events/stream:
+    get:
+      tags: [monitoring]
+      operationId: streamEvents
+      summary: Server-sent events (advisory invalidation). Payload {type, entity_id, site_id, occurred_at}; filtered by monitoring.read scope; type resync means refetch everything; heartbeat comment every 20 s; closes when the session ends.
+      responses:
+        '200':
+          description: text/event-stream.
+          content:
+            text/event-stream:
+              schema: { type: string }
+        default: { $ref: '#/components/responses/Error' }
   /api/v1/bmc/endpoints/{endpointID}:
     parameters:
       - { name: endpointID, in: path, required: true, schema: { type: string, format: uuid } }
@@ -3102,6 +3274,183 @@ components:
         message: { type: string }
         occurred_at: { type: [string, 'null'], format: date-time }
         received_at: { type: string, format: date-time }
+    AlertSeverity: { type: string, enum: [critical, warning] }
+    AlertStatus: { type: string, enum: [open, acknowledged, resolved] }
+    AlertRule:
+      type: string
+      enum: [bmc_unreachable, bmc_auth_failed, bmc_tls_failed, data_stale, component_critical, component_warning,
+        component_missing, inlet_temperature, collector_offline, poll_lag]
+    Alert:
+      type: object
+      required: [id, rule, site_id, device_id, device_name, scope, severity, status, title, opened_at, last_seen_at,
+        acknowledged_at, resolved_at, resolution, suppressed_by]
+      properties:
+        id: { type: string, format: uuid }
+        rule: { $ref: '#/components/schemas/AlertRule' }
+        site_id: { type: [string, 'null'], format: uuid, description: null for global alerts (collector, poll lag). }
+        device_id: { type: [string, 'null'], format: uuid }
+        device_name: { type: [string, 'null'] }
+        scope: { type: string }
+        severity: { $ref: '#/components/schemas/AlertSeverity' }
+        status: { $ref: '#/components/schemas/AlertStatus' }
+        title: { type: string }
+        opened_at: { type: string, format: date-time }
+        last_seen_at: { type: string, format: date-time }
+        acknowledged_at: { type: [string, 'null'], format: date-time }
+        resolved_at: { type: [string, 'null'], format: date-time }
+        resolution: { type: [string, 'null'], enum: [auto, manual, null] }
+        suppressed_by: { type: [string, 'null'], format: uuid, description: Maintenance window that suppresses notification. }
+    AlertPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Alert' } }
+        next_cursor: { type: [string, 'null'] }
+    AlertHistoryEntry:
+      type: object
+      required: [at, kind, actor, note]
+      properties:
+        at: { type: string, format: date-time }
+        kind: { type: string, enum: [opened, acknowledged, resolved, suppressed, unsuppressed, severity_changed] }
+        actor: { type: [string, 'null'] }
+        note: { type: [string, 'null'] }
+    AlertDetail:
+      allOf:
+        - { $ref: '#/components/schemas/Alert' }
+        - type: object
+          required: [evidence, last_observed_at, acknowledged_by, resolved_by, resolve_reason, history]
+          properties:
+            evidence: { type: object, additionalProperties: true }
+            last_observed_at: { type: [string, 'null'], format: date-time }
+            acknowledged_by: { type: [string, 'null'] }
+            resolved_by: { type: [string, 'null'] }
+            resolve_reason: { type: [string, 'null'] }
+            history: { type: array, items: { $ref: '#/components/schemas/AlertHistoryEntry' } }
+    AlertAckRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        note: { type: string, maxLength: 500 }
+    AlertResolveRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 3, maxLength: 500 }
+    MaintenanceWindow:
+      type: object
+      required: [id, site_id, site_name, device_ids, starts_at, ends_at, reason, created_by, created_at, ended_early_at, active, suppressed_alerts]
+      properties:
+        id: { type: string, format: uuid }
+        site_id: { type: string, format: uuid }
+        site_name: { type: string }
+        device_ids: { type: [array, 'null'], items: { type: string, format: uuid }, description: null means the whole site. }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        reason: { type: string }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        ended_early_at: { type: [string, 'null'], format: date-time }
+        active: { type: boolean }
+        suppressed_alerts: { type: integer }
+    MaintenanceWindowPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/MaintenanceWindow' } }
+        next_cursor: { type: [string, 'null'] }
+    MaintenanceWindowCreate:
+      type: object
+      additionalProperties: false
+      required: [site_id, starts_at, ends_at, reason]
+      properties:
+        site_id: { type: string, format: uuid }
+        device_ids: { type: array, items: { type: string, format: uuid }, minItems: 1, maxItems: 500 }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time, description: After starts_at, at most 14 days later, in the future. }
+        reason: { type: string, minLength: 3, maxLength: 500 }
+    MetricKey: { type: string, enum: [power_consumed_w, temperature_c, fan_rpm, fan_percent] }
+    MetricRange: { type: string, enum: ['1h', '6h', '24h', '7d', '30d'], default: '24h' }
+    MetricBucket:
+      type: object
+      required: [start, count, min, max, avg, covered_seconds]
+      properties:
+        start: { type: string, format: date-time }
+        count: { type: integer }
+        min: { type: [number, 'null'] }
+        max: { type: [number, 'null'] }
+        avg: { type: [number, 'null'] }
+        covered_seconds: { type: number }
+    Energy:
+      type: object
+      required: [kwh, covered_seconds, expected_seconds, coverage]
+      properties:
+        kwh: { type: [number, 'null'], description: Estimate (trapezoid rule over fresh samples), not a utility measurement. }
+        covered_seconds: { type: number }
+        expected_seconds: { type: number }
+        coverage: { type: number, description: covered / expected, 0..1. }
+    SeriesInfo:
+      type: object
+      required: [key, scope, role, unit]
+      properties:
+        key: { $ref: '#/components/schemas/MetricKey' }
+        scope: { type: string }
+        role: { type: [string, 'null'] }
+        unit: { type: string }
+    MetricSeries:
+      type: object
+      required: [key, scope, range, resolution, bucket_seconds, from, to, unit, buckets, energy, series]
+      properties:
+        key: { type: [string, 'null'] }
+        scope: { type: string }
+        range: { $ref: '#/components/schemas/MetricRange' }
+        resolution: { type: string, enum: [raw, 5m, 1h] }
+        bucket_seconds: { type: integer, description: Expected spacing; a larger gap between buckets is a gap, never a line. }
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        unit: { type: [string, 'null'] }
+        buckets: { type: array, items: { $ref: '#/components/schemas/MetricBucket' } }
+        energy: { oneOf: [{ $ref: '#/components/schemas/Energy' }, { type: 'null' }] }
+        series: { type: array, items: { $ref: '#/components/schemas/SeriesInfo' } }
+    PowerGroup:
+      type: object
+      required: [id, name, watts, fresh, monitored, total]
+      properties:
+        id: { type: [string, 'null'], format: uuid }
+        name: { type: string }
+        watts: { type: [number, 'null'], description: Sum of fresh readings; null when none is fresh. }
+        fresh: { type: integer }
+        monitored: { type: integer }
+        total: { type: integer, description: Active servers in scope. }
+    PowerSummary:
+      type: object
+      required: [total, sites, racks]
+      properties:
+        total: { $ref: '#/components/schemas/PowerGroup' }
+        sites: { type: array, items: { $ref: '#/components/schemas/PowerGroup' } }
+        racks: { type: array, items: { allOf: [{ $ref: '#/components/schemas/PowerGroup' }, { type: object, required: [site_id], properties: { site_id: { type: string, format: uuid } } }] } }
+    Overview:
+      type: object
+      required: [alerts, power, health]
+      properties:
+        alerts:
+          type: object
+          required: [critical, warning, acknowledged, suppressed]
+          properties:
+            critical: { type: integer }
+            warning: { type: integer }
+            acknowledged: { type: integer }
+            suppressed: { type: integer }
+        power: { $ref: '#/components/schemas/PowerGroup' }
+        health:
+          type: object
+          required: [ok, warning, critical, unknown, stale]
+          properties:
+            ok: { type: integer }
+            warning: { type: integer }
+            critical: { type: integer }
+            unknown: { type: integer }
+            stale: { type: integer }
     HardwareEventPage:
       type: object
       required: [items, next_cursor]

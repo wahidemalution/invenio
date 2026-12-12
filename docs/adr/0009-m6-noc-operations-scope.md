@@ -76,7 +76,7 @@ less machinery.
 8. **Metrics API.** `GET /devices/{id}/metrics?key&scope&range` with range
    `1h|6h|24h|7d|30d`. Raw samples are kept 14 days, so 1 h and 6 h return
    raw points, 24 h and 7 d return 5-minute and 1-hour buckets computed from
-   raw samples (at most 288 and 168 buckets; the current bucket is always
+   raw samples (at most 289 and 169 buckets; the current bucket is always
    included), and 30 d returns the stored hourly rollups (ending at the last
    closed hour). Each bucket carries count, min, max, avg and covered
    seconds. For `power_consumed_w` the response carries energy: estimated

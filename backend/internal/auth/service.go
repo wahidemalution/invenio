@@ -225,6 +225,16 @@ func truncate(s string, n int) string {
 
 // Authenticate resolves a session token into a session and principal.
 func (s *Service) Authenticate(ctx context.Context, token string) (*Session, *Principal, error) {
+	return s.authenticate(ctx, token, true)
+}
+
+// Check validates a session without extending its idle window, for long
+// lived streams: an open tab alone must not keep a session alive.
+func (s *Service) Check(ctx context.Context, token string) (*Session, *Principal, error) {
+	return s.authenticate(ctx, token, false)
+}
+
+func (s *Service) authenticate(ctx context.Context, token string, touch bool) (*Session, *Principal, error) {
 	if token == "" || len(token) > 128 {
 		return nil, nil, ErrSessionInvalid
 	}
@@ -244,7 +254,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Session, *Pr
 	if newIdle.After(row.AbsoluteExpiresAt) {
 		newIdle = row.AbsoluteExpiresAt
 	}
-	if newIdle.Sub(row.IdleExpiresAt) > time.Minute {
+	if touch && newIdle.Sub(row.IdleExpiresAt) > time.Minute {
 		if err := s.q.TouchSession(ctx, store.TouchSessionParams{ID: row.ID, IdleExpiresAt: newIdle}); err != nil {
 			return nil, nil, err
 		}

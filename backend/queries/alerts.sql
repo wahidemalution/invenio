@@ -88,3 +88,129 @@ SELECT COALESCE((SELECT max(last_seen_at) FROM collector_heartbeats WHERE role =
 
 -- name: TryAlertLock :one
 SELECT pg_try_advisory_xact_lock(7230001) AS locked;
+
+-- ---- API (dcim_api) ----
+
+-- name: ListAlerts :many
+SELECT a.id, a.rule, a.site_id, a.endpoint_id, a.device_id, d.name AS device_name, a.scope, a.severity, a.status, a.title,
+  a.opened_at, a.last_seen_at, a.acknowledged_at, a.resolved_at, a.resolution, a.suppressed_by
+FROM alerts a LEFT JOIN devices d ON d.id = a.device_id
+WHERE (a.site_id IS NULL OR sqlc.arg(all_sites)::boolean OR a.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
+  AND (sqlc.narg(site_id)::uuid IS NULL OR a.site_id = sqlc.narg(site_id))
+  AND (sqlc.narg(device_id)::uuid IS NULL OR a.device_id = sqlc.narg(device_id))
+  AND (sqlc.narg(severity)::text IS NULL OR a.severity = sqlc.narg(severity))
+  AND (sqlc.arg(status)::text = 'all' OR (sqlc.arg(status)::text = 'active' AND a.status <> 'resolved')
+       OR (sqlc.arg(status)::text = 'resolved' AND a.status = 'resolved'))
+  AND (a.opened_at, a.id) < (sqlc.arg(after_at)::timestamptz, sqlc.arg(after_id)::uuid)
+ORDER BY a.opened_at DESC, a.id DESC
+LIMIT sqlc.arg(page_limit);
+
+-- name: GetAlert :one
+SELECT a.*, d.name AS device_name, ack.username AS acknowledged_by_name, res.username AS resolved_by_name
+FROM alerts a LEFT JOIN devices d ON d.id = a.device_id
+LEFT JOIN users ack ON ack.id = a.acknowledged_by LEFT JOIN users res ON res.id = a.resolved_by
+WHERE a.id = $1;
+
+-- name: AlertHistory :many
+SELECT h.id, h.at, h.kind, h.note, u.username AS actor
+FROM alert_history h LEFT JOIN users u ON u.id = h.actor_id
+WHERE h.alert_id = $1 ORDER BY h.at, h.id LIMIT 500;
+
+-- name: AckAlert :execrows
+UPDATE alerts SET status = 'acknowledged', acknowledged_by = sqlc.arg(actor), acknowledged_at = now(), updated_at = now()
+WHERE id = sqlc.arg(id) AND status = 'open';
+
+-- name: ResolveAlertManual :execrows
+UPDATE alerts SET status = 'resolved', resolved_by = sqlc.arg(actor), resolved_at = now(), resolution = 'manual',
+  resolve_reason = sqlc.arg(reason), updated_at = now()
+WHERE id = sqlc.arg(id) AND status <> 'resolved';
+
+-- name: AlertCounts :one
+SELECT count(*) FILTER (WHERE severity = 'critical')::integer AS critical,
+  count(*) FILTER (WHERE severity = 'warning')::integer AS warning,
+  count(*) FILTER (WHERE status = 'acknowledged')::integer AS acknowledged,
+  count(*) FILTER (WHERE suppressed_by IS NOT NULL)::integer AS suppressed
+FROM alerts
+WHERE status <> 'resolved'
+  AND (site_id IS NULL OR sqlc.arg(all_sites)::boolean OR site_id = ANY(sqlc.arg(site_ids)::uuid[]))
+  AND (sqlc.narg(site_id)::uuid IS NULL OR site_id = sqlc.narg(site_id));
+
+-- name: ListMaintenanceWindows :many
+SELECT m.id, m.site_id, s.name AS site_name, m.device_ids, m.starts_at, m.ends_at, m.reason, u.username AS created_by_name,
+  m.created_at, m.ended_early_at,
+  (SELECT count(*) FROM alerts a WHERE a.suppressed_by = m.id)::integer AS suppressed_alerts
+FROM maintenance_windows m JOIN sites s ON s.id = m.site_id JOIN users u ON u.id = m.created_by
+WHERE (sqlc.arg(all_sites)::boolean OR m.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
+  AND (sqlc.arg(include_past)::boolean OR (m.ends_at > now() AND m.ended_early_at IS NULL))
+  AND (m.starts_at, m.id) < (sqlc.arg(after_at)::timestamptz, sqlc.arg(after_id)::uuid)
+ORDER BY m.starts_at DESC, m.id DESC
+LIMIT sqlc.arg(page_limit);
+
+-- name: InsertMaintenanceWindow :one
+INSERT INTO maintenance_windows (site_id, device_ids, starts_at, ends_at, reason, created_by)
+VALUES (sqlc.arg(site_id), sqlc.narg(device_ids), sqlc.arg(starts_at), sqlc.arg(ends_at), sqlc.arg(reason), sqlc.arg(created_by))
+RETURNING id;
+
+-- name: GetMaintenanceWindow :one
+SELECT * FROM maintenance_windows WHERE id = $1;
+
+-- name: EndMaintenanceWindow :execrows
+UPDATE maintenance_windows SET ended_early_at = now(), ended_by = sqlc.arg(actor)
+WHERE id = sqlc.arg(id) AND ended_early_at IS NULL AND ends_at > now();
+
+-- Devices of a site that a window may name (all must belong to the site).
+-- name: CountSiteDevices :one
+SELECT count(*)::integer FROM devices WHERE site_id = sqlc.arg(site_id) AND id = ANY(sqlc.arg(ids)::uuid[]);
+
+-- Latest device-aggregate power reading of every server in scope, one per
+-- device, with whether it is monitored (T36). No rack: nil uuid; no
+-- reading: value NULL (sample_at is then meaningless).
+-- name: DevicePowerRows :many
+SELECT d.id AS device_id, d.site_id, s.name AS site_name, COALESCE(rp.rack_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS rack_id, COALESCE(rk.name, '')::text AS rack_name,
+  (e.id IS NOT NULL AND e.status = 'ready' AND e.monitoring_enabled AND e.archived_at IS NULL)::boolean AS monitored,
+  lp.value, COALESCE(lp.sample_at, 'epoch'::timestamptz)::timestamptz AS sample_at
+FROM devices d
+JOIN sites s ON s.id = d.site_id
+JOIN device_types dt ON dt.id = d.type_id
+LEFT JOIN rack_placements rp ON rp.device_id = d.id
+LEFT JOIN racks rk ON rk.id = rp.rack_id
+LEFT JOIN bmc_endpoints e ON e.device_id = d.id AND e.archived_at IS NULL
+LEFT JOIN LATERAL (
+  SELECT m.value, m.sample_at FROM metric_samples m
+  WHERE m.endpoint_id = e.id AND m.metric_key = 'power_consumed_w' AND m.scope = '' AND m.quality = 'ok'
+    AND m.sample_at > now() - interval '1 hour'
+  ORDER BY m.sample_at DESC LIMIT 1
+) lp ON true
+WHERE d.archived_at IS NULL AND dt.category = 'server'
+  AND (sqlc.arg(all_sites)::boolean OR d.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
+  AND (sqlc.narg(site_id)::uuid IS NULL OR d.site_id = sqlc.narg(site_id))
+ORDER BY s.name, rk.name NULLS LAST, d.id;
+
+-- name: SeriesRaw :many
+SELECT sample_at, value, quality FROM metric_samples
+WHERE endpoint_id = sqlc.arg(endpoint_id) AND metric_key = sqlc.arg(metric_key) AND scope = sqlc.arg(scope)
+  AND sample_at >= sqlc.arg(from_at) AND sample_at <= sqlc.arg(to_at)
+ORDER BY sample_at
+LIMIT 50000;
+
+-- name: SeriesRollups :many
+SELECT bucket_start, count, min, max, avg, covered_seconds, energy_wh FROM metric_rollups
+WHERE endpoint_id = sqlc.arg(endpoint_id) AND metric_key = sqlc.arg(metric_key) AND scope = sqlc.arg(scope)
+  AND resolution = '1h' AND bucket_start >= sqlc.arg(from_at) AND bucket_start < sqlc.arg(to_at)
+ORDER BY bucket_start
+LIMIT 1000;
+
+-- Series a device offers (for the chart's sensor picker).
+-- name: DeviceSeries :many
+SELECT DISTINCT metric_key, scope, role, unit FROM metric_samples
+WHERE endpoint_id = $1 AND sample_at > now() - interval '24 hours'
+ORDER BY metric_key, scope;
+
+-- Host health and last good state read of every polled endpoint in scope.
+-- name: OverviewHealthRows :many
+SELECT COALESCE(s.data->>'health', '')::text AS health, s.last_success_at
+FROM bmc_endpoints e
+LEFT JOIN bmc_snapshots s ON s.endpoint_id = e.id AND s.grp = 'state'
+WHERE e.status = 'ready' AND e.monitoring_enabled AND e.archived_at IS NULL
+  AND (sqlc.arg(all_sites)::boolean OR e.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
+  AND (sqlc.narg(site_id)::uuid IS NULL OR e.site_id = sqlc.narg(site_id));

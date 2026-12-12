@@ -8,7 +8,9 @@
 }
 
 (app) {
-	encode zstd gzip
+	# Compression would hold small live events back.
+	@compressible not path /api/v1/events/stream
+	encode @compressible zstd gzip
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff

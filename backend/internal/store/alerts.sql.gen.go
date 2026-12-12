@@ -12,6 +12,24 @@ import (
 	"github.com/google/uuid"
 )
 
+const ackAlert = `-- name: AckAlert :execrows
+UPDATE alerts SET status = 'acknowledged', acknowledged_by = $1, acknowledged_at = now(), updated_at = now()
+WHERE id = $2 AND status = 'open'
+`
+
+type AckAlertParams struct {
+	Actor *uuid.UUID `json:"actor"`
+	ID    uuid.UUID  `json:"id"`
+}
+
+func (q *Queries) AckAlert(ctx context.Context, arg AckAlertParams) (int64, error) {
+	result, err := q.db.Exec(ctx, ackAlert, arg.Actor, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const activeAlerts = `-- name: ActiveAlerts :many
 
 SELECT id, rule, site_id, endpoint_id, device_id, scope, severity, status, title, evidence, opened_at, last_seen_at, last_observed_at, healthy_streak, acknowledged_by, acknowledged_at, resolved_at, resolved_by, resolution, resolve_reason, suppressed_by, updated_at FROM alerts WHERE status <> 'resolved'
@@ -187,6 +205,42 @@ func (q *Queries) AlertComponentInputs(ctx context.Context) ([]AlertComponentInp
 	return items, nil
 }
 
+const alertCounts = `-- name: AlertCounts :one
+SELECT count(*) FILTER (WHERE severity = 'critical')::integer AS critical,
+  count(*) FILTER (WHERE severity = 'warning')::integer AS warning,
+  count(*) FILTER (WHERE status = 'acknowledged')::integer AS acknowledged,
+  count(*) FILTER (WHERE suppressed_by IS NOT NULL)::integer AS suppressed
+FROM alerts
+WHERE status <> 'resolved'
+  AND (site_id IS NULL OR $1::boolean OR site_id = ANY($2::uuid[]))
+  AND ($3::uuid IS NULL OR site_id = $3)
+`
+
+type AlertCountsParams struct {
+	AllSites bool        `json:"all_sites"`
+	SiteIds  []uuid.UUID `json:"site_ids"`
+	SiteID   *uuid.UUID  `json:"site_id"`
+}
+
+type AlertCountsRow struct {
+	Critical     int32 `json:"critical"`
+	Warning      int32 `json:"warning"`
+	Acknowledged int32 `json:"acknowledged"`
+	Suppressed   int32 `json:"suppressed"`
+}
+
+func (q *Queries) AlertCounts(ctx context.Context, arg AlertCountsParams) (AlertCountsRow, error) {
+	row := q.db.QueryRow(ctx, alertCounts, arg.AllSites, arg.SiteIds, arg.SiteID)
+	var i AlertCountsRow
+	err := row.Scan(
+		&i.Critical,
+		&i.Warning,
+		&i.Acknowledged,
+		&i.Suppressed,
+	)
+	return i, err
+}
+
 const alertEndpointInputs = `-- name: AlertEndpointInputs :many
 
 SELECT e.id AS endpoint_id, e.site_id, e.device_id, d.name AS device_name, e.connectivity,
@@ -237,6 +291,46 @@ func (q *Queries) AlertEndpointInputs(ctx context.Context) ([]AlertEndpointInput
 			&i.ErrorCode,
 			&i.Failures,
 			&i.PausedUntil,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const alertHistory = `-- name: AlertHistory :many
+SELECT h.id, h.at, h.kind, h.note, u.username AS actor
+FROM alert_history h LEFT JOIN users u ON u.id = h.actor_id
+WHERE h.alert_id = $1 ORDER BY h.at, h.id LIMIT 500
+`
+
+type AlertHistoryRow struct {
+	ID    int64     `json:"id"`
+	At    time.Time `json:"at"`
+	Kind  string    `json:"kind"`
+	Note  *string   `json:"note"`
+	Actor *string   `json:"actor"`
+}
+
+func (q *Queries) AlertHistory(ctx context.Context, alertID uuid.UUID) ([]AlertHistoryRow, error) {
+	rows, err := q.db.Query(ctx, alertHistory, alertID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AlertHistoryRow
+	for rows.Next() {
+		var i AlertHistoryRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.At,
+			&i.Kind,
+			&i.Note,
+			&i.Actor,
 		); err != nil {
 			return nil, err
 		}
@@ -317,6 +411,23 @@ func (q *Queries) CountAlertHealthy(ctx context.Context, arg CountAlertHealthyPa
 	return err
 }
 
+const countSiteDevices = `-- name: CountSiteDevices :one
+SELECT count(*)::integer FROM devices WHERE site_id = $1 AND id = ANY($2::uuid[])
+`
+
+type CountSiteDevicesParams struct {
+	SiteID uuid.UUID   `json:"site_id"`
+	Ids    []uuid.UUID `json:"ids"`
+}
+
+// Devices of a site that a window may name (all must belong to the site).
+func (q *Queries) CountSiteDevices(ctx context.Context, arg CountSiteDevicesParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countSiteDevices, arg.SiteID, arg.Ids)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const defaultAlertSettings = `-- name: DefaultAlertSettings :one
 SELECT site_id, inlet_warn_c, inlet_crit_c, inlet_hysteresis_c, unreachable_attempts, collector_offline_s, poll_lag_s FROM alert_settings WHERE site_id IS NULL
 `
@@ -332,6 +443,224 @@ func (q *Queries) DefaultAlertSettings(ctx context.Context) (AlertSetting, error
 		&i.UnreachableAttempts,
 		&i.CollectorOfflineS,
 		&i.PollLagS,
+	)
+	return i, err
+}
+
+const devicePowerRows = `-- name: DevicePowerRows :many
+SELECT d.id AS device_id, d.site_id, s.name AS site_name, COALESCE(rp.rack_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS rack_id, COALESCE(rk.name, '')::text AS rack_name,
+  (e.id IS NOT NULL AND e.status = 'ready' AND e.monitoring_enabled AND e.archived_at IS NULL)::boolean AS monitored,
+  lp.value, COALESCE(lp.sample_at, 'epoch'::timestamptz)::timestamptz AS sample_at
+FROM devices d
+JOIN sites s ON s.id = d.site_id
+JOIN device_types dt ON dt.id = d.type_id
+LEFT JOIN rack_placements rp ON rp.device_id = d.id
+LEFT JOIN racks rk ON rk.id = rp.rack_id
+LEFT JOIN bmc_endpoints e ON e.device_id = d.id AND e.archived_at IS NULL
+LEFT JOIN LATERAL (
+  SELECT m.value, m.sample_at FROM metric_samples m
+  WHERE m.endpoint_id = e.id AND m.metric_key = 'power_consumed_w' AND m.scope = '' AND m.quality = 'ok'
+    AND m.sample_at > now() - interval '1 hour'
+  ORDER BY m.sample_at DESC LIMIT 1
+) lp ON true
+WHERE d.archived_at IS NULL AND dt.category = 'server'
+  AND ($1::boolean OR d.site_id = ANY($2::uuid[]))
+  AND ($3::uuid IS NULL OR d.site_id = $3)
+ORDER BY s.name, rk.name NULLS LAST, d.id
+`
+
+type DevicePowerRowsParams struct {
+	AllSites bool        `json:"all_sites"`
+	SiteIds  []uuid.UUID `json:"site_ids"`
+	SiteID   *uuid.UUID  `json:"site_id"`
+}
+
+type DevicePowerRowsRow struct {
+	DeviceID  uuid.UUID `json:"device_id"`
+	SiteID    uuid.UUID `json:"site_id"`
+	SiteName  string    `json:"site_name"`
+	RackID    uuid.UUID `json:"rack_id"`
+	RackName  string    `json:"rack_name"`
+	Monitored bool      `json:"monitored"`
+	Value     *float64  `json:"value"`
+	SampleAt  time.Time `json:"sample_at"`
+}
+
+// Latest device-aggregate power reading of every server in scope, one per
+// device, with whether it is monitored (T36). No rack: nil uuid; no
+// reading: value NULL (sample_at is then meaningless).
+func (q *Queries) DevicePowerRows(ctx context.Context, arg DevicePowerRowsParams) ([]DevicePowerRowsRow, error) {
+	rows, err := q.db.Query(ctx, devicePowerRows, arg.AllSites, arg.SiteIds, arg.SiteID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DevicePowerRowsRow
+	for rows.Next() {
+		var i DevicePowerRowsRow
+		if err := rows.Scan(
+			&i.DeviceID,
+			&i.SiteID,
+			&i.SiteName,
+			&i.RackID,
+			&i.RackName,
+			&i.Monitored,
+			&i.Value,
+			&i.SampleAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deviceSeries = `-- name: DeviceSeries :many
+SELECT DISTINCT metric_key, scope, role, unit FROM metric_samples
+WHERE endpoint_id = $1 AND sample_at > now() - interval '24 hours'
+ORDER BY metric_key, scope
+`
+
+type DeviceSeriesRow struct {
+	MetricKey string  `json:"metric_key"`
+	Scope     string  `json:"scope"`
+	Role      *string `json:"role"`
+	Unit      string  `json:"unit"`
+}
+
+// Series a device offers (for the chart's sensor picker).
+func (q *Queries) DeviceSeries(ctx context.Context, endpointID uuid.UUID) ([]DeviceSeriesRow, error) {
+	rows, err := q.db.Query(ctx, deviceSeries, endpointID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeviceSeriesRow
+	for rows.Next() {
+		var i DeviceSeriesRow
+		if err := rows.Scan(
+			&i.MetricKey,
+			&i.Scope,
+			&i.Role,
+			&i.Unit,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const endMaintenanceWindow = `-- name: EndMaintenanceWindow :execrows
+UPDATE maintenance_windows SET ended_early_at = now(), ended_by = $1
+WHERE id = $2 AND ended_early_at IS NULL AND ends_at > now()
+`
+
+type EndMaintenanceWindowParams struct {
+	Actor *uuid.UUID `json:"actor"`
+	ID    uuid.UUID  `json:"id"`
+}
+
+func (q *Queries) EndMaintenanceWindow(ctx context.Context, arg EndMaintenanceWindowParams) (int64, error) {
+	result, err := q.db.Exec(ctx, endMaintenanceWindow, arg.Actor, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getAlert = `-- name: GetAlert :one
+SELECT a.id, a.rule, a.site_id, a.endpoint_id, a.device_id, a.scope, a.severity, a.status, a.title, a.evidence, a.opened_at, a.last_seen_at, a.last_observed_at, a.healthy_streak, a.acknowledged_by, a.acknowledged_at, a.resolved_at, a.resolved_by, a.resolution, a.resolve_reason, a.suppressed_by, a.updated_at, d.name AS device_name, ack.username AS acknowledged_by_name, res.username AS resolved_by_name
+FROM alerts a LEFT JOIN devices d ON d.id = a.device_id
+LEFT JOIN users ack ON ack.id = a.acknowledged_by LEFT JOIN users res ON res.id = a.resolved_by
+WHERE a.id = $1
+`
+
+type GetAlertRow struct {
+	ID                 uuid.UUID  `json:"id"`
+	Rule               string     `json:"rule"`
+	SiteID             *uuid.UUID `json:"site_id"`
+	EndpointID         *uuid.UUID `json:"endpoint_id"`
+	DeviceID           *uuid.UUID `json:"device_id"`
+	Scope              string     `json:"scope"`
+	Severity           string     `json:"severity"`
+	Status             string     `json:"status"`
+	Title              string     `json:"title"`
+	Evidence           []byte     `json:"evidence"`
+	OpenedAt           time.Time  `json:"opened_at"`
+	LastSeenAt         time.Time  `json:"last_seen_at"`
+	LastObservedAt     *time.Time `json:"last_observed_at"`
+	HealthyStreak      int32      `json:"healthy_streak"`
+	AcknowledgedBy     *uuid.UUID `json:"acknowledged_by"`
+	AcknowledgedAt     *time.Time `json:"acknowledged_at"`
+	ResolvedAt         *time.Time `json:"resolved_at"`
+	ResolvedBy         *uuid.UUID `json:"resolved_by"`
+	Resolution         *string    `json:"resolution"`
+	ResolveReason      *string    `json:"resolve_reason"`
+	SuppressedBy       *uuid.UUID `json:"suppressed_by"`
+	UpdatedAt          time.Time  `json:"updated_at"`
+	DeviceName         *string    `json:"device_name"`
+	AcknowledgedByName *string    `json:"acknowledged_by_name"`
+	ResolvedByName     *string    `json:"resolved_by_name"`
+}
+
+func (q *Queries) GetAlert(ctx context.Context, id uuid.UUID) (GetAlertRow, error) {
+	row := q.db.QueryRow(ctx, getAlert, id)
+	var i GetAlertRow
+	err := row.Scan(
+		&i.ID,
+		&i.Rule,
+		&i.SiteID,
+		&i.EndpointID,
+		&i.DeviceID,
+		&i.Scope,
+		&i.Severity,
+		&i.Status,
+		&i.Title,
+		&i.Evidence,
+		&i.OpenedAt,
+		&i.LastSeenAt,
+		&i.LastObservedAt,
+		&i.HealthyStreak,
+		&i.AcknowledgedBy,
+		&i.AcknowledgedAt,
+		&i.ResolvedAt,
+		&i.ResolvedBy,
+		&i.Resolution,
+		&i.ResolveReason,
+		&i.SuppressedBy,
+		&i.UpdatedAt,
+		&i.DeviceName,
+		&i.AcknowledgedByName,
+		&i.ResolvedByName,
+	)
+	return i, err
+}
+
+const getMaintenanceWindow = `-- name: GetMaintenanceWindow :one
+SELECT id, site_id, device_ids, starts_at, ends_at, reason, created_by, created_at, ended_early_at, ended_by FROM maintenance_windows WHERE id = $1
+`
+
+func (q *Queries) GetMaintenanceWindow(ctx context.Context, id uuid.UUID) (MaintenanceWindow, error) {
+	row := q.db.QueryRow(ctx, getMaintenanceWindow, id)
+	var i MaintenanceWindow
+	err := row.Scan(
+		&i.ID,
+		&i.SiteID,
+		&i.DeviceIds,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.Reason,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.EndedEarlyAt,
+		&i.EndedBy,
 	)
 	return i, err
 }
@@ -394,6 +723,245 @@ func (q *Queries) InsertAlertHistory(ctx context.Context, arg InsertAlertHistory
 	return err
 }
 
+const insertMaintenanceWindow = `-- name: InsertMaintenanceWindow :one
+INSERT INTO maintenance_windows (site_id, device_ids, starts_at, ends_at, reason, created_by)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id
+`
+
+type InsertMaintenanceWindowParams struct {
+	SiteID    uuid.UUID   `json:"site_id"`
+	DeviceIds []uuid.UUID `json:"device_ids"`
+	StartsAt  time.Time   `json:"starts_at"`
+	EndsAt    time.Time   `json:"ends_at"`
+	Reason    string      `json:"reason"`
+	CreatedBy uuid.UUID   `json:"created_by"`
+}
+
+func (q *Queries) InsertMaintenanceWindow(ctx context.Context, arg InsertMaintenanceWindowParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertMaintenanceWindow,
+		arg.SiteID,
+		arg.DeviceIds,
+		arg.StartsAt,
+		arg.EndsAt,
+		arg.Reason,
+		arg.CreatedBy,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const listAlerts = `-- name: ListAlerts :many
+
+SELECT a.id, a.rule, a.site_id, a.endpoint_id, a.device_id, d.name AS device_name, a.scope, a.severity, a.status, a.title,
+  a.opened_at, a.last_seen_at, a.acknowledged_at, a.resolved_at, a.resolution, a.suppressed_by
+FROM alerts a LEFT JOIN devices d ON d.id = a.device_id
+WHERE (a.site_id IS NULL OR $1::boolean OR a.site_id = ANY($2::uuid[]))
+  AND ($3::uuid IS NULL OR a.site_id = $3)
+  AND ($4::uuid IS NULL OR a.device_id = $4)
+  AND ($5::text IS NULL OR a.severity = $5)
+  AND ($6::text = 'all' OR ($6::text = 'active' AND a.status <> 'resolved')
+       OR ($6::text = 'resolved' AND a.status = 'resolved'))
+  AND (a.opened_at, a.id) < ($7::timestamptz, $8::uuid)
+ORDER BY a.opened_at DESC, a.id DESC
+LIMIT $9
+`
+
+type ListAlertsParams struct {
+	AllSites  bool        `json:"all_sites"`
+	SiteIds   []uuid.UUID `json:"site_ids"`
+	SiteID    *uuid.UUID  `json:"site_id"`
+	DeviceID  *uuid.UUID  `json:"device_id"`
+	Severity  *string     `json:"severity"`
+	Status    string      `json:"status"`
+	AfterAt   time.Time   `json:"after_at"`
+	AfterID   uuid.UUID   `json:"after_id"`
+	PageLimit int32       `json:"page_limit"`
+}
+
+type ListAlertsRow struct {
+	ID             uuid.UUID  `json:"id"`
+	Rule           string     `json:"rule"`
+	SiteID         *uuid.UUID `json:"site_id"`
+	EndpointID     *uuid.UUID `json:"endpoint_id"`
+	DeviceID       *uuid.UUID `json:"device_id"`
+	DeviceName     *string    `json:"device_name"`
+	Scope          string     `json:"scope"`
+	Severity       string     `json:"severity"`
+	Status         string     `json:"status"`
+	Title          string     `json:"title"`
+	OpenedAt       time.Time  `json:"opened_at"`
+	LastSeenAt     time.Time  `json:"last_seen_at"`
+	AcknowledgedAt *time.Time `json:"acknowledged_at"`
+	ResolvedAt     *time.Time `json:"resolved_at"`
+	Resolution     *string    `json:"resolution"`
+	SuppressedBy   *uuid.UUID `json:"suppressed_by"`
+}
+
+// ---- API (dcim_api) ----
+func (q *Queries) ListAlerts(ctx context.Context, arg ListAlertsParams) ([]ListAlertsRow, error) {
+	rows, err := q.db.Query(ctx, listAlerts,
+		arg.AllSites,
+		arg.SiteIds,
+		arg.SiteID,
+		arg.DeviceID,
+		arg.Severity,
+		arg.Status,
+		arg.AfterAt,
+		arg.AfterID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAlertsRow
+	for rows.Next() {
+		var i ListAlertsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Rule,
+			&i.SiteID,
+			&i.EndpointID,
+			&i.DeviceID,
+			&i.DeviceName,
+			&i.Scope,
+			&i.Severity,
+			&i.Status,
+			&i.Title,
+			&i.OpenedAt,
+			&i.LastSeenAt,
+			&i.AcknowledgedAt,
+			&i.ResolvedAt,
+			&i.Resolution,
+			&i.SuppressedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMaintenanceWindows = `-- name: ListMaintenanceWindows :many
+SELECT m.id, m.site_id, s.name AS site_name, m.device_ids, m.starts_at, m.ends_at, m.reason, u.username AS created_by_name,
+  m.created_at, m.ended_early_at,
+  (SELECT count(*) FROM alerts a WHERE a.suppressed_by = m.id)::integer AS suppressed_alerts
+FROM maintenance_windows m JOIN sites s ON s.id = m.site_id JOIN users u ON u.id = m.created_by
+WHERE ($1::boolean OR m.site_id = ANY($2::uuid[]))
+  AND ($3::boolean OR (m.ends_at > now() AND m.ended_early_at IS NULL))
+  AND (m.starts_at, m.id) < ($4::timestamptz, $5::uuid)
+ORDER BY m.starts_at DESC, m.id DESC
+LIMIT $6
+`
+
+type ListMaintenanceWindowsParams struct {
+	AllSites    bool        `json:"all_sites"`
+	SiteIds     []uuid.UUID `json:"site_ids"`
+	IncludePast bool        `json:"include_past"`
+	AfterAt     time.Time   `json:"after_at"`
+	AfterID     uuid.UUID   `json:"after_id"`
+	PageLimit   int32       `json:"page_limit"`
+}
+
+type ListMaintenanceWindowsRow struct {
+	ID               uuid.UUID   `json:"id"`
+	SiteID           uuid.UUID   `json:"site_id"`
+	SiteName         string      `json:"site_name"`
+	DeviceIds        []uuid.UUID `json:"device_ids"`
+	StartsAt         time.Time   `json:"starts_at"`
+	EndsAt           time.Time   `json:"ends_at"`
+	Reason           string      `json:"reason"`
+	CreatedByName    string      `json:"created_by_name"`
+	CreatedAt        time.Time   `json:"created_at"`
+	EndedEarlyAt     *time.Time  `json:"ended_early_at"`
+	SuppressedAlerts int32       `json:"suppressed_alerts"`
+}
+
+func (q *Queries) ListMaintenanceWindows(ctx context.Context, arg ListMaintenanceWindowsParams) ([]ListMaintenanceWindowsRow, error) {
+	rows, err := q.db.Query(ctx, listMaintenanceWindows,
+		arg.AllSites,
+		arg.SiteIds,
+		arg.IncludePast,
+		arg.AfterAt,
+		arg.AfterID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMaintenanceWindowsRow
+	for rows.Next() {
+		var i ListMaintenanceWindowsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SiteID,
+			&i.SiteName,
+			&i.DeviceIds,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.Reason,
+			&i.CreatedByName,
+			&i.CreatedAt,
+			&i.EndedEarlyAt,
+			&i.SuppressedAlerts,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const overviewHealthRows = `-- name: OverviewHealthRows :many
+SELECT COALESCE(s.data->>'health', '')::text AS health, s.last_success_at
+FROM bmc_endpoints e
+LEFT JOIN bmc_snapshots s ON s.endpoint_id = e.id AND s.grp = 'state'
+WHERE e.status = 'ready' AND e.monitoring_enabled AND e.archived_at IS NULL
+  AND ($1::boolean OR e.site_id = ANY($2::uuid[]))
+  AND ($3::uuid IS NULL OR e.site_id = $3)
+`
+
+type OverviewHealthRowsParams struct {
+	AllSites bool        `json:"all_sites"`
+	SiteIds  []uuid.UUID `json:"site_ids"`
+	SiteID   *uuid.UUID  `json:"site_id"`
+}
+
+type OverviewHealthRowsRow struct {
+	Health        string     `json:"health"`
+	LastSuccessAt *time.Time `json:"last_success_at"`
+}
+
+// Host health and last good state read of every polled endpoint in scope.
+func (q *Queries) OverviewHealthRows(ctx context.Context, arg OverviewHealthRowsParams) ([]OverviewHealthRowsRow, error) {
+	rows, err := q.db.Query(ctx, overviewHealthRows, arg.AllSites, arg.SiteIds, arg.SiteID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OverviewHealthRowsRow
+	for rows.Next() {
+		var i OverviewHealthRowsRow
+		if err := rows.Scan(&i.Health, &i.LastSuccessAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const resolveAlertAuto = `-- name: ResolveAlertAuto :execrows
 UPDATE alerts SET status = 'resolved', resolved_at = now(), resolution = 'auto', healthy_streak = $1,
   last_observed_at = $2, updated_at = now()
@@ -412,6 +980,134 @@ func (q *Queries) ResolveAlertAuto(ctx context.Context, arg ResolveAlertAutoPara
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const resolveAlertManual = `-- name: ResolveAlertManual :execrows
+UPDATE alerts SET status = 'resolved', resolved_by = $1, resolved_at = now(), resolution = 'manual',
+  resolve_reason = $2, updated_at = now()
+WHERE id = $3 AND status <> 'resolved'
+`
+
+type ResolveAlertManualParams struct {
+	Actor  *uuid.UUID `json:"actor"`
+	Reason *string    `json:"reason"`
+	ID     uuid.UUID  `json:"id"`
+}
+
+func (q *Queries) ResolveAlertManual(ctx context.Context, arg ResolveAlertManualParams) (int64, error) {
+	result, err := q.db.Exec(ctx, resolveAlertManual, arg.Actor, arg.Reason, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const seriesRaw = `-- name: SeriesRaw :many
+SELECT sample_at, value, quality FROM metric_samples
+WHERE endpoint_id = $1 AND metric_key = $2 AND scope = $3
+  AND sample_at >= $4 AND sample_at <= $5
+ORDER BY sample_at
+LIMIT 50000
+`
+
+type SeriesRawParams struct {
+	EndpointID uuid.UUID `json:"endpoint_id"`
+	MetricKey  string    `json:"metric_key"`
+	Scope      string    `json:"scope"`
+	FromAt     time.Time `json:"from_at"`
+	ToAt       time.Time `json:"to_at"`
+}
+
+type SeriesRawRow struct {
+	SampleAt time.Time `json:"sample_at"`
+	Value    *float64  `json:"value"`
+	Quality  string    `json:"quality"`
+}
+
+func (q *Queries) SeriesRaw(ctx context.Context, arg SeriesRawParams) ([]SeriesRawRow, error) {
+	rows, err := q.db.Query(ctx, seriesRaw,
+		arg.EndpointID,
+		arg.MetricKey,
+		arg.Scope,
+		arg.FromAt,
+		arg.ToAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SeriesRawRow
+	for rows.Next() {
+		var i SeriesRawRow
+		if err := rows.Scan(&i.SampleAt, &i.Value, &i.Quality); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const seriesRollups = `-- name: SeriesRollups :many
+SELECT bucket_start, count, min, max, avg, covered_seconds, energy_wh FROM metric_rollups
+WHERE endpoint_id = $1 AND metric_key = $2 AND scope = $3
+  AND resolution = '1h' AND bucket_start >= $4 AND bucket_start < $5
+ORDER BY bucket_start
+LIMIT 1000
+`
+
+type SeriesRollupsParams struct {
+	EndpointID uuid.UUID `json:"endpoint_id"`
+	MetricKey  string    `json:"metric_key"`
+	Scope      string    `json:"scope"`
+	FromAt     time.Time `json:"from_at"`
+	ToAt       time.Time `json:"to_at"`
+}
+
+type SeriesRollupsRow struct {
+	BucketStart    time.Time `json:"bucket_start"`
+	Count          int32     `json:"count"`
+	Min            *float64  `json:"min"`
+	Max            *float64  `json:"max"`
+	Avg            *float64  `json:"avg"`
+	CoveredSeconds float64   `json:"covered_seconds"`
+	EnergyWh       *float64  `json:"energy_wh"`
+}
+
+func (q *Queries) SeriesRollups(ctx context.Context, arg SeriesRollupsParams) ([]SeriesRollupsRow, error) {
+	rows, err := q.db.Query(ctx, seriesRollups,
+		arg.EndpointID,
+		arg.MetricKey,
+		arg.Scope,
+		arg.FromAt,
+		arg.ToAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SeriesRollupsRow
+	for rows.Next() {
+		var i SeriesRollupsRow
+		if err := rows.Scan(
+			&i.BucketStart,
+			&i.Count,
+			&i.Min,
+			&i.Max,
+			&i.Avg,
+			&i.CoveredSeconds,
+			&i.EnergyWh,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setAlertSuppression = `-- name: SetAlertSuppression :exec

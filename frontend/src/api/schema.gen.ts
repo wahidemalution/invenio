@@ -1370,6 +1370,187 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Alerts in the caller's monitoring scope (global alerts included), newest first. */
+        get: operations["listAlerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/{alertID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alertID: string;
+            };
+            cookie?: never;
+        };
+        /** One alert with evidence and history. */
+        get: operations["getAlert"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/{alertID}/ack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alertID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Acknowledge an open alert (alerts.ack). Evaluation continues. 409 alert_not_open. */
+        post: operations["ackAlert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/{alertID}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alertID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve manually with a reason (alerts.ack). An active fault opens a new alert at the next evaluation. 409 alert_resolved. */
+        post: operations["resolveAlert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/maintenance-windows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Maintenance windows in the caller's monitoring scope, latest start first. */
+        get: operations["listMaintenanceWindows"];
+        put?: never;
+        /** Plan a window for a site or some of its devices (alerts.ack on the site). Alerts stay visible; collection continues. */
+        post: operations["createMaintenanceWindow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/maintenance-windows/{windowID}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                windowID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End a window now. 409 window_not_active. */
+        post: operations["endMaintenanceWindow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{deviceID}/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        /** One series over a range, bucketed; energy and coverage for power. Without key, lists the series the device offers. */
+        get: operations["getDeviceMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/power": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Monitored server power per site and rack, from fresh device readings only, with coverage. */
+        get: operations["getMonitoringPower"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Health, alert and power counts for the caller's monitoring scope. */
+        get: operations["getOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Server-sent events (advisory invalidation). Payload {type, entity_id, site_id, occurred_at}; filtered by monitoring.read scope; type resync means refetch everything; heartbeat comment every 20 s; closes when the session ends. */
+        get: operations["streamEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/bmc/endpoints/{endpointID}": {
         parameters: {
             query?: never;
@@ -2839,6 +3020,193 @@ export interface components {
             occurred_at: string | null;
             /** Format: date-time */
             received_at: string;
+        };
+        /** @enum {string} */
+        AlertSeverity: "critical" | "warning";
+        /** @enum {string} */
+        AlertStatus: "open" | "acknowledged" | "resolved";
+        /** @enum {string} */
+        AlertRule: "bmc_unreachable" | "bmc_auth_failed" | "bmc_tls_failed" | "data_stale" | "component_critical" | "component_warning" | "component_missing" | "inlet_temperature" | "collector_offline" | "poll_lag";
+        Alert: {
+            /** Format: uuid */
+            id: string;
+            rule: components["schemas"]["AlertRule"];
+            /**
+             * Format: uuid
+             * @description null for global alerts (collector
+             */
+            site_id: string | null;
+            /** Format: uuid */
+            device_id: string | null;
+            device_name: string | null;
+            scope: string;
+            severity: components["schemas"]["AlertSeverity"];
+            status: components["schemas"]["AlertStatus"];
+            title: string;
+            /** Format: date-time */
+            opened_at: string;
+            /** Format: date-time */
+            last_seen_at: string;
+            /** Format: date-time */
+            acknowledged_at: string | null;
+            /** Format: date-time */
+            resolved_at: string | null;
+            /** @enum {string|null} */
+            resolution: "auto" | "manual" | null;
+            /**
+             * Format: uuid
+             * @description Maintenance window that suppresses notification.
+             */
+            suppressed_by: string | null;
+        };
+        AlertPage: {
+            items: components["schemas"]["Alert"][];
+            next_cursor: string | null;
+        };
+        AlertHistoryEntry: {
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            kind: "opened" | "acknowledged" | "resolved" | "suppressed" | "unsuppressed" | "severity_changed";
+            actor: string | null;
+            note: string | null;
+        };
+        AlertDetail: components["schemas"]["Alert"] & {
+            evidence: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            last_observed_at: string | null;
+            acknowledged_by: string | null;
+            resolved_by: string | null;
+            resolve_reason: string | null;
+            history: components["schemas"]["AlertHistoryEntry"][];
+        };
+        AlertAckRequest: {
+            note?: string;
+        };
+        AlertResolveRequest: {
+            reason: string;
+        };
+        MaintenanceWindow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            site_id: string;
+            site_name: string;
+            /** @description null means the whole site. */
+            device_ids: string[] | null;
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            reason: string;
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            ended_early_at: string | null;
+            active: boolean;
+            suppressed_alerts: number;
+        };
+        MaintenanceWindowPage: {
+            items: components["schemas"]["MaintenanceWindow"][];
+            next_cursor: string | null;
+        };
+        MaintenanceWindowCreate: {
+            /** Format: uuid */
+            site_id: string;
+            device_ids?: string[];
+            /** Format: date-time */
+            starts_at: string;
+            /**
+             * Format: date-time
+             * @description After starts_at
+             */
+            ends_at: string;
+            reason: string;
+        };
+        /** @enum {string} */
+        MetricKey: "power_consumed_w" | "temperature_c" | "fan_rpm" | "fan_percent";
+        /**
+         * @default 24h
+         * @enum {string}
+         */
+        MetricRange: "1h" | "6h" | "24h" | "7d" | "30d";
+        MetricBucket: {
+            /** Format: date-time */
+            start: string;
+            count: number;
+            min: number | null;
+            max: number | null;
+            avg: number | null;
+            covered_seconds: number;
+        };
+        Energy: {
+            /** @description Estimate (trapezoid rule over fresh samples) */
+            kwh: number | null;
+            covered_seconds: number;
+            expected_seconds: number;
+            /** @description covered / expected */
+            coverage: number;
+        };
+        SeriesInfo: {
+            key: components["schemas"]["MetricKey"];
+            scope: string;
+            role: string | null;
+            unit: string;
+        };
+        MetricSeries: {
+            key: string | null;
+            scope: string;
+            range: components["schemas"]["MetricRange"];
+            /** @enum {string} */
+            resolution: "raw" | "5m" | "1h";
+            /** @description Expected spacing; a larger gap between buckets is a gap */
+            bucket_seconds: number;
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            unit: string | null;
+            buckets: components["schemas"]["MetricBucket"][];
+            energy: components["schemas"]["Energy"] | null;
+            series: components["schemas"]["SeriesInfo"][];
+        };
+        PowerGroup: {
+            /** Format: uuid */
+            id: string | null;
+            name: string;
+            /** @description Sum of fresh readings; null when none is fresh. */
+            watts: number | null;
+            fresh: number;
+            monitored: number;
+            /** @description Active servers in scope. */
+            total: number;
+        };
+        PowerSummary: {
+            total: components["schemas"]["PowerGroup"];
+            sites: components["schemas"]["PowerGroup"][];
+            racks: (components["schemas"]["PowerGroup"] & {
+                /** Format: uuid */
+                site_id: string;
+            })[];
+        };
+        Overview: {
+            alerts: {
+                critical: number;
+                warning: number;
+                acknowledged: number;
+                suppressed: number;
+            };
+            power: components["schemas"]["PowerGroup"];
+            health: {
+                ok: number;
+                warning: number;
+                critical: number;
+                unknown: number;
+                stale: number;
+            };
         };
         HardwareEventPage: {
             items: components["schemas"]["HardwareEvent"][];
@@ -5417,6 +5785,278 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CollectorStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listAlerts: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+                status?: "active" | "resolved" | "all";
+                severity?: components["schemas"]["AlertSeverity"];
+                site_id?: string;
+                device_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getAlert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alertID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    ackAlert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alertID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertAckRequest"];
+            };
+        };
+        responses: {
+            /** @description Acknowledged. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    resolveAlert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alertID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertResolveRequest"];
+            };
+        };
+        responses: {
+            /** @description Resolved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listMaintenanceWindows: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+                include_past?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceWindowPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createMaintenanceWindow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MaintenanceWindowCreate"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceWindow"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    endMaintenanceWindow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                windowID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ended. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getDeviceMetrics: {
+        parameters: {
+            query?: {
+                key?: components["schemas"]["MetricKey"];
+                scope?: string;
+                range?: components["schemas"]["MetricRange"];
+            };
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetricSeries"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getMonitoringPower: {
+        parameters: {
+            query?: {
+                site_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PowerSummary"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getOverview: {
+        parameters: {
+            query?: {
+                site_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Overview"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    streamEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description text/event-stream. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
                 };
             };
             default: components["responses"]["Error"];
