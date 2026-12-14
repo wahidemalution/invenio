@@ -212,7 +212,7 @@ describe('power page', () => {
     await userEvent.selectOptions(screen.getByLabelText('Perangkat'), 'd1')
     expect(await screen.findByText('Perkiraan energi 0,2 kWh dari 50% waktu')).toBeInTheDocument()
     expect(container.querySelectorAll('[data-segment]')).toHaveLength(2)
-    await userEvent.click(screen.getByRole('tab', { name: '7 hari' }))
+    await userEvent.click(within(screen.getByRole('tablist', { name: 'Rentang grafik' })).getByRole('tab', { name: '7 hari' }))
     await waitFor(() => expect(calls.some(c => c.url.includes('range=7d') && c.url.includes('key=power_consumed_w'))).toBe(true))
     await userEvent.selectOptions(screen.getByLabelText('Pembacaan'), 'temperature_c/Inlet Temp')
     await waitFor(() => expect(calls.some(c => c.url.includes('scope=Inlet+Temp'))).toBe(true))

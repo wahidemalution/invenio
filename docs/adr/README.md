@@ -15,5 +15,7 @@ here **before** it is implemented.
 | [0006](0006-m3-ipam-scope-and-allocation-rules.md) | M3 IPAM scope, visibility and allocation rules | Accepted (deviation) |
 | [0007](0007-m4-redfish-onboarding-scope.md) | M4 Redfish onboarding scope, trust policy and onboarding jobs | Accepted (deviation) |
 | [0008](0008-m5-monitoring-engine-scope.md) | M5 monitoring engine: schedules, snapshots, components, samples | Accepted (deviation) |
+| [0009](0009-m6-noc-operations-scope.md) | M6 NOC operations: alerts, maintenance, charts, live updates | Accepted (deviation) |
+| [0010](0010-energy-ledger-and-reports.md) | Permanent energy ledger, usage reports, fleet power history | Accepted |
 
 Template: Context, Options, Decision, Consequences.

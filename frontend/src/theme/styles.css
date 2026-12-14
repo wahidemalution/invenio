@@ -244,6 +244,15 @@ table[aria-label="Daftar alert"] td { padding-block: 5px; }
 .chart-text { fill: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
 .chart-band { fill: var(--chart-1); opacity: .14; }
 .chart-line { fill: none; stroke: var(--chart-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart-line-partial { stroke-dasharray: 2 5; }
+.chart-bar { fill: var(--chart-1); }
+.chart-bar-partial { fill: url(#energy-partial); stroke: var(--chart-1); stroke-width: 1; }
+.chart-bar-active { filter: brightness(1.15); }
+.energy-hatch { fill: var(--chart-1); fill-opacity: .22; }
+.energy-hatch-line { stroke: var(--chart-1); stroke-width: 2; }
+.energy-controls { margin-bottom: 0; align-items: center; }
+.energy-filters { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); align-items: start; }
+.page-filter { flex: 0 0 240px; }
 .chart-dot { fill: var(--chart-1); }
 .chart-marker { fill: var(--chart-1); stroke: var(--card); stroke-width: 2; }
 .chart-cross { stroke: var(--muted-foreground); stroke-width: 1; }
@@ -252,9 +261,6 @@ table[aria-label="Daftar alert"] td { padding-block: 5px; }
 .metric-table { margin-top: 10px; font-size: 12.5px; }
 .metric-table summary { cursor: pointer; padding: 6px 0; }
 .metric-table .table-scroll { max-height: 320px; overflow-y: auto; }
-.power-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
-.power-total strong { font-size: 28px; font-weight: 660; letter-spacing: -.6px; }
-.power-total span { font-size: 12.5px; color: var(--muted-foreground); }
 .dialog-section { display: grid; gap: 8px; }
 .dialog-section h3 { font-size: 13px; font-weight: 650; }
 .device-picker { border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; display: grid; gap: 8px; min-width: 0; }
@@ -333,6 +339,8 @@ table[aria-label="Daftar alert"] td { padding-block: 5px; }
   .search-button span, .search-button kbd { display: none; }
   .page-header { align-items: flex-start; flex-direction: column; }
   .page-header h1 { font-size: 24px; }
+  .page-filter { flex: none; width: 100%; }
+  .energy-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stat:nth-child(3) { border-left: 0; }
   .stat:nth-child(n+3) { border-top: 1px solid var(--border); }

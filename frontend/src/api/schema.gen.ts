@@ -1517,6 +1517,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/monitoring/power/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Summed server power per time bucket, with the number of servers read in each.
+         * @description Only finished buckets are returned. A lower sum can mean that fewer servers answered, so always show servers next to watts.
+         */
+        get: operations["getPowerHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/energy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recorded server energy per site, rack or server and per day, week, month or year.
+         * @description Days follow the timezone of the site. from and to are widened to whole periods; weeks start on Monday. Records are kept permanently. The energy is an estimate from BMC readings, not a utility meter.
+         */
+        get: operations["getEnergyReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/overview": {
         parameters: {
             query?: never;
@@ -3191,6 +3231,67 @@ export interface components {
                 /** Format: uuid */
                 site_id: string;
             })[];
+        };
+        PowerHistory: {
+            /** @enum {string} */
+            range: "1h" | "6h" | "24h" | "7d" | "30d";
+            /** @enum {string} */
+            resolution: "5m" | "1h";
+            bucket_seconds: number;
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            buckets: {
+                /** Format: date-time */
+                start: string;
+                watts: number;
+                /** @description Servers read in this bucket. */
+                servers: number;
+            }[];
+            /** @description Energy of the buckets; null without readings. */
+            kwh: number | null;
+        };
+        EnergyRow: {
+            /** Format: date */
+            period_start: string;
+            /** Format: date */
+            period_end: string;
+            in_progress: boolean;
+            /**
+             * Format: uuid
+             * @description Null with group=rack: servers outside any rack.
+             */
+            id: string | null;
+            name: string;
+            /** Format: uuid */
+            site_id: string;
+            site_code: string;
+            /** @description Room of the rack with group=rack; rack codes are unique per room only. */
+            room_code: string | null;
+            /** @description Null when nothing was read. Never 0 for missing data. */
+            kwh: number | null;
+            /** @description Highest 5-minute load of the whole group at one moment. */
+            peak_w: number | null;
+            /** Format: date-time */
+            peak_at: string | null;
+            servers: number;
+            servers_read: number;
+            /** @description Read share of the time every server was expected. */
+            coverage: number;
+            covered_seconds: number;
+            expected_seconds: number;
+        };
+        EnergyReport: {
+            /** @enum {string} */
+            group: "site" | "rack" | "device";
+            /** @enum {string} */
+            period: "day" | "week" | "month" | "year";
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            rows: components["schemas"]["EnergyRow"][];
         };
         Overview: {
             alerts: {
@@ -6020,6 +6121,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PowerSummary"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getPowerHistory: {
+        parameters: {
+            query?: {
+                range?: "1h" | "6h" | "24h" | "7d" | "30d";
+                site_id?: string;
+                rack_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PowerHistory"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getEnergyReport: {
+        parameters: {
+            query: {
+                group: "site" | "rack" | "device";
+                period: "day" | "week" | "month" | "year";
+                from?: string;
+                to?: string;
+                site_id?: string;
+                rack_id?: string;
+                format?: "json" | "xlsx";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnergyReport"];
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
                 };
             };
             default: components["responses"]["Error"];

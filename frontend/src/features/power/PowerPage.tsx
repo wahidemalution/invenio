@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { fetchAll, QueryState, usePermission, useSites } from '@/features/inventory/shared'
 import { MONITOR_REFRESH_MS } from '@/features/monitoring/monitoring'
 import { MetricHistory } from './MetricHistory'
+import { PowerHistory } from './PowerHistory'
 import { coverageText, wattsText } from './power'
 
 export function PowerTable({ label, head, rows, link }: { label: string; head: string; rows: PowerGroup[]; link?: (id: string) => string }) {
@@ -44,9 +45,7 @@ export function PowerPage() {
       {device && <MetricHistory key={device} deviceId={device} title={`Riwayat ${devices.data?.find(d => d.device_id === device)?.device_name ?? 'perangkat'}`} />}
       <QueryState query={power} what="daya" isEmpty={p?.total.total === 0} emptyText="Belum ada server aktif.">
         {p && <>
-          <Section title="Total daya server" detail="Dari pembacaan terakhir setiap server.">
-            <div className="section-body power-total"><strong>{wattsText(p.total.watts)}</strong><span>{coverageText(p.total)}</span></div>
-          </Section>
+          <PowerHistory siteId={site || undefined} current={p.total} />
           <div className="hardware-grid">
             <Section title="Per site"><PowerTable label="Daya per site" head="Site" rows={p.sites} /></Section>
             <Section title="Per rack" detail="Server yang belum ditempatkan di rack tidak masuk daftar ini.">

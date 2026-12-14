@@ -100,6 +100,25 @@ describe('rack detail', () => {
     expect(screen.queryByRole('button', { name: 'Ubah rack' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Tambah reservasi' })).not.toBeInTheDocument()
   })
+  it('shows the monitored power of this rack with coverage, its history and its energy record', async () => {
+    const group = { id: 'k1', name: 'A01', site_id: 's1', watts: 636, fresh: 2, monitored: 2, total: 3 }
+    mockApi(perms(...readOnly, { permission: 'monitoring.read', all_sites: true, site_ids: [] }), {
+      '/api/v1/racks/k1/elevation': { rack, free_u: 30, reservations: [], non_rack_devices: [], placements: [] },
+      '/api/v1/monitoring/power': { total: { ...group, id: null }, sites: [], racks: [{ ...group, id: 'k2', watts: 99 }, group] },
+      '/api/v1/monitoring/power/history': { range: '24h', resolution: '5m', bucket_seconds: 300, from: '2026-12-11T03:00:00Z', to: '2026-12-12T03:00:00Z', kwh: null, buckets: [] },
+      '/api/v1/reports/energy': { group: 'rack', period: 'day', from: '2026-11-13', to: '2026-12-12', rows: [] }
+    })
+    renderAt('/infrastructure/racks/k1')
+    await screen.findByRole('heading', { level: 1, name: 'Rack A01' })
+    expect(await screen.findByText(/2 dari 3 server terbaca · 1 tidak dipantau/)).toBeInTheDocument()
+    expect(screen.getByText('Daya terpantau').nextElementSibling).toHaveTextContent('636 W')
+    await userEvent.click(screen.getByRole('tab', { name: 'Daya & energi' }))
+    expect(await screen.findByText('Belum ada pembacaan daya pada rentang ini.')).toBeInTheDocument()
+    expect(await screen.findByText(/Belum ada catatan energi/)).toBeInTheDocument()
+    const urls = vi.mocked(fetch).mock.calls.map(c => String(c[0]))
+    expect(urls.some(u => u.includes('/power/history?') && u.includes('rack_id=k1'))).toBe(true)
+    expect(urls.some(u => u.includes('/reports/energy?') && u.includes('rack_id=k1'))).toBe(true)
+  })
   it('opens a device summary with a link to its detail page', async () => {
     mockApi(readOnly, {
       '/api/v1/racks/k1/elevation': {

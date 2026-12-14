@@ -10,5 +10,6 @@
 | [Monitoring, stale data, missing hardware](monitoring.md) | Available (M5) |
 | Power action unknown outcome | Planned M7 |
 | [Alerts, alert storm, maintenance windows](alerts.md) | Available (M6) |
+| [Energy records and reports](energy-reports.md) | Available (M6) |
 | Rollback | Planned M8 |
 | Backup and restore | Planned M8 |

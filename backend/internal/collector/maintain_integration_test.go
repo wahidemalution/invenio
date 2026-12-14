@@ -54,9 +54,9 @@ func fv(v float64) *float64 { return &v }
 func TestRollupsAndRetention(t *testing.T) {
 	h := newHarness(t)
 	ep := h.monitored(mock.New(t, "generic", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"}), "SYNTH-0001")
-	now := time.Now().UTC().Truncate(time.Hour).Add(-time.Hour) // a recent closed hour
-	b0 := now                                                   // 5m bucket [b0, b0+5m)
-	for i := 0; i <= 10; i++ {                                  // 300 W, then 600 W, one per minute
+	now := time.Now().UTC().Truncate(time.Hour).Add(-2 * time.Hour) // closed, and past the grace time at any minute
+	b0 := now                                                       // 5m bucket [b0, b0+5m)
+	for i := 0; i <= 10; i++ {                                      // 300 W, then 600 W, one per minute
 		w := 300.0
 		if i >= 5 {
 			w = 600

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router'
 import { Bell, PanelsTopLeft, RefreshCw, Server, Zap, type LucideIcon } from 'lucide-react'
@@ -9,11 +10,12 @@ import { Status } from '@/components/status/Status'
 import { api, ApiError, type Overview, type ReadyResponse } from '@/api/client'
 import { AlertTable } from '@/features/alerts/AlertTable'
 import { EvaluatorNotice } from '@/features/alerts/EvaluatorNotice'
-import { fetchAll, QueryState, usePermission } from '@/features/inventory/shared'
-import { MONITOR_REFRESH_MS, NONE } from '@/features/monitoring/monitoring'
-import { PowerTable } from '@/features/power/PowerPage'
+import { SelectField } from '@/components/form/Controls'
+import { fetchAll, QueryState, usePermission, useSites } from '@/features/inventory/shared'
+import { healthView, MONITOR_REFRESH_MS, NONE } from '@/features/monitoring/monitoring'
+import { PowerHistory } from '@/features/power/PowerHistory'
 import { coverageText, wattsText } from '@/features/power/power'
-import { formatTime } from '@/lib/time'
+import { formatTime, useDisplayTimezone } from '@/lib/time'
 
 const readinessLabel: Record<ReadyResponse['database'], string> = {
   ok: 'Terhubung',
@@ -76,17 +78,40 @@ function HealthPanel({ health }: { health: Overview['health'] }) {
   </CardContent>
 }
 
+function ActivityPanel({ siteId }: { siteId?: string }) {
+  const tz = useDisplayTimezone()
+  const events = useQuery({ queryKey: ['monitoring-events', 'overview', siteId ?? ''], queryFn: () => api.monitoringEvents({ site_id: siteId, limit: '5' }), refetchInterval: MONITOR_REFRESH_MS })
+  return <Section title="Aktivitas terbaru" detail="Entri terakhir dari log BMC" to="/monitoring/events" action="Event log">
+    <QueryState query={events} what="aktivitas" isEmpty={events.data?.items.length === 0} emptyText="Belum ada event dari BMC yang dipantau.">
+      <div className="table-scroll"><Table aria-label="Aktivitas terbaru">
+        <TableHeader><TableRow><TableHead>Aktivitas</TableHead><TableHead>Tingkat</TableHead><TableHead>Waktu</TableHead></TableRow></TableHeader>
+        <TableBody>{events.data?.items.map(e => {
+          const s = healthView(e.severity)
+          return <TableRow key={e.id}>
+            <TableCell className="wrap"><strong>{e.message}</strong><Link className="row-note device-link" to={`/infrastructure/devices/${e.device_id}`}>{e.device_name}</Link></TableCell>
+            <TableCell><Status tone={s.tone}>{s.label}</Status></TableCell>
+            <TableCell>{formatTime(e.occurred_at, tz)}</TableCell>
+          </TableRow>
+        })}</TableBody>
+      </Table></div>
+    </QueryState>
+  </Section>
+}
+
 /** First page after login: what needs attention now, across the sites this user can see. */
 export function OverviewPage() {
   const perm = usePermission()
   const navigate = useNavigate()
   const monitor = perm.can('monitoring.read')
   const inventory = perm.can('inventory.read')
-  const overview = useQuery({ queryKey: ['overview'], queryFn: () => api.overview(), enabled: monitor, refetchInterval: MONITOR_REFRESH_MS })
-  const alerts = useQuery({ queryKey: ['alerts', 'overview'], queryFn: () => api.alerts({ status: 'active', limit: '5' }), enabled: monitor, refetchInterval: MONITOR_REFRESH_MS })
-  const power = useQuery({ queryKey: ['power', ''], queryFn: () => api.monitoringPower({}), enabled: monitor, refetchInterval: MONITOR_REFRESH_MS })
-  const racks = useQuery({ queryKey: ['racks', 'overview'], queryFn: () => fetchAll(c => api.racks({}, c)), enabled: inventory })
-  const prefixes = useQuery({ queryKey: ['prefixes', 'overview'], queryFn: () => api.prefixes({}), enabled: inventory })
+  const sites = useSites()
+  const [chosen, setChosen] = useState('')
+  const site = chosen || undefined
+  const siteOptions = (sites.data ?? []).map(s => ({ value: s.id, label: `${s.code} · ${s.name}` }))
+  const overview = useQuery({ queryKey: site ? ['overview', site] : ['overview'], queryFn: () => api.overview({ site_id: site }), enabled: monitor, refetchInterval: MONITOR_REFRESH_MS })
+  const alerts = useQuery({ queryKey: ['alerts', 'overview', chosen], queryFn: () => api.alerts({ status: 'active', limit: '5', site_id: site }), enabled: monitor, refetchInterval: MONITOR_REFRESH_MS })
+  const racks = useQuery({ queryKey: ['racks', 'overview', chosen], queryFn: () => fetchAll(c => api.racks({ site_id: site }, c)), enabled: inventory })
+  const prefixes = useQuery({ queryKey: ['prefixes', 'overview', chosen], queryFn: () => api.prefixes({ site_id: site }), enabled: inventory })
   const o = overview.data
   const used = racks.data?.reduce((n, r) => n + r.used_u, 0) ?? 0
   const height = racks.data?.reduce((n, r) => n + r.height_u, 0) ?? 0
@@ -94,7 +119,8 @@ export function OverviewPage() {
   const waiting = (q: { isError: boolean }, allowed: boolean) => !allowed ? 'Tidak ada izin' : q.isError ? 'Tidak dapat dimuat' : 'Memuat…'
   return <>
     <div className="page-header">
-      <div><h1>Ikhtisar infrastruktur</h1><p><span>Kondisi terbaru dari semua site yang dapat Anda akses.</span></p></div>
+      <div><h1>Ikhtisar infrastruktur</h1><p><span>{site ? 'Kondisi terbaru dari site yang dipilih.' : 'Kondisi terbaru dari semua site yang dapat Anda akses.'}</span></p></div>
+      {siteOptions.length > 1 && <div className="page-filter"><SelectField label="Site" value={chosen} onChange={e => setChosen(e.target.value)} options={siteOptions} placeholder="Semua site" /></div>}
     </div>
     {monitor && <EvaluatorNotice />}
     <Card className="stats" aria-label="Ringkasan metrik">
@@ -112,11 +138,8 @@ export function OverviewPage() {
             {alerts.data && <AlertTable items={alerts.data.items} onOpen={id => void navigate(`/monitoring/alerts?alert=${id}`)} />}
           </QueryState>
         </Section>}
-        {monitor && <Section title="Daya server" detail="Jumlah pembacaan BMC yang masih terbaru" to="/monitoring/power" action="Riwayat daya">
-          <QueryState query={power} what="daya" isEmpty={power.data?.sites.length === 0} emptyText="Belum ada server aktif.">
-            {power.data && <PowerTable label="Daya per site" head="Site" rows={power.data.sites} />}
-          </QueryState>
-        </Section>}
+        {monitor && <PowerHistory siteId={site} current={o?.power} />}
+        {monitor && <ActivityPanel siteId={site} />}
       </div>
       <div className="dashboard-stack">
         {monitor && <Section title="Kesehatan host" detail="Status keseluruhan menurut BMC" to="/monitoring/health" action="Detail">

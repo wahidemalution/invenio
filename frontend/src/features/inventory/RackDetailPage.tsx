@@ -17,6 +17,10 @@ import { Conflicts, MoveDialog } from './MoveDialog'
 import { HistoryTable } from './HistoryTable'
 import { RackDialog } from './RackDialog'
 import { RackElevationSvg } from './RackElevationSvg'
+import { EnergyUsage } from '@/features/power/EnergyUsage'
+import { PowerHistory } from '@/features/power/PowerHistory'
+import { coverageText, wattsText } from '@/features/power/power'
+import { MONITOR_REFRESH_MS } from '@/features/monitoring/monitoring'
 import { LifecycleStatus, orNone, usePermission } from './shared'
 import { validateReservation, type FieldErrors, type ReservationFormValues } from './forms'
 
@@ -131,6 +135,35 @@ function ReservationsPanel({ rackId, items, canWrite, onCreate }: { rackId: stri
   </Section>
 }
 
+/** Live power of one rack, from the same readings as the Daya & Termal page. */
+function useRackPower(rack: Pick<Rack, 'id' | 'site_id'> | undefined, enabled: boolean) {
+  return useQuery({ queryKey: ['power', rack?.site_id ?? ''], queryFn: () => api.monitoringPower({ site_id: rack!.site_id }), enabled: enabled && !!rack, refetchInterval: MONITOR_REFRESH_MS,
+    select: p => p.racks.find(r => r.id === rack?.id) ?? null })
+}
+
+function RackPowerFacts({ rack }: { rack: Rack }) {
+  const allowed = usePermission().can('monitoring.read', rack.site_id)
+  const power = useRackPower(rack, allowed)
+  const group = power.data
+  const note = !allowed ? 'Anda tidak punya izin melihat pemantauan di site ini.' : power.isPending ? 'Memuat daya…' : power.isError ? 'Daya tidak dapat dimuat.'
+    : group ? `${coverageText(group)}. Hanya server; switch dan PDU tidak termasuk.` : 'Belum ada server aktif di rack ini.'
+  return <Section title="Daya">
+    <dl className="facts section-body">
+      <div><dt>Daya terpantau</dt><dd>{wattsText(group?.watts)}</dd></div>
+      <div><dt>Rating (manual)</dt><dd>{rack.rated_power_w === null ? orNone(null) : `${rack.rated_power_w} W`}</dd></div>
+    </dl>
+    <p className="field-hint section-body">{note} Rating diisi manual dan bukan hasil pengukuran.</p>
+  </Section>
+}
+
+function RackPowerTab({ rack }: { rack: Rack }) {
+  const power = useRackPower(rack, true)
+  return <div className="stack">
+    <PowerHistory rackId={rack.id} current={power.data ?? undefined} title="Daya rack" link={false} />
+    <EnergyUsage rack={rack} />
+  </div>
+}
+
 function Elevation({ data, canWrite, onCreateReservation }: { data: RackElevation; canWrite: boolean; onCreateReservation: () => void }) {
   const [view, setView] = useState<View>('front')
   const [selected, setSelected] = useState<ElevationPlacement | null>(null)
@@ -174,13 +207,7 @@ function Elevation({ data, canWrite, onCreateReservation }: { data: RackElevatio
           <div><dt>Bebas di kedua sisi</dt><dd>{free_u} U</dd></div>
         </dl>
       </Section>
-      <Section title="Daya">
-        <dl className="facts section-body">
-          <div><dt>Daya terpantau</dt><dd>{orNone(null)}</dd></div>
-          <div><dt>Rating (manual)</dt><dd>{rack.rated_power_w === null ? orNone(null) : `${rack.rated_power_w} W`}</dd></div>
-        </dl>
-        <p className="field-hint section-body">Telemetri daya belum tersedia. Rating diisi manual dan bukan hasil pengukuran.</p>
-      </Section>
+      <RackPowerFacts rack={rack} />
       <ReservationsPanel rackId={rack.id} items={reservations} canWrite={canWrite} onCreate={onCreateReservation} />
       <Section title="Perangkat non-rack dan 0U" detail="Perangkat di site ini yang tidak memakai unit rack dan punya catatan pemasangan.">
         {!nonRack.length ? <p className="empty">Tidak ada perangkat non-rack.</p> : <ul className="plain-list section-body" aria-label="Perangkat non-rack">
@@ -217,6 +244,7 @@ export function RackDetailPage() {
   const data = elevation.data
   const rack = data.rack
   const writable = perm.can('inventory.write', rack.site_id)
+  const monitor = perm.can('monitoring.read', rack.site_id)
 
   return <>
     <div className="page-header">
@@ -227,8 +255,9 @@ export function RackDetailPage() {
       {writable && <div className="form-actions"><Button variant="outline" onClick={() => setEditing(true)}>Ubah rack</Button></div>}
     </div>
     <Tabs value={tab} onValueChange={setTab}>
-      <TabsList aria-label="Bagian rack"><TabsTrigger value="elevation">Elevasi</TabsTrigger><TabsTrigger value="history">Riwayat penempatan</TabsTrigger></TabsList>
+      <TabsList aria-label="Bagian rack"><TabsTrigger value="elevation">Elevasi</TabsTrigger>{monitor && <TabsTrigger value="power">Daya & energi</TabsTrigger>}<TabsTrigger value="history">Riwayat penempatan</TabsTrigger></TabsList>
       <TabsContent value="elevation"><Elevation data={data} canWrite={writable && rack.status === 'active'} onCreateReservation={() => setReserving(true)} /></TabsContent>
+      {monitor && <TabsContent value="power"><RackPowerTab rack={rack} /></TabsContent>}
       <TabsContent value="history"><Section title="Riwayat penempatan" detail="Pemasangan, pemindahan, dan pelepasan yang menyentuh rack ini, terbaru dulu.">
         <HistoryTable query={history} label="Riwayat penempatan rack" showDevice />
       </Section></TabsContent>

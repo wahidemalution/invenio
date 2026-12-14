@@ -228,6 +228,12 @@ type Device struct {
 	UpdatedAt      time.Time  `json:"updated_at"`
 }
 
+type DeviceServicePeriod struct {
+	DeviceID uuid.UUID `json:"device_id"`
+	FromAt   time.Time `json:"from_at"`
+	ToAt     time.Time `json:"to_at"`
+}
+
 type DeviceType struct {
 	ID             uuid.UUID `json:"id"`
 	ManufacturerID uuid.UUID `json:"manufacturer_id"`
@@ -248,6 +254,19 @@ type DeviceTypeInterfaceTemplate struct {
 	Kind         string    `json:"kind"`
 	SpeedMbps    *int32    `json:"speed_mbps"`
 	CreatedAt    time.Time `json:"created_at"`
+}
+
+type EnergyDaily struct {
+	DeviceID        uuid.UUID   `json:"device_id"`
+	SiteID          uuid.UUID   `json:"site_id"`
+	RackID          *uuid.UUID  `json:"rack_id"`
+	Day             pgtype.Date `json:"day"`
+	EnergyWh        *float64    `json:"energy_wh"`
+	CoveredSeconds  float64     `json:"covered_seconds"`
+	ExpectedSeconds float64     `json:"expected_seconds"`
+	PeakW           *float64    `json:"peak_w"`
+	PeakAt          *time.Time  `json:"peak_at"`
+	UpdatedAt       time.Time   `json:"updated_at"`
 }
 
 type HardwareComponent struct {
@@ -458,6 +477,14 @@ type PollSchedule struct {
 	SyncRequestedAt *time.Time `json:"sync_requested_at"`
 }
 
+type PowerPeaksDaily struct {
+	SiteID uuid.UUID   `json:"site_id"`
+	RackID *uuid.UUID  `json:"rack_id"`
+	Day    pgtype.Date `json:"day"`
+	PeakW  float64     `json:"peak_w"`
+	PeakAt time.Time   `json:"peak_at"`
+}
+
 type Prefix struct {
 	ID          uuid.UUID    `json:"id"`
 	VrfID       uuid.UUID    `json:"vrf_id"`
@@ -568,6 +595,14 @@ type SecretEnvelope struct {
 	RevokedAt  *time.Time `json:"revoked_at"`
 }
 
+type ServerRackPeriod struct {
+	DeviceID uuid.UUID   `json:"device_id"`
+	SiteID   uuid.UUID   `json:"site_id"`
+	RackID   *uuid.UUID  `json:"rack_id"`
+	FromAt   interface{} `json:"from_at"`
+	ToAt     interface{} `json:"to_at"`
+}
+
 type Session struct {
 	ID                uuid.UUID   `json:"id"`
 	TokenHash         []byte      `json:"token_hash"`
@@ -595,6 +630,13 @@ type Site struct {
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
 	AllowHalfDepth bool      `json:"allow_half_depth"`
+}
+
+type SiteDay struct {
+	SiteID   uuid.UUID   `json:"site_id"`
+	Day      pgtype.Date `json:"day"`
+	StartsAt time.Time   `json:"starts_at"`
+	EndsAt   time.Time   `json:"ends_at"`
 }
 
 type User struct {

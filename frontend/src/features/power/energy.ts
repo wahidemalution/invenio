@@ -1,0 +1,98 @@
+import type { EnergyReport, EnergyRow } from '@/api/client'
+
+export type EnergyPeriod = EnergyReport['period']
+export type EnergyGroup = EnergyReport['group']
+
+export const periods: { value: EnergyPeriod; label: string; noun: string }[] = [
+  { value: 'day', label: 'Harian', noun: 'hari' }, { value: 'week', label: 'Mingguan', noun: 'minggu' },
+  { value: 'month', label: 'Bulanan', noun: 'bulan' }, { value: 'year', label: 'Tahunan', noun: 'tahun' }
+]
+export const groups: { value: EnergyGroup; label: string; head: string }[] = [
+  { value: 'rack', label: 'Per rack', head: 'Rack' }, { value: 'site', label: 'Per site', head: 'Site' }, { value: 'device', label: 'Per server', head: 'Server' }
+]
+
+const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('id-ID', { ...o, timeZone: 'UTC' })
+const dayFmt = fmt({ day: 'numeric', month: 'short', year: 'numeric' })
+const shortDay = fmt({ day: 'numeric', month: 'short' })
+const monthFmt = fmt({ month: 'long', year: 'numeric' })
+const shortMonth = fmt({ month: 'short', year: '2-digit' })
+const date = (iso: string) => new Date(iso + 'T00:00:00Z')
+
+/** Calendar dates from the server are local days of the site already; never shift them. */
+export const dayText = (iso: string) => dayFmt.format(date(iso))
+
+export function periodText(period: EnergyPeriod, r: Pick<EnergyRow, 'period_start' | 'period_end'>): string {
+  switch (period) {
+    case 'day': return dayText(r.period_start)
+    case 'week': return `${shortDay.format(date(r.period_start))} sampai ${dayText(r.period_end)}`
+    case 'month': return monthFmt.format(date(r.period_start))
+    case 'year': return r.period_start.slice(0, 4)
+  }
+}
+
+export function periodTick(period: EnergyPeriod, start: string): string {
+  return period === 'year' ? start.slice(0, 4) : period === 'month' ? shortMonth.format(date(start)) : shortDay.format(date(start))
+}
+
+const kwhFmt = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 })
+/** No reading is "—", never 0. */
+export function kwhText(v: number | null): string {
+  if (v === null) return '—'
+  return (v > 0 && v < 0.01 ? 'kurang dari 0,01' : kwhFmt.format(v)) + ' kWh'
+}
+
+/** Rounded down, so incomplete data never reads as 100%. */
+export function percentText(v: number): string {
+  return v > 0 && v < 0.01 ? 'kurang dari 1%' : `${Math.floor(v * 100 + 1e-9)}%`
+}
+
+export const groupName = (r: Pick<EnergyRow, 'id' | 'name'>) => r.id === null ? 'Di luar rack' : r.name
+/** Rack codes are unique per room only, so the room belongs to the label. */
+export const placeText = (r: Pick<EnergyRow, 'site_code' | 'room_code'>) => [r.site_code, r.room_code].filter(Boolean).join(' · ')
+
+export interface Total { kwh: number | null; covered: number; expected: number; coverage: number }
+
+function add(t: Total, r: EnergyRow) {
+  if (r.kwh !== null) t.kwh = (t.kwh ?? 0) + r.kwh
+  t.covered += r.covered_seconds
+  t.expected += r.expected_seconds
+  t.coverage = t.expected > 0 ? Math.min(t.covered / t.expected, 1) : 0
+}
+const empty = (): Total => ({ kwh: null, covered: 0, expected: 0, coverage: 0 })
+
+export function total(rows: EnergyRow[]): Total {
+  const t = empty()
+  rows.forEach(r => add(t, r))
+  return t
+}
+
+/** Average of the finished periods that were read; the running one would pull it down. */
+export function finishedAverage(periods: PeriodTotal[]): number | null {
+  const done = periods.filter(p => !p.in_progress && p.kwh !== null)
+  return done.length === 0 ? null : done.reduce((n, p) => n + (p.kwh ?? 0), 0) / done.length
+}
+
+export type PeriodTotal = Total & Pick<EnergyRow, 'period_start' | 'period_end' | 'in_progress'>
+export function totalsByPeriod(rows: EnergyRow[]): PeriodTotal[] {
+  const out = new Map<string, PeriodTotal>()
+  for (const r of rows) {
+    const t = out.get(r.period_start) ?? { ...empty(), period_start: r.period_start, period_end: r.period_end, in_progress: r.in_progress }
+    add(t, r)
+    out.set(r.period_start, t)
+  }
+  return [...out.values()].sort((a, b) => a.period_start.localeCompare(b.period_start))
+}
+
+export type GroupTotal = Total & Pick<EnergyRow, 'id' | 'name' | 'site_id' | 'site_code' | 'room_code' | 'peak_w' | 'peak_at'>
+/** Highest use first. Servers outside any rack stay apart per site. */
+export function totalsByGroup(rows: EnergyRow[]): GroupTotal[] {
+  const out = new Map<string, GroupTotal>()
+  for (const r of rows) {
+    const key = r.id ?? `none/${r.site_id}`
+    const t = out.get(key) ?? { ...empty(), id: r.id, name: r.name, site_id: r.site_id, site_code: r.site_code, room_code: r.room_code, peak_w: null, peak_at: null }
+    add(t, r)
+    if (r.peak_w !== null && (t.peak_w === null || r.peak_w > t.peak_w)) { t.peak_w = r.peak_w; t.peak_at = r.peak_at }
+    out.set(key, t)
+  }
+  return [...out.values()].sort((a, b) => (b.kwh ?? -1) - (a.kwh ?? -1) || a.name.localeCompare(b.name))
+}

@@ -1723,6 +1723,51 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PowerSummary' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/monitoring/power/history:
+    get:
+      tags: [monitoring]
+      operationId: getPowerHistory
+      summary: Summed server power per time bucket, with the number of servers read in each.
+      description: >-
+        Only finished buckets are returned. A lower sum can mean that fewer
+        servers answered, so always show servers next to watts.
+      parameters:
+        - { name: range, in: query, schema: { type: string, enum: [1h, 6h, 24h, 7d, 30d], default: 24h } }
+        - { name: site_id, in: query, schema: { type: string, format: uuid } }
+        - { name: rack_id, in: query, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PowerHistory' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/reports/energy:
+    get:
+      tags: [monitoring]
+      operationId: getEnergyReport
+      summary: Recorded server energy per site, rack or server and per day, week, month or year.
+      description: >-
+        Days follow the timezone of the site. from and to are widened to whole
+        periods; weeks start on Monday. Records are kept permanently. The
+        energy is an estimate from BMC readings, not a utility meter.
+      parameters:
+        - { name: group, in: query, required: true, schema: { type: string, enum: [site, rack, device] } }
+        - { name: period, in: query, required: true, schema: { type: string, enum: [day, week, month, year] } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: site_id, in: query, schema: { type: string, format: uuid } }
+        - { name: rack_id, in: query, schema: { type: string, format: uuid } }
+        - { name: format, in: query, schema: { type: string, enum: [json, xlsx], default: json } }
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnergyReport' }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        default: { $ref: '#/components/responses/Error' }
   /api/v1/overview:
     get:
       tags: [monitoring]
@@ -3429,6 +3474,54 @@ components:
         total: { $ref: '#/components/schemas/PowerGroup' }
         sites: { type: array, items: { $ref: '#/components/schemas/PowerGroup' } }
         racks: { type: array, items: { allOf: [{ $ref: '#/components/schemas/PowerGroup' }, { type: object, required: [site_id], properties: { site_id: { type: string, format: uuid } } }] } }
+    PowerHistory:
+      type: object
+      required: [range, resolution, bucket_seconds, from, to, buckets, kwh]
+      properties:
+        range: { type: string, enum: [1h, 6h, 24h, 7d, 30d] }
+        resolution: { type: string, enum: [5m, 1h] }
+        bucket_seconds: { type: integer }
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        buckets:
+          type: array
+          items:
+            type: object
+            required: [start, watts, servers]
+            properties:
+              start: { type: string, format: date-time }
+              watts: { type: number }
+              servers: { type: integer, description: Servers read in this bucket. }
+        kwh: { type: [number, 'null'], description: Energy of the buckets; null without readings. }
+    EnergyRow:
+      type: object
+      required: [period_start, period_end, in_progress, id, name, site_id, site_code, room_code, kwh, peak_w, peak_at, servers, servers_read, coverage, covered_seconds, expected_seconds]
+      properties:
+        period_start: { type: string, format: date }
+        period_end: { type: string, format: date }
+        in_progress: { type: boolean }
+        id: { type: [string, 'null'], format: uuid, description: 'Null with group=rack: servers outside any rack.' }
+        name: { type: string }
+        site_id: { type: string, format: uuid }
+        site_code: { type: string }
+        room_code: { type: [string, 'null'], description: 'Room of the rack with group=rack; rack codes are unique per room only.' }
+        kwh: { type: [number, 'null'], description: 'Null when nothing was read. Never 0 for missing data.' }
+        peak_w: { type: [number, 'null'], description: Highest 5-minute load of the whole group at one moment. }
+        peak_at: { type: [string, 'null'], format: date-time }
+        servers: { type: integer }
+        servers_read: { type: integer }
+        coverage: { type: number, minimum: 0, maximum: 1, description: Read share of the time every server was expected. }
+        covered_seconds: { type: number }
+        expected_seconds: { type: number }
+    EnergyReport:
+      type: object
+      required: [group, period, from, to, rows]
+      properties:
+        group: { type: string, enum: [site, rack, device] }
+        period: { type: string, enum: [day, week, month, year] }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        rows: { type: array, items: { $ref: '#/components/schemas/EnergyRow' } }
     Overview:
       type: object
       required: [alerts, power, health]

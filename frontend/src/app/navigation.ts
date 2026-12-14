@@ -1,5 +1,5 @@
 import {
-  Bell, Box, Building2, Cable, HeartPulse, Layers3, LayoutDashboard, Network, PanelsTopLeft,
+  Bell, Box, Building2, Cable, ChartColumn, HeartPulse, Layers3, LayoutDashboard, Network, PanelsTopLeft,
   Power, ScrollText, Server, Settings, ShieldCheck, UserRound, Users, Waypoints, Wrench, Zap, type LucideIcon
 } from 'lucide-react'
 
@@ -41,6 +41,7 @@ export const navigation: NavGroup[] = [
   { label: 'Monitoring', items: [
     { label: 'Kesehatan', to: '/monitoring/health', icon: HeartPulse, milestone: 'M5', summary: 'Kesehatan komponen dari Redfish, dipisahkan dari status data basi.' },
     { label: 'Daya & Termal', to: '/monitoring/power', icon: Zap, milestone: 'M6', summary: 'Riwayat daya dan suhu dengan cakupan; celah data tidak diisi.' },
+    { label: 'Laporan Energi', to: '/monitoring/energy', icon: ChartColumn, milestone: 'M6', summary: 'Pemakaian listrik per rack: harian, mingguan, bulanan, tahunan.' },
     { label: 'Alert', to: '/monitoring/alerts', icon: Bell, milestone: 'M6', summary: 'Antrean alert, pengakuan, dan riwayat resolusi.' },
     { label: 'Event Log', to: '/monitoring/events', icon: ScrollText, milestone: 'M5', summary: 'Log event perangkat keras dari BMC.' }
   ] },

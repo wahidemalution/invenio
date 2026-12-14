@@ -231,6 +231,8 @@ func (a *api) mount(r chi.Router) {
 			r.Get("/monitoring/health", a.listMonitoringHealth)
 			r.Get("/monitoring/collector", a.getCollectorStatus)
 			r.Get("/monitoring/power", a.getMonitoringPower)
+			r.Get("/monitoring/power/history", a.getPowerHistory)
+			r.Get("/reports/energy", a.getEnergyReport)
 			r.Get("/devices/{deviceID}/metrics", a.getDeviceMetrics)
 			r.Get("/overview", a.getOverview)
 			r.Get("/events/stream", a.streamEvents)

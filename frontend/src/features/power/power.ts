@@ -31,6 +31,20 @@ export function splitSegments(buckets: Bucket[], bucketSeconds: number, resoluti
   return out
 }
 
+/** Splits one run into solid and dashed lines that share their end points. */
+export function lineRuns(run: Bucket[], partial?: (b: Bucket) => boolean): { dashed: boolean; buckets: Bucket[] }[] {
+  const out: { dashed: boolean; buckets: Bucket[] }[] = []
+  for (let i = 1; i < run.length; i++) {
+    const a = run[i - 1]!
+    const b = run[i]!
+    const dashed = partial ? partial(a) || partial(b) : false
+    const last = out.at(-1)
+    if (last?.dashed === dashed) last.buckets.push(b)
+    else out.push({ dashed, buckets: [a, b] })
+  }
+  return out
+}
+
 export interface Summary { last: number; min: number; max: number; avg: number }
 
 export function summarize(buckets: Bucket[]): Summary | null {

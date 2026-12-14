@@ -2,6 +2,7 @@ package collector
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -23,6 +24,8 @@ type MaintainOptions struct {
 	RecentWindow  time.Duration // normal look-back for unrolled buckets
 	Grace         time.Duration // a bucket is closed this long after its end (energy gap + poll deadline)
 	MaxBuckets    int
+	LedgerEvery   time.Duration // how often the energy ledger is rewritten (ADR-0010)
+	LedgerFull    time.Duration // how often it looks back over all 5m rollups
 	SampleSpacing time.Duration // telemetry interval, for the energy gap rule
 	Now           func() time.Time
 }
@@ -30,17 +33,21 @@ type MaintainOptions struct {
 func DefaultMaintainOptions() MaintainOptions {
 	return MaintainOptions{Owner: "worker", RawRetention: 14, FiveMinDays: 90, HourDays: 365, Every: time.Minute,
 		FullSweep: time.Hour, RecentWindow: 48 * time.Hour, Grace: 4 * time.Minute, MaxBuckets: 5000,
+		LedgerEvery: 5 * time.Minute, LedgerFull: 24 * time.Hour,
 		SampleSpacing: monitoring.Interval("telemetry"), Now: time.Now}
 }
 
 // Maintainer keeps partitions ahead, rolls raw samples up into 5m and 1h
 // buckets, and applies retention. Every step is idempotent.
 type Maintainer struct {
-	pool      *pgxpool.Pool
-	log       *slog.Logger
-	opt       MaintainOptions
-	lastFull  time.Time
-	startedAt time.Time
+	pool           *pgxpool.Pool
+	log            *slog.Logger
+	opt            MaintainOptions
+	lastFull       time.Time
+	lastLedger     time.Time
+	lastLedgerFull time.Time
+	ledgerCursor   time.Time // start of the next backfill step; zero when idle
+	startedAt      time.Time
 }
 
 func NewMaintainer(pool *pgxpool.Pool, log *slog.Logger, opt MaintainOptions) *Maintainer {
@@ -89,6 +96,9 @@ func (m *Maintainer) RunOnce(ctx context.Context) error {
 	if since.IsZero() {
 		m.lastFull = now
 	}
+	// Before retention: a day is recorded before its rollups go. A failure
+	// must not let raw samples pile up, so it is reported at the end.
+	ledgerErr := m.ledger(ctx, q, now)
 	dropped, err := q.DropOldPartitions(ctx, pgtype.Date{Time: now.AddDate(0, 0, -m.opt.RawRetention), Valid: true})
 	if err != nil {
 		return err
@@ -97,12 +107,64 @@ func (m *Maintainer) RunOnce(ctx context.Context) error {
 		res  string
 		days int
 	}{{"5m", m.opt.FiveMinDays}, {"1h", m.opt.HourDays}} {
+		if r.res == "5m" && ledgerErr != nil {
+			continue // still unrecorded
+		}
 		if _, err := q.DeleteRollupsBefore(ctx, store.DeleteRollupsBeforeParams{Resolution: r.res, BucketStart: now.AddDate(0, 0, -r.days)}); err != nil {
 			return err
 		}
 	}
 	if dropped > 0 {
 		m.log.Info("raw metric partitions dropped", slog.Int("count", int(dropped)))
+	}
+	if ledgerErr != nil {
+		return fmt.Errorf("energy ledger: %w", ledgerErr)
+	}
+	return nil
+}
+
+const (
+	ledgerTimeout  = time.Minute
+	ledgerStepDays = 4
+)
+
+// ledger records daily energy and peaks. The last days are rewritten every
+// LedgerEvery. At start and every LedgerFull it also walks, a few days per
+// run, over every day whose 5m rollups are still complete (backfill).
+func (m *Maintainer) ledger(ctx context.Context, q *store.Queries, now time.Time) error {
+	ctx, cancel := context.WithTimeout(ctx, ledgerTimeout)
+	defer cancel()
+	// Two days short of retention, so that a partly deleted day is not read.
+	oldest := now.AddDate(0, 0, 2-m.opt.FiveMinDays)
+	recent := now.AddDate(0, 0, -2)
+	record := func(from, to time.Time) error {
+		if _, err := q.RecordEnergyDays(ctx, store.RecordEnergyDaysParams{FromAt: from, ToAt: to, Until: now}); err != nil {
+			return err
+		}
+		_, err := q.RecordPowerPeaks(ctx, store.RecordPowerPeaksParams{FromAt: from, ToAt: to})
+		return err
+	}
+	if now.Sub(m.lastLedger) >= m.opt.LedgerEvery {
+		if _, err := q.RecordSiteDays(ctx, store.RecordSiteDaysParams{Since: oldest, Until: now}); err != nil {
+			return err
+		}
+		if err := record(recent, now); err != nil {
+			return err
+		}
+		m.lastLedger = now
+	}
+	if m.ledgerCursor.IsZero() {
+		if now.Sub(m.lastLedgerFull) < m.opt.LedgerFull {
+			return nil
+		}
+		m.ledgerCursor, m.lastLedgerFull = oldest, now
+	}
+	next := m.ledgerCursor.AddDate(0, 0, ledgerStepDays)
+	if err := record(m.ledgerCursor, next); err != nil {
+		return err
+	}
+	if m.ledgerCursor = next; !next.Before(recent) {
+		m.ledgerCursor = time.Time{}
 	}
 	return nil
 }

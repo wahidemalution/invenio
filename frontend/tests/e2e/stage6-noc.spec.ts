@@ -19,6 +19,7 @@ test.describe.configure({ mode: 'serial' })
 let page: Page
 let siteId = ''
 let deviceId = ''
+let rackId = ''
 const errors: string[] = []
 
 async function call<T = Record<string, unknown>>(method: string, path: string, body?: unknown): Promise<T> {
@@ -57,6 +58,10 @@ test.beforeAll(async ({ browser }) => {
   await call('POST', '/bmc/management-cidrs', { site_id: siteId, cidr: '192.0.2.0/24', description: 'Jaringan BMC lab sintetis' })
   const type = await call<{ id: string }>('POST', '/device-types', { manufacturer: `Synth M6 ${run}`, model: `R-NOC-${run}`, category: 'server', height_u: 1 })
   deviceId = (await call<{ id: string }>('POST', '/devices', { site_id: siteId, type_id: type.id, name: NAME, lifecycle: 'active', serial_number: 'SYNTH8A' })).id
+  const room = await call<{ id: string }>('POST', '/rooms', { site_id: siteId, code: 'R1', name: 'Ruang NOC' })
+  rackId = (await call<{ id: string }>('POST', '/racks', { room_id: room.id, code: `N${run}`, name: `Rack NOC ${run}`, height_u: 42 })).id
+  const device = await call<{ row_version: number }>('GET', `/devices/${deviceId}`)
+  await call('POST', `/devices/${deviceId}/placements`, { rack_id: rackId, start_u: 10, row_version: device.row_version, reason: 'Pemasangan uji' })
 })
 test.afterAll(async () => {
   expect(errors, 'unexpected console errors').toEqual([])
@@ -79,7 +84,9 @@ test('a critical DIMM opens an alert on the overview', async () => {
   await expect(page.getByLabel('Pemantauan aktif')).toBeChecked()
   await page.goto('/overview')
   await expect(alertRow().getByText('Kritis', { exact: true })).toBeVisible({ timeout: 120_000 })
-  await expect(page.getByRole('table', { name: 'Daya per site' }).getByRole('row').filter({ hasText: `Site NOC ${run}` })).toContainText('212 W', { timeout: 60_000 })
+  await page.getByLabel('Site').selectOption(siteId)
+  await expect(page.getByLabel('Ringkasan metrik').getByText('212 W')).toBeVisible({ timeout: 60_000 })
+  await expect(alertRow()).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/m6-overview.png`, fullPage: true })
 })
 
@@ -139,7 +146,7 @@ test('power page charts a device with an energy estimate', async () => {
   test.setTimeout(150_000) // the estimate needs two telemetry samples
   await page.goto('/monitoring/power')
   await page.getByLabel('Perangkat').selectOption({ label: NAME })
-  await page.getByRole('tab', { name: '1 jam' }).click()
+  await page.getByRole('tablist', { name: 'Rentang grafik' }).getByRole('tab', { name: '1 jam' }).click()
   const chart = page.getByRole('img', { name: /Grafik Konsumsi daya/ })
   await expect(chart).toBeVisible()
   await expect(page.getByText(/^Perkiraan energi/)).toBeVisible({ timeout: 130_000 })
@@ -166,9 +173,40 @@ test('resolving needs a reason, and the still-critical DIMM opens a new alert', 
   await expect(alertRow().getByText('Terbuka', { exact: true })).toBeVisible({ timeout: 60_000 })
 })
 
+test('power history, rack power and the energy report with its Excel file', async () => {
+  test.setTimeout(480_000) // one finished 5-minute bucket and the next ledger run
+  await expect.poll(async () => (await call<{ buckets: unknown[] }>('GET', `/monitoring/power/history?range=1h&rack_id=${rackId}`)).buckets.length, { timeout: 420_000, intervals: [5_000] }).toBeGreaterThan(0)
+  await expect.poll(async () => (await call<{ rows: { kwh: number | null }[] }>('GET', `/reports/energy?group=rack&period=day&rack_id=${rackId}`)).rows.at(-1)?.kwh ?? 0, { timeout: 420_000, intervals: [5_000] }).toBeGreaterThan(0)
+
+  await page.goto('/overview')
+  await page.getByLabel('Site').selectOption(siteId)
+  await page.getByRole('tab', { name: '1 jam' }).click()
+  const chart = page.getByRole('img', { name: /Grafik daya server/ })
+  await chart.focus()
+  await page.keyboard.press('End')
+  await expect(page.getByText(/212 W \(1 server terbaca\)/)).toBeVisible()
+
+  await page.goto(`/infrastructure/racks/${rackId}`)
+  await expect(page.getByText('Daya terpantau').locator('+ dd')).toHaveText('212 W')
+  await page.getByRole('tab', { name: 'Daya & energi' }).click()
+  await expect(page.getByRole('table', { name: 'Rincian energi' })).toContainText('1 dari 1')
+  await page.screenshot({ path: `${SHOTS}/m6-rack-power.png`, fullPage: true })
+
+  await page.goto('/monitoring/energy')
+  await page.getByLabel('Site').selectOption(siteId)
+  for (const name of ['Mingguan', 'Bulanan', 'Tahunan', 'Harian']) {
+    await page.getByRole('tab', { name }).click()
+    await expect(page.getByRole('table', { name: 'Rincian energi' })).toContainText(`N${run}`)
+  }
+  const download = page.waitForEvent('download')
+  await page.getByRole('link', { name: 'Unduh Excel' }).click()
+  expect((await download).suggestedFilename()).toMatch(/^energi-rack-day_.*\.xlsx$/)
+  expect(await (await download).failure()).toBeNull()
+})
+
 const screens = [
   ['overview', '/overview', 'Daftar alert'], ['alerts', '/monitoring/alerts', 'Daftar alert'],
-  ['power', '/monitoring/power', 'Daya per site'], ['maintenance', '/operations/maintenance', '']
+  ['power', '/monitoring/power', 'Daya per site'], ['energy', '/monitoring/energy', 'Rincian energi'], ['maintenance', '/operations/maintenance', '']
 ] as const
 
 test('mobile layouts have no horizontal overflow', async ({ browser }) => {
@@ -180,7 +218,7 @@ test('mobile layouts have no horizontal overflow', async ({ browser }) => {
     if (table) await expect(p.getByRole('table', { name: table })).toBeVisible()
     if (name === 'power') {
       await p.getByLabel('Perangkat').selectOption({ label: NAME })
-      await expect(p.getByRole('img', { name: /Grafik/ })).toBeVisible()
+      await expect(p.getByRole('img', { name: /Grafik Konsumsi daya/ })).toBeVisible()
     }
     expect(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), path).toBeLessThanOrEqual(0)
     await p.screenshot({ path: `${SHOTS}/m6-${name}-mobile.png`, fullPage: true })
@@ -197,8 +235,8 @@ test('dark theme', async () => {
     if (table) await expect(page.getByRole('table', { name: table })).toBeVisible()
     if (name === 'power') {
       await page.getByLabel('Perangkat').selectOption({ label: NAME })
-      await page.getByRole('tab', { name: '1 jam' }).click()
-      await expect(page.getByRole('img', { name: /Grafik/ })).toBeVisible()
+      await page.getByRole('tablist', { name: 'Rentang grafik' }).getByRole('tab', { name: '1 jam' }).click()
+      await expect(page.getByRole('img', { name: /Grafik Konsumsi daya/ })).toBeVisible()
     }
     await page.screenshot({ path: `${SHOTS}/m6-${name}-dark.png`, fullPage: true })
   }

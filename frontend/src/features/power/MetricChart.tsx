@@ -1,23 +1,23 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import type { MetricSeries } from '@/api/client'
 import { formatReading } from '@/features/monitoring/monitoring'
-import { gapMs, niceTicks, splitSegments, type Bucket } from './power'
+import { gapMs, lineRuns, niceTicks, splitSegments, type Bucket } from './power'
+import { useChartWidth } from './useChartWidth'
 
 const HEIGHT = 190
 const PAD = { top: 10, right: 14, bottom: 24, left: 44 }
 
-/** Line of the average, with a band from minimum to maximum. Missing time stays empty. */
-export function MetricChart({ data, unit, label, timeZone }: { data: MetricSeries; unit: string; label: string; timeZone: string }) {
-  const wrap = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(640)
+type ChartData = Pick<MetricSeries, 'from' | 'to' | 'resolution' | 'bucket_seconds' | 'buckets'>
+
+/**
+ * Line of the average, with a band from minimum to maximum. Missing time stays
+ * empty. Steps touching a partial bucket are dashed.
+ */
+export function MetricChart({ data, unit, label, timeZone, partial, describe }: {
+  data: ChartData; unit: string; label: string; timeZone: string; partial?: (b: Bucket) => boolean; describe?: (b: Bucket) => string
+}) {
+  const { wrap, width } = useChartWidth()
   const [active, setActive] = useState<number | null>(null)
-  useEffect(() => {
-    const el = wrap.current
-    if (!el || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(([e]) => { if (e && e.contentRect.width > 0) setWidth(e.contentRect.width) })
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
 
   const points = data.buckets.filter((b): b is Bucket & { avg: number; min: number; max: number } => b.avg !== null && b.min !== null && b.max !== null)
   const from = Date.parse(data.from)
@@ -40,7 +40,7 @@ export function MetricChart({ data, unit, label, timeZone }: { data: MetricSerie
 
   // A refetch can return fewer points than the one the pointer was on.
   const current = active === null ? undefined : points[Math.min(active, points.length - 1)]
-  const reading = current && `${formatReading(current.avg, unit)}` + (data.resolution === 'raw' ? '' : ` (min ${formatReading(current.min, unit)}, maks ${formatReading(current.max, unit)})`)
+  const reading = current && (describe ? describe(current) : `${formatReading(current.avg, unit)}` + (data.resolution === 'raw' ? '' : ` (min ${formatReading(current.min, unit)}, maks ${formatReading(current.max, unit)})`))
   const text = current && `${full.format(new Date(current.start))} · ${reading}`
 
   function move(e: React.PointerEvent<SVGSVGElement>) {
@@ -74,7 +74,7 @@ export function MetricChart({ data, unit, label, timeZone }: { data: MetricSerie
       })}
       {segments.map(s => <g key={s[0]!.start} data-segment>
         {data.resolution !== 'raw' && s.length > 1 && <polygon className="chart-band" points={[...s.map(b => at(b, b.max)), ...s.toReversed().map(b => at(b, b.min))].join(' ')} />}
-        {s.length > 1 ? <polyline className="chart-line" points={s.map(b => at(b, b.avg)).join(' ')} />
+        {s.length > 1 ? lineRuns(s, partial).map(r => <polyline key={r.buckets[0]!.start} className={r.dashed ? 'chart-line chart-line-partial' : 'chart-line'} points={r.buckets.map(b => at(b, b.avg)).join(' ')} />)
           : <circle className="chart-dot" cx={x(time(s[0]!))} cy={y(s[0]!.avg ?? 0)} r={2.5} />}
       </g>)}
       {current && <>

@@ -144,6 +144,8 @@ const byField: Record<string, string> = {
   mode: 'Mode VLAN harus tagged atau untagged.',
   role: 'Peran maksimal 64 karakter.',
   contains: 'Alamat pada filter tidak valid.',
+  from: 'Rentang terlalu panjang untuk pilihan ini. Pilih rentang yang lebih pendek, periode yang lebih panjang, atau satu site.',
+  to: 'Tanggal akhir harus sama dengan atau setelah tanggal awal.',
   idempotency_key: 'Kunci idempotensi tidak valid.'
 }
 

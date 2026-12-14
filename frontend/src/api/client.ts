@@ -62,6 +62,9 @@ export type MetricSeries = S['MetricSeries']
 export type SeriesInfo = S['SeriesInfo']
 export type PowerGroup = S['PowerGroup']
 export type PowerSummary = S['PowerSummary']
+export type PowerHistory = S['PowerHistory']
+export type EnergyReport = S['EnergyReport']
+export type EnergyRow = S['EnergyRow']
 export type Overview = S['Overview']
 export type Page<T> = { items: T[]; next_cursor: string | null }
 
@@ -257,7 +260,7 @@ export const api = {
   deviceEvents: (deviceId: string, cursor?: string) => getJSON<Page<HardwareEvent>>(`/api/v1/devices/${enc(deviceId)}/events` + q({ limit: '20', cursor })),
   powerTransitions: (deviceId: string, cursor?: string) => getJSON<Page<PowerTransition>>(`/api/v1/devices/${enc(deviceId)}/power-transitions` + q({ limit: '20', cursor })),
   monitoringHealth: (f: { site_id?: string }, cursor?: string) => getJSON<Page<HealthRow>>('/api/v1/monitoring/health' + q({ limit: '100', ...f, cursor })),
-  monitoringEvents: (f: { site_id?: string; severity?: string }, cursor?: string) => getJSON<Page<HardwareEvent>>('/api/v1/monitoring/events' + q({ limit: '50', ...f, cursor })),
+  monitoringEvents: (f: { site_id?: string; severity?: string; limit?: string }, cursor?: string) => getJSON<Page<HardwareEvent>>('/api/v1/monitoring/events' + q({ limit: '50', ...f, cursor })),
   collectorStatus: () => getJSON<CollectorStatus>('/api/v1/monitoring/collector'),
   alerts: (f: { status?: string; severity?: string; site_id?: string; limit?: string }, cursor?: string) => getJSON<Page<Alert>>('/api/v1/alerts' + q({ limit: '50', ...f, cursor })),
   alert: (id: string) => getJSON<AlertDetail>(`/api/v1/alerts/${enc(id)}`),
@@ -268,8 +271,13 @@ export const api = {
   endMaintenanceWindow: (id: string) => post<void>(`/api/v1/maintenance-windows/${enc(id)}/end`),
   deviceMetrics: (deviceId: string, f: { key?: string; scope?: string; range?: string }) => getJSON<MetricSeries>(`/api/v1/devices/${enc(deviceId)}/metrics` + q(f)),
   monitoringPower: (f: { site_id?: string }) => getJSON<PowerSummary>('/api/v1/monitoring/power' + q(f)),
-  overview: () => getJSON<Overview>('/api/v1/overview')
+  powerHistory: (f: { range: string; site_id?: string; rack_id?: string }) => getJSON<PowerHistory>('/api/v1/monitoring/power/history' + q(f)),
+  energyReport: (f: EnergyFilters) => getJSON<EnergyReport>('/api/v1/reports/energy' + q({ ...f })),
+  energyReportFile: (f: EnergyFilters) => '/api/v1/reports/energy' + q({ ...f, format: 'xlsx' }),
+  overview: (f: { site_id?: string } = {}) => getJSON<Overview>('/api/v1/overview' + q(f))
 }
+
+export interface EnergyFilters { group: EnergyReport['group']; period: EnergyReport['period']; from?: string; to?: string; site_id?: string; rack_id?: string }
 
 export interface DeviceFilters {
   site_id?: string
