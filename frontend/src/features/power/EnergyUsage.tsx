@@ -100,7 +100,7 @@ export function EnergyUsage({ rack }: { rack?: { id: string; site_id: string } }
           <div className="table-scroll"><Table aria-label="Rincian energi">
             <TableHeader><TableRow><TableHead>Periode</TableHead><TableHead>{head}</TableHead><TableHead>Energi</TableHead><TableHead>Puncak</TableHead><TableHead>Server terbaca</TableHead><TableHead>Cakupan</TableHead></TableRow></TableHeader>
             <TableBody>{detail.slice(0, shown).map(r => <TableRow key={`${r.period_start}/${r.id ?? r.site_id}`}>
-              <TableCell>{periodText(data.period, r)}{r.in_progress && <Status tone="unknown">Berjalan</Status>}</TableCell>
+              <TableCell>{periodText(data.period, r)}{r.in_progress && ' '}{r.in_progress && <Status tone="unknown">Berjalan</Status>}</TableCell>
               <TableCell><Name row={r} group={data.group} inventory={inventory} /><small className="block muted mono">{placeText(r)}</small></TableCell>
               <TableCell className="mono">{kwhText(r.kwh)}</TableCell>
               <TableCell className="mono">{wattsText(r.peak_w)}{r.peak_at && <small className="block muted">{formatTime(r.peak_at, tz)}</small>}</TableCell>

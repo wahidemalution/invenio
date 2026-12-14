@@ -178,7 +178,7 @@ describe('rack detail', () => {
     expect(strip).toHaveTextContent('Arus terbaca di 1 dari 2 server')
     expect(rowOf('srv-01')).toHaveTextContent('1,2 A322 W')
     expect(rowOf('srv-belakang')).toHaveTextContent('—203 W')
-    expect(rowOf('sw-atas')).not.toHaveTextContent(/ [AW]$/)
+    expect(rowOf('sw-atas')).not.toHaveTextContent('——')
   })
   it('searches and filters, and clears both when a hidden device is picked in the elevation', async () => {
     await open()

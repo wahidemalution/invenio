@@ -9,7 +9,7 @@ import { Status } from '@/components/status/Status'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { freshnessView, healthView, MONITOR_REFRESH_MS } from '@/features/monitoring/monitoring'
+import { freshnessView, healthView, MONITOR_REFRESH_MS, NONE } from '@/features/monitoring/monitoring'
 import { ampsText, wattsText } from '@/features/power/power'
 import { useRackPower } from '@/features/power/useRackPower'
 import { useWidth } from '@/lib/useWidth'
@@ -36,6 +36,12 @@ function Health({ row }: { row: HealthRow | undefined }) {
   if (!row) return <span className="muted">Tidak dipantau</span>
   const v = row.freshness === 'fresh' ? healthView(row.worst_component_health ?? row.health) : freshnessView(row.freshness)
   return <Status tone={v.tone}>{v.label}</Status>
+}
+
+/** Measured current above, power below. One dash when the server reports neither. */
+function Load({ power }: { power: { watts: number | null; amps: number | null } | undefined }) {
+  if (!power || (power.amps === null && power.watts === null)) return NONE
+  return <>{ampsText(power.amps)}<small className="block muted">{wattsText(power.watts)}</small></>
 }
 
 function DetailPanel({ item, health, monitored, canWrite, onMove, onClose }: {
@@ -143,7 +149,7 @@ export function RackExplorer({ data, canWrite }: { data: RackElevation; canWrite
                 onClick={e => { e.stopPropagation(); pickRow(p) }}>{unitRange(p.start_u, p.height_u)}</button>
                 {p.face !== 'full' && <small className="block muted">{faceLabel[p.face]}</small>}</TableCell>
               <TableCell><LifecycleStatus value={p.lifecycle} /></TableCell>
-              {monitored && <TableCell className="nowrap">{ampsText(powerOf(p.device_id)?.amps)}<small className="block muted">{wattsText(powerOf(p.device_id)?.watts)}</small></TableCell>}
+              {monitored && <TableCell className="nowrap"><Load power={powerOf(p.device_id)} /></TableCell>}
               {monitored && <TableCell>{health.isPending ? <span className="muted">Memuat…</span> : health.isError ? <span className="muted">Tidak dapat dimuat</span> : <Health row={healthOf(p.device_id)} />}</TableCell>}
             </TableRow>)}</TableBody>
           </Table></div>
@@ -151,7 +157,7 @@ export function RackExplorer({ data, canWrite }: { data: RackElevation; canWrite
         </>}
         <p className="rack-foot"><span>{visible.length} dari {placements.length} perangkat ditampilkan</span><span>{nonRack.length} perangkat non-rack</span></p>
       </Card>
-      {selected && <Card className="section"><DetailPanel item={selected} health={healthOf(selected.device_id)} monitored={monitored && health.isSuccess} canWrite={canWrite}
+      {selected && <Card className="section rack-selected"><DetailPanel item={selected} health={healthOf(selected.device_id)} monitored={monitored && health.isSuccess} canWrite={canWrite}
         onMove={() => setMoving(selected.device_id)} onClose={() => { setSelectedId(null); setNotice('') }} /></Card>}
       {nonRack.length > 0 && <Card className="section">
         <div className="rack-panel-head"><h2>Non-rack dan 0U <small>{nonRack.length}</small></h2></div>

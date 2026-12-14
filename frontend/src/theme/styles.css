@@ -476,7 +476,11 @@ table[aria-label="Daftar alert"] td { padding-block: 5px; }
 .rack-side { display: grid; gap: 14px; min-width: 0; }
 /* Rack page: elevation beside the device list, one shared selection. */
 .rack-split { display: grid; grid-template-columns: minmax(280px, .9fr) minmax(0, 1.6fr); gap: 16px; align-items: start; }
-.rack-split-both { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.2fr); }
+.rack-split-both { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+.rack-split-both .rack-devices :is(th, td) { padding-inline: 10px; }
+/* Stays in view while the list scrolls behind it, so a click always shows its result. */
+.rack-selected { position: sticky; bottom: 12px; z-index: 1; border-color: var(--ring); }
+.rack-devices tbody tr { scroll-margin-bottom: 210px; }
 .rack-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 46px; padding: 8px 14px; }
 .rack-panel-head h2 { font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
 .rack-panel-head h2 small { margin-left: 4px; font-size: 12px; font-weight: 400; color: var(--muted-foreground); }
@@ -554,6 +558,7 @@ table[aria-label="Daftar alert"] td { padding-block: 5px; }
   .segmented button, .unit-button, .filter-toggles .field-check { min-height: 44px; }
   .rack-split .icon-small { width: 44px; height: 44px; }
   .rack-tools { grid-template-columns: minmax(0, 1fr); }
+  .rack-devices tbody tr { scroll-margin-bottom: 340px; }
   .tabs-line { max-width: 100%; overflow-x: auto; overflow-y: hidden; justify-content: flex-start; }
   table[aria-label="Daftar rack"] :is(th, td):nth-child(2), table[aria-label="Daftar rack"] :is(th, td):nth-child(4) { display: none; }
 }

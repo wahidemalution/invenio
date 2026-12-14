@@ -106,6 +106,12 @@ export function niceTicks(min: number, max: number, target = 4): number[] {
   return Array.from({ length: last - first + 1 }, (_, i) => Number(((first + i) * step).toPrecision(12)))
 }
 
+/** Axis labels with as many decimals as the step needs, so no two read the same. */
+export function tickText(ticks: number[]): string[] {
+  const step = Math.abs((ticks[1] ?? 1) - (ticks[0] ?? 0)) || 1
+  return ticks.map(t => num(Math.max(0, Math.min(6, -Math.floor(Math.log10(step) + 1e-9)))).format(t))
+}
+
 export const seriesId = (s: Pick<SeriesInfo, 'key' | 'scope'>) => `${s.key}/${s.scope}`
 export function seriesLabel(s: SeriesInfo): string {
   const role = s.role ? roleLabel[s.role] ?? s.role : ''

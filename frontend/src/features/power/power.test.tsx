@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MetricSeries } from '@/api/client'
-import { coverageText, energyText, niceTicks, splitSegments, summarize, wattsText, ampsText, ampsCoverage } from './power'
+import { coverageText, energyText, niceTicks, tickText, splitSegments, summarize, wattsText, ampsText, ampsCoverage } from './power'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 12, 3, min)).toISOString()
 const b = (min: number, v: number, count = 1) => ({ start: at(min), count, min: v - 1, max: v + 1, avg: v, covered_seconds: 60 })
@@ -59,6 +59,10 @@ describe('power totals', () => {
 })
 
 describe('niceTicks', () => {
+  it('prints enough decimals to tell neighbouring ticks apart', () => {
+    expect(tickText([0, 0.005, 0.01, 0.015, 0.02])).toEqual(['0', '0,005', '0,01', '0,015', '0,02'])
+    expect(tickText([0, 500, 1000])).toEqual(['0', '500', '1.000'])
+  })
   it('surrounds the data with round values', () => {
     const t = niceTicks(412, 468)
     expect(t[0]).toBeLessThanOrEqual(412)

@@ -276,6 +276,36 @@ Independent review: a separate agent (most capable model) reviewed the whole mil
 - A BMC that never answered usefully (always a protocol error) opens no alert; the device's Kesehatan tab shows the error.
 - The live stream was tested through this repository's Caddy only, not through another reverse proxy.
 
+## After M6, at the owner's request (2026-12-14)
+
+| Item | Status |
+|---|---|
+| Energy ledger per server, rack and day; reports per day, week, month and year with Excel; power history on the overview; recent activity; site filter (ADR-0010) | Done |
+| Rack page redesign from `redesign-advice/racks-page`: summary strip, elevation beside the device list, one shared selection, placing a device from the rack page | Done |
+| Measured input current (ampere) per power supply, server and rack (ADR-0011) | Done for BMCs that report it over Redfish |
+
+Results on the final code:
+
+| Command | Result |
+|---|---|
+| `scripts/test.sh` | exit 0: Go unit and PostgreSQL integration pass, 228 frontend tests |
+| `scripts/test-e2e.sh` | exit 0: 65 passed in 17.9 minutes (the energy report test alone waits about 14 minutes for real 5-minute buckets) |
+
+Deviations from the redesign brief: ampere leads only where the BMC measures
+it, otherwise watts lead; UI text is Indonesian (ADR-0002); the primary button
+is "Pasang perangkat" because it places an existing device.
+
+Open items:
+
+- R630 (iDRAC8) has no current reading in its Redfish Power resource. SNMP may
+  have it; adding SNMP needs the owner's decision and an ADR.
+- R620, R720 (iDRAC7) and R730 have not been checked. The plan names only
+  iDRAC8 and iDRAC9.
+- The standard `InputCurrentAmps` path is tested with synthetic data only.
+- Energy of a server counts from the first whole 5-minute bucket after it is
+  placed in a rack, so up to 5 minutes are missing at each placement.
+- The Excel file is checked for valid structure, not opened in Excel itself.
+
 ## Decisions
 
 - [ADR-0001](adr/0001-stack-and-pinned-versions.md): pinned versions; Go 1.27.5; TypeScript 5.9.3.

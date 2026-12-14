@@ -44,7 +44,9 @@ test.beforeAll(async ({ browser }) => {
   page.on('console', msg => { if (msg.type() === 'error' && !/status of (401|404|409|422)/.test(msg.text())) errors.push(msg.text()) })
   await login(page, ADMIN, ADMIN_PW)
   await ensureInventoryAdmin(page)
-  siteId = (await call<{ id: string }>('POST', '/sites', { code: `RX${run}`, name: `Site rack ${run}`, timezone: 'Asia/Jakarta' })).id
+  const site = await call<{ id: string; row_version: number }>('POST', '/sites', { code: `RX${run}`, name: `Site rack ${run}`, timezone: 'Asia/Jakarta' })
+  siteId = site.id
+  await call('PATCH', `/sites/${siteId}`, { row_version: site.row_version, allow_half_depth: true })
   const room = await call<{ id: string }>('POST', '/rooms', { site_id: siteId, code: 'R1', name: 'Ruang rack' })
   rackId = (await call<{ id: string }>('POST', '/racks', { room_id: room.id, code: `X${run}`, name: `Rack contoh ${run}`, height_u: 42, rated_power_w: 8000 })).id
   const type = async (model: string, category: string, height_u: number, depth = 'full') =>
@@ -92,17 +94,20 @@ test('selection works in both directions, with mouse and keyboard', async () => 
   await block(page, 'srv-app-2').click()
   await expect(row(page, 'srv-app-2')).toHaveAttribute('data-selected', 'true')
   await expect(page.getByRole('region', { name: n('srv-app-2') })).toContainText('U34 sampai U35')
+  await expect(page.getByRole('link', { name: 'Buka detail perangkat' })).toBeInViewport()
   await row(page, 'sw-akses').getByRole('button').press('Enter')
   await expect(page.getByRole('button', { name: 'Belakang', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(block(page, 'sw-akses')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByText(/Elevasi dialihkan ke sisi belakang/)).toBeVisible()
   await page.getByRole('button', { name: 'Keduanya' }).click()
+  const table = page.getByRole('table', { name: 'Perangkat di rack' }).locator('xpath=ancestor::*[contains(@class, "table-scroll")]')
+  expect(await table.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
   await page.screenshot({ path: `${SHOTS}/rack-both.png`, fullPage: true })
-  await page.getByLabel('Cari perangkat').fill('srv-web')
+  await page.getByLabel('Cari perangkat', { exact: true }).fill('srv-web')
   await expect(page.getByText(/^4 dari 13 perangkat/)).toBeVisible()
   await block(page, 'penyimpanan').first().focus()
   await page.keyboard.press('Space')
-  await expect(page.getByLabel('Cari perangkat')).toHaveValue('')
+  await expect(page.getByLabel('Cari perangkat', { exact: true })).toHaveValue('')
   await expect(row(page, 'penyimpanan')).toHaveAttribute('data-selected', 'true')
   await page.getByRole('button', { name: 'Perbesar elevasi' }).click()
   await expect(page.getByRole('button', { name: 'Perkecil elevasi' })).toBeVisible()
@@ -165,6 +170,14 @@ test('1280 px, dark theme and phone', async ({ browser }) => {
   expect(await overflow(p)).toBeLessThanOrEqual(0)
   await p.getByRole('button', { name: 'Depan', exact: true }).click()
   await p.screenshot({ path: `${SHOTS}/rack-mobile.png`, fullPage: true })
+  await block(p, 'srv-app-1').click()
+  await expect(p.getByRole('link', { name: 'Buka detail perangkat' })).toBeInViewport()
+  // The panel floats over the list, so the chosen row has to end above it.
+  await expect.poll(async () => {
+    const chosen = await row(p, 'srv-app-1').boundingBox(), panel = await p.locator('.rack-selected').boundingBox()
+    return chosen && panel ? chosen.y + chosen.height - panel.y : null
+  }).toBeLessThanOrEqual(0)
+  await p.screenshot({ path: `${SHOTS}/rack-mobile-selected.png` })
   await ctx.close()
 })
 

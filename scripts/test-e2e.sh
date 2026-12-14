@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Boots the full compose stack in an isolated project, runs Playwright smoke
-# tests against Caddy, then removes the stack and its volumes.
+# tests against Caddy, then removes the stack and its volumes. Arguments go to
+# Playwright, for example: scripts/test-e2e.sh smoke stage7
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export COMPOSE_PROJECT_NAME=invenio-dcim-e2e
@@ -42,4 +43,4 @@ docker run --rm --network invenio-dcim-e2e_edge \
   -u "$(id -u):$(id -g)" -e HOME=/tmp -e CI=true -e BASE_URL=https://caddy:8443 -e E2E_ADMIN_PASSWORD="$E2E_ADMIN_PASSWORD" -e E2E_BMC_PINS="$BMC_PINS" \
   -v "$PWD/frontend":/app -w /app \
   mcr.microsoft.com/playwright:v1.65.2-noble \
-  npx playwright test
+  npx playwright test "$@"

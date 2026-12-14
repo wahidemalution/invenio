@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { MetricSeries } from '@/api/client'
 import { formatReading } from '@/features/monitoring/monitoring'
-import { gapMs, lineRuns, niceTicks, splitSegments, type Bucket } from './power'
+import { gapMs, lineRuns, niceTicks, splitSegments, tickText, type Bucket } from './power'
 import { useWidth } from '@/lib/useWidth'
 
 const HEIGHT = 190
@@ -36,7 +36,7 @@ export function MetricChart({ data, unit, label, timeZone, partial, describe }: 
   const axis = new Intl.DateTimeFormat('id-ID', days ? { day: 'numeric', month: 'short', timeZone } : { hour: '2-digit', minute: '2-digit', timeZone })
   const full = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone })
   const marks = width < 420 ? 3 : 5
-  const tick = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 })
+  const tickLabels = tickText(ticks)
 
   // A refetch can return fewer points than the one the pointer was on.
   const current = active === null ? undefined : points[Math.min(active, points.length - 1)]
@@ -64,9 +64,9 @@ export function MetricChart({ data, unit, label, timeZone, partial, describe }: 
     <svg width={width} height={HEIGHT} viewBox={`0 0 ${width} ${HEIGHT}`} role="img" tabIndex={0}
       aria-label={`Grafik ${label}. Gunakan tombol panah kiri dan kanan untuk membaca nilai.`}
       onPointerMove={move} onPointerDown={move} onPointerLeave={() => setActive(null)} onBlur={() => setActive(null)} onKeyDown={key}>
-      {ticks.map(t => <g key={t}>
+      {ticks.map((t, i) => <g key={t}>
         <line className="chart-grid" x1={PAD.left} x2={width - PAD.right} y1={y(t)} y2={y(t)} />
-        <text className="chart-text" x={PAD.left - 8} y={y(t)} dy="0.32em" textAnchor="end">{tick.format(t)}</text>
+        <text className="chart-text" x={PAD.left - 8} y={y(t)} dy="0.32em" textAnchor="end">{tickLabels[i]}</text>
       </g>)}
       {Array.from({ length: marks + 1 }, (_, i) => {
         const t = from + (to - from) * i / marks

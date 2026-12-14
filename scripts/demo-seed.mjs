@@ -55,7 +55,7 @@ const plan = [
       ['jkt-pdu-01', 'pdu', 1, 'active'], ['jkt-sto-01', 'sto', 3, 'active'],
       ['jkt-app-01', 'srv1', 10, 'active', 11, 'SYNTH-0001'], ['jkt-app-02', 'srv1', 11, 'active'], ['jkt-app-03', 'srv1', 12, 'maintenance'],
       ['jkt-db-01', 'srv2', 15, 'active', 12, 'SYNTH8A'], ['jkt-db-02', 'srv2', 17, 'active', 13, 'SYNTH9A'],
-      ['jkt-mgmt-01', 'mgmt', 41, 'active'], ['jkt-sw-01', 'sw', 42, 'active']
+      ['jkt-mgmt-01', 'mgmt', 42, 'active'], ['jkt-sw-01', 'sw', 42, 'active']
     ] },
     { code: 'A02', devices: [
       ['jkt-pdu-02', 'pdu', 1, 'active'], ['jkt-web-01', 'srv1', 10, 'active'], ['jkt-web-02', 'srv1', 11, 'active'],
@@ -73,7 +73,9 @@ const plan = [
 let serial = 1000
 const siteIds = {}
 for (const s of plan) {
-  const site_id = siteIds[s.code] = (await post('/sites', { code: s.code, name: s.name, timezone: 'Asia/Jakarta' })).id
+  const site = await post('/sites', { code: s.code, name: s.name, timezone: 'Asia/Jakarta' })
+  const site_id = siteIds[s.code] = site.id
+  await call('PATCH', `/sites/${site_id}`, { row_version: site.row_version, allow_half_depth: true })
   const room_id = (await post('/rooms', { site_id, code: 'R1', name: s.room })).id
   const server = (await post('/ipam/vlans', { site_id, vid: s.net, name: 'server', description: 'Jaringan server' })).id
   const backup = (await post('/ipam/vlans', { site_id, vid: s.net + 1, name: 'backup', description: 'Jaringan backup' })).id
@@ -88,7 +90,7 @@ for (const s of plan) {
       const id = (await post('/devices', { site_id, type_id: types[t], name, lifecycle, serial_number: sn ?? `DEMO-${serial}`, asset_tag: `DEMO-A${serial}`, owner_label: 'Tim Infrastruktur' })).id
       serial++
       const { row_version } = await call('GET', `/devices/${id}`)
-      await post(`/devices/${id}/placements`, { rack_id, start_u, row_version, reason: 'Data demo' })
+      await post(`/devices/${id}/placements`, { rack_id, start_u, face: { sw: 'front', mgmt: 'rear' }[t] ?? 'full', row_version, reason: 'Data demo' })
       const ifs = Object.fromEntries((await call('GET', `/devices/${id}/interfaces?limit=200`)).items.map(i => [i.name, i.id]))
       made.push({ id, name, t, ifs, bmc })
     }

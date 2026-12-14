@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { kwhText, percentText, periodText, periodTick, type EnergyPeriod, type PeriodTotal } from './energy'
-import { niceTicks } from './power'
+import { niceTicks, tickText } from './power'
 import { useWidth } from '@/lib/useWidth'
 
 const HEIGHT = 190
@@ -18,7 +18,7 @@ export function EnergyChart({ data, period }: { data: PeriodTotal[]; period: Ene
   const bar = Math.max(1, Math.min(slot - 2, 44))
   const y = (v: number) => HEIGHT - PAD.bottom - v / hi * (HEIGHT - PAD.top - PAD.bottom)
   const every = Math.ceil(data.length / Math.max(1, Math.floor((width - PAD.left) / 74)))
-  const tick = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 })
+  const tickLabels = tickText(ticks)
   const current = active === null ? undefined : data[Math.min(active, data.length - 1)]
 
   function move(e: React.PointerEvent<SVGSVGElement>) {
@@ -41,9 +41,9 @@ export function EnergyChart({ data, period }: { data: PeriodTotal[]; period: Ene
       <defs><pattern id="energy-partial" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
         <rect className="energy-hatch" width="6" height="6" /><line className="energy-hatch-line" x1="0" x2="0" y1="0" y2="6" />
       </pattern></defs>
-      {ticks.map(t => <g key={t}>
+      {ticks.map((t, i) => <g key={t}>
         <line className="chart-grid" x1={PAD.left} x2={width - PAD.right} y1={y(t)} y2={y(t)} />
-        <text className="chart-text" x={PAD.left - 8} y={y(t)} dy="0.32em" textAnchor="end">{tick.format(t)}</text>
+        <text className="chart-text" x={PAD.left - 8} y={y(t)} dy="0.32em" textAnchor="end">{tickLabels[i]}</text>
       </g>)}
       {data.map((d, i) => {
         const x = PAD.left + slot * i + (slot - bar) / 2
