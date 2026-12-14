@@ -360,6 +360,6 @@ Corrective actions:
 
 ## Next
 
-The owner allowed reading one R640 (2026-12-14); its address is still to come. The stack for it is up and empty: `scripts/canary.sh`, https://localhost:9445. No BMC has been contacted yet.
+The owner allowed reading one R640 (2026-12-14) and adds it with `scripts/canary-add-server.py`. The stack for it is up and empty: `scripts/canary.sh`, https://localhost:9445. No BMC has been contacted yet.
 
 Decisions for the owner: webhook or email for alerts; whether to update the stack at 9443; how long to keep audit records; asking the password again before sensitive settings. Then the canary of the [release checklist](release-checklist.md), which needs a host and written permission per device. M9 is optional.

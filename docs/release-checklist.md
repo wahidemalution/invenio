@@ -26,6 +26,11 @@ Nothing here is ticked in advance. Steps 1 to 3 can be done without hardware.
 Needs the owner's written permission per device. Reading only.
 `scripts/canary.sh` runs the production package for this on loopback
 (https://localhost:9445); `scripts/canary.sh pause` stops reading at once.
+The owner adds a server with `scripts/canary-add-server.py ADDRESS` in a
+terminal: it shows the BMC's certificate to compare with the browser, fills in
+the inventory with the owner's login, and tests the BMC once. Comparing over
+the same network does not rule out an interception on that network; reading the
+fingerprint on the BMC's own console does.
 
 - [ ] a read-only iDRAC account per server, each with its own password
 - [ ] approve only the management network of these servers
