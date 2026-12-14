@@ -24,6 +24,8 @@ Nothing here is ticked in advance. Steps 1 to 3 can be done without hardware.
 ## 4. Canary: one server, then five
 
 Needs the owner's written permission per device. Reading only.
+`scripts/canary.sh` runs the production package for this on loopback
+(https://localhost:9445); `scripts/canary.sh pause` stops reading at once.
 
 - [ ] a read-only iDRAC account per server, each with its own password
 - [ ] approve only the management network of these servers

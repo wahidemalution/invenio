@@ -13,7 +13,7 @@ Instructions for coding agents working in this repository.
 ## Hard rules
 
 - This is a new application. Do not touch, migrate or deploy to the owner's existing DCIM.
-- The existing DCIM runs on this machine as Compose project `invenio` (`/home/whd/invenio`). This repo's projects are `invenio-dcim`, `invenio-dcim-test`, `invenio-dcim-e2e`, `invenio-dcim-demo`, `invenio-dcim-drill`, `invenio-dcim-prodtest` and `invenio-dcim-load`. Never run compose here with project name `invenio`, and never act on containers, volumes or networks whose names start with `invenio_` or `invenio-` but not `invenio-dcim`.
+- The existing DCIM runs on this machine as Compose project `invenio` (`/home/whd/invenio`). This repo's projects are `invenio-dcim`, `invenio-dcim-test`, `invenio-dcim-e2e`, `invenio-dcim-demo`, `invenio-dcim-drill`, `invenio-dcim-prodtest`, `invenio-dcim-load` and `invenio-dcim-canary` (real data of the owner: never reset it or delete its volumes). Never run compose here with project name `invenio`, and never act on containers, volumes or networks whose names start with `invenio_` or `invenio-` but not `invenio-dcim`.
 - Never contact a real BMC, scan a network, deploy, or run a power action without explicit written authorisation from the owner. Use mock Redfish servers and synthetic fixtures (`backend/testdata/redfish/`, documentation network `192.0.2.0/24`, passwords like `FAKE_PASSWORD_1`).
 - Never put real credentials in code, fixtures, logs, screenshots or commits. Secrets live in `.secrets/` (gitignored) and are read from `*_FILE` paths.
 - Every BMC has its own credential. Never assume a shared password, never guess passwords.

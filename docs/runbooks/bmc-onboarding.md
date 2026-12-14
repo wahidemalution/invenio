@@ -38,6 +38,10 @@ Choose one per BMC:
   openssl x509 -in bmc.crt -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256
   ```
 
+  `scripts/canary.sh pin bmc.crt` does the same for PEM and DER files. The
+  "SHA-256 fingerprint" a browser shows is of the whole certificate, not of
+  the key, and does not work here.
+
 - **CA:** the issuing CA in PEM. The certificate must contain the BMC's IP
   address, or enter the server name the certificate carries.
 
