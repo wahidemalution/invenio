@@ -13,7 +13,7 @@ Instructions for coding agents working in this repository.
 ## Hard rules
 
 - This is a new application. Do not touch, migrate or deploy to the owner's existing DCIM.
-- The existing DCIM runs on this machine as Compose project `invenio` (`/home/whd/invenio`). This repo's projects are `invenio-dcim`, `invenio-dcim-test` and `invenio-dcim-e2e`. Never run compose here with project name `invenio`, and never act on containers, volumes or networks whose names start with `invenio_` or `invenio-` but not `invenio-dcim`.
+- The existing DCIM runs on this machine as Compose project `invenio` (`/home/whd/invenio`). This repo's projects are `invenio-dcim`, `invenio-dcim-test`, `invenio-dcim-e2e` and `invenio-dcim-demo`. Never run compose here with project name `invenio`, and never act on containers, volumes or networks whose names start with `invenio_` or `invenio-` but not `invenio-dcim`.
 - Never contact a real BMC, scan a network, deploy, or run a power action without explicit written authorisation from the owner. Use mock Redfish servers and synthetic fixtures (`backend/testdata/redfish/`, documentation network `192.0.2.0/24`, passwords like `FAKE_PASSWORD_1`).
 - Never put real credentials in code, fixtures, logs, screenshots or commits. Secrets live in `.secrets/` (gitignored) and are read from `*_FILE` paths.
 - Every BMC has its own credential. Never assume a shared password, never guess passwords.
@@ -29,6 +29,7 @@ The host needs Docker + Compose only. `make` targets wrap the scripts below.
 | Task | Command |
 |---|---|
 | Start the stack | `scripts/dev.sh`, then open https://localhost:9443 |
+| Demo with synthetic data | `scripts/demo.sh` (rebuilds from zero, prints the login), then open https://localhost:9444; `scripts/demo.sh down` removes it |
 | Go checks + unit tests | `scripts/test.sh go-unit` |
 | PostgreSQL integration tests | `scripts/test.sh go-integration` |
 | Frontend checks + tests | `scripts/test.sh web-unit` |
