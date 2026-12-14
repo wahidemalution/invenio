@@ -24,7 +24,7 @@ services:
     networks: { bmcnet: { ipv4_address: 192.0.2.11 } }
   mockbmc-2:
     <<: *mockbmc
-    command: ["-fixture", "dell-idrac8", "-ip", "192.0.2.12", "-username", "dcim-monitor", "-password-file", "/mock/192.0.2.12.password", "-cert-dir", "/mock"]
+    command: ["-fixture", "dell-idrac8", "-ip", "192.0.2.12", "-username", "dcim-monitor", "-password-file", "/mock/192.0.2.12.password", "-cert-dir", "/mock", "-critical-dimm", "DIMM_A2"]
     networks: { bmcnet: { ipv4_address: 192.0.2.12 } }
   mockbmc-3:
     <<: *mockbmc

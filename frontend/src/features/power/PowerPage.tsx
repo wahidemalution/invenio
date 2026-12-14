@@ -36,7 +36,7 @@ export function PowerPage() {
       <div><h1>Daya & Termal</h1><p><span>Jumlah pembacaan BMC yang masih terbaru. Server tanpa pembacaan mengurangi cakupan, bukan dihitung 0 W.</span></p></div>
     </div>
     <div className="stack">
-      <div className="filters">
+      <div className="filter-bar filter-bar-plain">
         {siteOptions.length > 1 && <SelectField label="Site" value={site} onChange={e => { setSite(e.target.value); setDevice('') }} options={siteOptions} placeholder="Semua site" />}
         <SelectField label="Perangkat" value={device} onChange={e => setDevice(e.target.value)} placeholder="Pilih perangkat untuk melihat riwayat"
           options={(devices.data ?? []).map(d => ({ value: d.device_id, label: d.device_name }))} />

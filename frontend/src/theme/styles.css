@@ -180,7 +180,7 @@
 .row-title { font-weight: 600; }
 table[aria-label="Daftar alert"] :is(th, td):last-child { width: 46px; }
 table[aria-label="Daftar alert"] td { padding-block: 5px; }
-.mobile-alert-meta { display: none; }
+.row-note.mobile-alert-meta { display: none; }
 .text-link { text-align: left; }
 .text-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .row-note { display: block; font-size: 10.5px; color: var(--muted-foreground); margin-top: 1px; }
@@ -341,7 +341,7 @@ table[aria-label="Daftar alert"] td { padding-block: 5px; }
   table[aria-label="Daftar alert"] :is(th, td):nth-child(n+3) { display: none; }
   table[aria-label="Daftar alert"] td:first-child { white-space: normal; }
   table[aria-label="Daftar alert"] :is(th, td):nth-child(2) { width: 90px; padding-right: 12px; }
-  .mobile-alert-meta { display: block; }
+  .row-note.mobile-alert-meta { display: block; }
   .section-head { padding-inline: 11px; }
   .section-link { padding-inline: 3px; }
 }
@@ -445,6 +445,8 @@ table[aria-label="Daftar alert"] td { padding-block: 5px; }
 /* Filter fields share one grid so every column has the same width and the
    inputs line up; toggles get their own row instead of squeezing between. */
 .filter-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items: end; gap: 10px 12px; padding: 12px 15px; border-bottom: 1px solid var(--border); }
+.filter-bar-plain { grid-template-columns: repeat(auto-fit, minmax(220px, 320px)); padding: 0; border-bottom: 0; }
+.filter-bar + .table-scroll + .form-actions { padding: 0 15px 14px; }
 .filter-toggles { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
 .field-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .field-check { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

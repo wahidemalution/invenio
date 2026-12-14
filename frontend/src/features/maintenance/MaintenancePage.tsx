@@ -130,8 +130,8 @@ export function MaintenancePage() {
       {perm.can('alerts.ack') && <Button onClick={() => setCreating(true)}>Jadwalkan pemeliharaan</Button>}
     </div>
     <Section title="Jendela pemeliharaan">
-      <div className="section-body">
-        <CheckField label="Tampilkan yang sudah lewat" checked={past} onChange={e => setPast(e.target.checked)} />
+      <div>
+        <div className="filter-bar"><CheckField label="Tampilkan yang sudah lewat" checked={past} onChange={e => setPast(e.target.checked)} /></div>
         <QueryState query={q} what="jadwal" isEmpty={items.length === 0} emptyText={past ? 'Belum pernah ada pemeliharaan.' : 'Tidak ada pemeliharaan yang berlangsung atau terjadwal.'}>
           <div className="table-scroll"><Table aria-label="Jendela pemeliharaan">
             <TableHeader><TableRow><TableHead>Alasan</TableHead><TableHead>Status</TableHead><TableHead>Site</TableHead><TableHead>Cakupan</TableHead><TableHead>Mulai</TableHead><TableHead>Selesai</TableHead><TableHead>Alert ditekan</TableHead><TableHead><span className="sr-only">Tindakan</span></TableHead></TableRow></TableHeader>

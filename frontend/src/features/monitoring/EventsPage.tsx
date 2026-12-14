@@ -37,8 +37,8 @@ export function EventsPage() {
     </div>
     <div className="stack">
       <Section title="Event perangkat keras">
-        <div className="section-body">
-          <div className="filters">
+        <div>
+          <div className="filter-bar">
             {siteOptions.length > 1 && <SelectField label="Site" value={site} onChange={e => setSite(e.target.value)} options={siteOptions} placeholder="Semua site" />}
             <SelectField label="Tingkat" value={severity} onChange={e => setSeverity(e.target.value)} options={severities} placeholder="Semua tingkat" />
           </div>

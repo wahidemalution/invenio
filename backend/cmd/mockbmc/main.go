@@ -32,15 +32,16 @@ func main() {
 	user := flag.String("username", "dcim-monitor", "username this mock accepts")
 	pwFile := flag.String("password-file", "", "file holding the password this mock accepts")
 	certDir := flag.String("cert-dir", "", "directory to write the CA and pin into")
+	badDIMM := flag.String("critical-dimm", "", "Id of a memory module that reports Critical health")
 	flag.Parse()
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	if err := run(*listen, *fixture, *ip, *user, *pwFile, *certDir); err != nil {
+	if err := run(*listen, *fixture, *ip, *user, *pwFile, *certDir, *badDIMM); err != nil {
 		log.Error("mockbmc failed", slog.String("error", err.Error()))
 		os.Exit(1)
 	}
 }
 
-func run(listen, fixture, ipStr, user, pwFile, certDir string) error {
+func run(listen, fixture, ipStr, user, pwFile, certDir, badDIMM string) error {
 	addr, err := netip.ParseAddr(ipStr)
 	if err != nil {
 		return fmt.Errorf("-ip: %w", err)
@@ -49,7 +50,13 @@ func run(listen, fixture, ipStr, user, pwFile, certDir string) error {
 	if err != nil {
 		return fmt.Errorf("read password file: %w", err)
 	}
-	h, err := mock.NewHandler(fixture, mock.Creds{Username: user, Password: strings.TrimSpace(string(pw))}, mock.Options{})
+	h, err := mock.NewHandler(fixture, mock.Creds{Username: user, Password: strings.TrimSpace(string(pw))}, mock.Options{Transform: func(res map[string]map[string]any) {
+		for uri, r := range res {
+			if badDIMM != "" && strings.HasSuffix(uri, "/Memory/"+badDIMM) {
+				r["Status"] = map[string]any{"Health": "Critical", "State": "Enabled"}
+			}
+		}
+	}})
 	if err != nil {
 		return err
 	}

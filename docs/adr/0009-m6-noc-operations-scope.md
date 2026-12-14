@@ -42,8 +42,9 @@ less machinery.
    - `collector_offline`: no live collector heartbeat for [60 s]; critical;
      site-less (global).
    - `poll_lag`: oldest overdue poll older than [120 s]; warning; global.
-   - `partition_missing`: tomorrow's metric partition does not exist;
-     warning; global.
+   `partition_missing` was planned and is not implemented: worker and
+   collector create partitions three days ahead and log every failure. It
+   moves to the M8 operations work.
    "Power transition outside expected policy" needs a policy model that
    does not exist yet; deferred.
 3. **Fingerprint and lifecycle.** Active alerts are unique on

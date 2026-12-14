@@ -19,15 +19,19 @@ export const historyLabel: Record<AlertDetail['history'][number]['kind'], string
 }
 
 const evidenceLabel: Record<string, string> = {
+  // Display order: what it is, its state, then where and when it was read.
   category: 'Kategori', slot: 'Slot', serial: 'Nomor seri', health: 'Kesehatan', presence: 'Keberadaan', state_raw: 'Status dari BMC', uri: 'Sumber Redfish', source: 'Sumber Redfish',
   sensor: 'Sensor', values_c: 'Pembacaan terakhir', warn_c: 'Ambang peringatan', crit_c: 'Ambang kritis', observed_at: 'Diamati', last_success_at: 'Terakhir berhasil dibaca',
   last_seen_at: 'Terakhir terlihat', consecutive_failures: 'Gagal berturut-turut', monitored_endpoints: 'BMC yang dipantau', lag_seconds: 'Keterlambatan'
 }
 
+const order = Object.keys(evidenceLabel)
+const rank = (key: string) => order.includes(key) ? order.indexOf(key) : order.length
+
 /** Evidence as label/value rows. Unknown keys stay visible under their raw name;
  * the device has its own linked row. */
 export function evidenceRows(e: Record<string, unknown>, tz: string): { key: string; label: string; value: string }[] {
-  return Object.entries(e).filter(([key]) => key !== 'device').map(([key, v]) => ({ key, label: evidenceLabel[key] ?? key, value: evidenceValue(key, v, tz) }))
+  return Object.entries(e).filter(([key]) => key !== 'device').toSorted(([a], [b]) => rank(a) - rank(b)).map(([key, v]) => ({ key, label: evidenceLabel[key] ?? key, value: evidenceValue(key, v, tz) }))
 }
 
 function evidenceValue(key: string, v: unknown, tz: string): string {

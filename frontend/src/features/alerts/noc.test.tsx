@@ -60,7 +60,7 @@ const alert = (over = {}) => ({
   title: 'Komponen kritis: srv-01 DIMM_A1', opened_at: t0, last_seen_at: t0, acknowledged_at: null, resolved_at: null, resolution: null, suppressed_by: null, ...over
 })
 const detail = (over = {}) => ({
-  ...alert(), evidence: { slot: 'DIMM_A1', serial: 'SYNTH-DIMM-1', health: 'critical' }, last_observed_at: t0, acknowledged_by: null, resolved_by: null, resolve_reason: null,
+  ...alert(), evidence: { health: 'critical', serial: 'SYNTH-DIMM-1', slot: 'DIMM_A1' }, last_observed_at: t0, acknowledged_by: null, resolved_by: null, resolve_reason: null,
   history: [{ at: t0, kind: 'opened', actor: null, note: null }], ...over
 })
 const base = { '/api/v1/sites': page(site), '/api/v1/alerts': page(alert()), '/api/v1/alerts/a1': detail() }
@@ -90,6 +90,9 @@ describe('alert page', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Komponen kritis: srv-01 DIMM_A1' }))
     const dialog = await screen.findByRole('dialog')
     expect(await within(dialog).findByText('SYNTH-DIMM-1')).toBeInTheDocument()
+    const order = within(dialog).getByLabelText('Bukti').textContent ?? ''
+    expect(order.indexOf('Slot')).toBeLessThan(order.indexOf('Nomor seri'))
+    expect(order.indexOf('Nomor seri')).toBeLessThan(order.indexOf('Kesehatan'))
     expect(within(dialog).getByRole('list', { name: 'Riwayat alert' })).toHaveTextContent('Dibuka')
     expect(within(dialog).queryByRole('button', { name: 'Akui' })).not.toBeInTheDocument()
     expect(within(dialog).queryByRole('button', { name: 'Selesaikan' })).not.toBeInTheDocument()

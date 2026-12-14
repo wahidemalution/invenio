@@ -32,6 +32,9 @@ describe('energyText', () => {
   it('does not round partial coverage up to 100%', () => {
     expect(energyText(e({ coverage: 0.998 }))).toContain('99%')
   })
+  it('never shows a small estimate or coverage as zero', () => {
+    expect(energyText(e({ kwh: 0.0035, coverage: 0.004 }))).toBe('Perkiraan energi kurang dari 0,01 kWh dari kurang dari 1% waktu')
+  })
   it('says so when nothing was covered', () => {
     expect(energyText(e({ kwh: null, coverage: 0 }))).toBe('Energi belum dapat diperkirakan')
   })
@@ -57,5 +60,9 @@ describe('niceTicks', () => {
     expect(t.at(-1)).toBeGreaterThanOrEqual(468)
     expect(t.length).toBeLessThanOrEqual(7)
   })
-  it('handles a flat line', () => expect(niceTicks(400, 400).length).toBeGreaterThan(1))
+  it('keeps a flat line away from the edges', () => {
+    const t = niceTicks(212, 212)
+    expect(t[0]).toBeLessThan(207)
+    expect(t.at(-1)).toBeGreaterThan(217)
+  })
 })

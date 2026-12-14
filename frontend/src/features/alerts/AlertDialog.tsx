@@ -13,19 +13,34 @@ import { MONITOR_REFRESH_MS } from '@/features/monitoring/monitoring'
 import { formatTime, useDisplayTimezone } from '@/lib/time'
 import { evidenceRows, historyLabel, ruleLabel, severityView, statusLabel } from './alerts'
 
-function Actions({ a }: { a: AlertDetail }) {
+function useAlertChange(id: string) {
   const client = useQueryClient()
-  const [reason, setReason] = useState('')
   const [error, setError] = useState('')
   const refresh = () => {
     for (const key of ['alerts', 'overview']) void client.invalidateQueries({ queryKey: [key] })
   }
-  const done = (next: AlertDetail) => { client.setQueryData(['alert', a.id], next); refresh() }
-  // A conflict means the stored state moved on, so show the current one.
-  const failed = (err: unknown) => { setError(errorText(err)); void client.invalidateQueries({ queryKey: ['alert', a.id] }); refresh() }
-  const ack = useMutation({ mutationFn: () => api.ackAlert(a.id), onSuccess: done, onError: failed })
-  const resolve = useMutation({ mutationFn: () => api.resolveAlert(a.id, reason.trim()), onSuccess: done, onError: failed })
-  const busy = ack.isPending || resolve.isPending
+  return {
+    error, setError,
+    onSuccess: (next: AlertDetail) => { client.setQueryData(['alert', id], next); refresh() },
+    // A conflict means the stored state moved on, so show the current one.
+    onError: (err: unknown) => { setError(errorText(err)); void client.invalidateQueries({ queryKey: ['alert', id] }); refresh() }
+  }
+}
+
+function Acknowledge({ a }: { a: AlertDetail }) {
+  const { error, setError, ...on } = useAlertChange(a.id)
+  const ack = useMutation({ mutationFn: () => api.ackAlert(a.id), ...on })
+  if (a.status !== 'open' && !error) return null
+  return <div className="dialog-section">
+    <FormError>{error}</FormError>
+    {a.status === 'open' && <Button disabled={ack.isPending} onClick={() => { setError(''); ack.mutate() }}>{ack.isPending ? 'Menyimpan…' : 'Akui'}</Button>}
+  </div>
+}
+
+function Resolve({ id }: { id: string }) {
+  const { error, setError, ...on } = useAlertChange(id)
+  const [reason, setReason] = useState('')
+  const resolve = useMutation({ mutationFn: () => api.resolveAlert(id, reason.trim()), ...on })
   function submit(e: FormEvent) {
     e.preventDefault()
     if (reason.trim().length < 3) { setError('Isi alasan minimal 3 karakter.'); return }
@@ -36,10 +51,7 @@ function Actions({ a }: { a: AlertDetail }) {
     <TextAreaField label="Alasan penyelesaian" value={reason} maxLength={500} rows={2} onChange={e => setReason(e.target.value)}
       hint="Alert terbuka lagi bila kondisinya masih terdeteksi pada pemeriksaan berikutnya." />
     <FormError>{error}</FormError>
-    <div className="form-actions">
-      {a.status === 'open' && <Button type="button" disabled={busy} onClick={() => { setError(''); ack.mutate() }}>{ack.isPending ? 'Menyimpan…' : 'Akui'}</Button>}
-      <Button type="submit" variant="outline" disabled={busy}>{resolve.isPending ? 'Menyimpan…' : 'Selesaikan'}</Button>
-    </div>
+    <div className="form-actions"><Button type="submit" variant="outline" disabled={resolve.isPending}>{resolve.isPending ? 'Menyimpan…' : 'Selesaikan'}</Button></div>
   </form>
 }
 
@@ -48,6 +60,7 @@ export function AlertDialog({ id, onClose }: { id: string; onClose: () => void }
   const perm = usePermission()
   const q = useQuery({ queryKey: ['alert', id], queryFn: () => api.alert(id), refetchInterval: MONITOR_REFRESH_MS })
   const a = q.data
+  const mayAct = !!a && perm.can('alerts.ack', a.site_id ?? undefined)
   const evidence = a ? evidenceRows(a.evidence, tz) : []
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay">
@@ -67,6 +80,8 @@ export function AlertDialog({ id, onClose }: { id: string; onClose: () => void }
             {a.resolved_at && <div><dt>Selesai</dt><dd>{formatTime(a.resolved_at, tz)}{a.resolution === 'auto' ? ', otomatis' : a.resolved_by && ` oleh ${a.resolved_by}`}</dd></div>}
             {a.resolve_reason && <div><dt>Alasan</dt><dd className="wrap">{a.resolve_reason}</dd></div>}
           </dl>
+          {/* Acknowledging is the first thing an operator does, so it needs no scrolling. It stays mounted so a conflict message survives the refresh. */}
+          {mayAct && <Acknowledge a={a} />}
           <section className="dialog-section"><h3>Bukti</h3>
             {evidence.length === 0 ? <p className="field-hint">Tidak ada bukti tambahan.</p>
               : <dl className="facts" aria-label="Bukti">{evidence.map(r => <div key={r.key}><dt>{r.label}</dt><dd className="wrap">{r.value}</dd></div>)}</dl>}
@@ -78,7 +93,7 @@ export function AlertDialog({ id, onClose }: { id: string; onClose: () => void }
               <small className="muted">{formatTime(h.at, tz)}</small>
             </li>)}</ul>
           </section>
-          {a.status !== 'resolved' && perm.can('alerts.ack', a.site_id ?? undefined) && <Actions a={a} />}
+          {mayAct && a.status !== 'resolved' && <Resolve id={a.id} />}
         </>}
       </QueryState>
     </DialogContent>

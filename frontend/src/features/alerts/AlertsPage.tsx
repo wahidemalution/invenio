@@ -37,8 +37,8 @@ export function AlertsPage() {
       <div><h1>Alert</h1><p><span>Dibuka dan ditutup otomatis dari data pemantauan setiap 30 detik. Data yang hilang tidak pernah menutup alert.</span></p></div>
     </div>
     <Section title="Antrean alert">
-      <div className="section-body">
-        <div className="filters">
+      <div>
+        <div className="filter-bar">
           <SelectField label="Status" value={status} onChange={e => setStatus(e.target.value)} options={statuses} />
           <SelectField label="Tingkat" value={severity} onChange={e => setSeverity(e.target.value)} options={severities} placeholder="Semua tingkat" />
           {siteOptions.length > 1 && <SelectField label="Site" value={site} onChange={e => setSite(e.target.value)} options={siteOptions} placeholder="Semua site" />}

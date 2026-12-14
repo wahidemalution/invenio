@@ -52,7 +52,9 @@ const num = (digits: number) => new Intl.NumberFormat('id-ID', { maximumFraction
 
 export function energyText(e: NonNullable<MetricSeries['energy']>): string {
   if (e.kwh === null) return 'Energi belum dapat diperkirakan'
-  return `Perkiraan energi ${num(2).format(e.kwh)} kWh dari ${Math.floor(e.coverage * 100)}% waktu`
+  const kwh = e.kwh > 0 && e.kwh < 0.01 ? 'kurang dari 0,01' : num(2).format(e.kwh)
+  const share = e.coverage < 0.01 ? 'kurang dari 1' : String(Math.floor(e.coverage * 100))
+  return `Perkiraan energi ${kwh} kWh dari ${share}% waktu`
 }
 
 /** Watts below 10 kW, then kilowatts. No reading is "—", never 0. */
@@ -68,7 +70,11 @@ export function coverageText(g: Pick<PowerGroup, 'fresh' | 'monitored' | 'total'
 }
 
 export function niceTicks(min: number, max: number, target = 4): number[] {
-  const span = max - min || Math.max(Math.abs(max) * 0.1, 1)
+  if (max === min) {
+    const pad = Math.max(Math.abs(max) * 0.05, 0.5)
+    return niceTicks(min - pad, max + pad, target)
+  }
+  const span = max - min
   const rough = span / target
   const mag = 10 ** Math.floor(Math.log10(rough))
   const step = ([1, 2, 5, 10].find(m => m * mag >= rough) ?? 10) * mag

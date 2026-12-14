@@ -117,7 +117,7 @@ export function OverviewPage() {
         </Section>}
       </div>
       <div className="dashboard-stack">
-        {monitor && <Section title="Kesehatan perangkat" to="/monitoring/health" action="Detail">
+        {monitor && <Section title="Kesehatan host" detail="Status keseluruhan menurut BMC" to="/monitoring/health" action="Detail">
           <QueryState query={overview} what="kesehatan" isEmpty={false} emptyText="">{o && <HealthPanel health={o.health} />}</QueryState>
         </Section>}
         {inventory && <Section title="Kapasitas rack" detail="Rack paling terisi" to="/infrastructure/racks" action="Semua rack">

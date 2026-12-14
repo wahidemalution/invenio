@@ -9,6 +9,6 @@
 | [BMC onboarding, credential invalid, TLS certificate changed](bmc-onboarding.md) | Available (M4) |
 | [Monitoring, stale data, missing hardware](monitoring.md) | Available (M5) |
 | Power action unknown outcome | Planned M7 |
-| Alert storm | Planned M6 |
+| [Alerts, alert storm, maintenance windows](alerts.md) | Available (M6) |
 | Rollback | Planned M8 |
 | Backup and restore | Planned M8 |
