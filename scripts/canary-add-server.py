@@ -177,8 +177,8 @@ def add(api, me, host, pin):
         time.sleep(1)
     page = f"{URL}/infrastructure/devices/{device['id']}"
     print({
-        "ready": "\nSIAP. Buka halaman ini, tab BMC, lalu nyalakan Pemantauan aktif:",
-        "needs_review": "\nBERHASIL terhubung. Buka halaman ini, tab BMC, klik Tinjau identitas, pilih Pakai identitas dari BMC,\nlalu nyalakan Pemantauan aktif:",
+        "ready": "\nSIAP. Buka halaman ini, tab BMC, lalu klik Mulai pemantauan:",
+        "needs_review": "\nBERHASIL terhubung. Buka halaman ini, tab BMC, klik Tinjau identitas, pilih Pakai identitas dari BMC,\nlalu klik Mulai pemantauan:",
         "failed": f"\nGAGAL: {ep['connectivity']}. Tidak dicoba ulang, supaya akun iDRAC tidak terkunci. Perbaiki di tab BMC:",
     }.get(ep["status"], "\nUji belum selesai. Lihat hasilnya di tab BMC:") + f"\n{page}")
 

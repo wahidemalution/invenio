@@ -5,7 +5,7 @@ Dell iDRAC9 mock at `192.0.2.13`; no real BMC was contacted.
 
 ## What is polled, and how often
 
-Only endpoints with status **Siap** (`ready`) and **Pemantauan aktif** are
+Only endpoints with status **Siap** (`ready`) and monitoring started (**Mulai pemantauan**) are
 polled. Each endpoint has four independent groups:
 
 | Group | Interval | Contents |

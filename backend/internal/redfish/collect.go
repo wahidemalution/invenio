@@ -106,9 +106,12 @@ func Collect(ctx context.Context, c *Client, systemURI string, g Group) (*Observ
 	o := &Observation{Group: g, ObservedAt: time.Now().UTC()}
 	k := &collector{c: c, o: o}
 	var sys struct {
-		PowerState    *string
-		Status        rfStatus
-		Links         struct{ Chassis []link }
+		PowerState *string
+		Status     rfStatus
+		Links      struct {
+			Chassis   []link
+			ManagedBy []link
+		}
 		Memory        *link
 		Processors    *link
 		Storage       *link
@@ -139,11 +142,27 @@ func Collect(ctx context.Context, c *Client, systemURI string, g Group) (*Observ
 			err = k.components(ctx, sys.Memory, sys.Processors, sys.Storage, sys.SimpleStorage, ch, missing)
 		}
 	case GroupEvents:
-		if sys.LogServices == nil || sys.LogServices.ID == "" {
+		if sys.LogServices != nil && sys.LogServices.ID != "" {
+			var ms []string
+			if ms, _, err = k.members(ctx, sys.LogServices.ID); err == nil {
+				err = k.events(ctx, ms)
+			}
+			break
+		}
+		var sel string
+		if sel, err = managerSEL(ctx, c, sys.Links.ManagedBy); err != nil {
+			if fatal(err) {
+				return nil, err
+			}
+			k.fail("manager log", err)
+			err = nil
+			break
+		}
+		if sel == "" {
 			o.Completeness = "unsupported"
 			return o, nil
 		}
-		err = k.events(ctx, sys.LogServices.ID)
+		err = k.events(ctx, []string{sel})
 	}
 	if err != nil {
 		return nil, err
@@ -685,11 +704,37 @@ func (k *collector) storage(ctx context.Context, storage, simple *link) error {
 
 // ---- events ----
 
-func (k *collector) events(ctx context.Context, services string) error {
-	ms, _, err := k.members(ctx, services)
-	if err != nil {
-		return err
+// managerSEL finds the hardware event log of a BMC that keeps it under the
+// manager (a real iDRAC9 does). Other logs there are left alone: the
+// lifecycle log records every login, also ours. A manager of several systems
+// is refused, since an entry could then be shown on the wrong server.
+func managerSEL(ctx context.Context, c *Client, managedBy []link) (string, error) {
+	if len(managedBy) != 1 || managedBy[0].ID == "" {
+		return "", nil
 	}
+	var m struct {
+		LogServices *link
+		Links       struct{ ManagerForServers []link }
+	}
+	if err := c.Get(ctx, managedBy[0].ID, &m); err != nil {
+		return "", err
+	}
+	if m.LogServices == nil || m.LogServices.ID == "" || len(m.Links.ManagerForServers) > 1 {
+		return "", nil
+	}
+	services, err := members(ctx, c, m.LogServices.ID)
+	if err != nil {
+		return "", err
+	}
+	for _, s := range services {
+		if name := strings.TrimSuffix(s, "/"); strings.EqualFold(name[strings.LastIndex(name, "/")+1:], "sel") {
+			return s, nil
+		}
+	}
+	return "", nil
+}
+
+func (k *collector) events(ctx context.Context, ms []string) error {
 	if len(ms) > maxLogService {
 		ms = ms[:maxLogService]
 	}

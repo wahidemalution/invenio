@@ -67,8 +67,8 @@ test('enrol the iDRAC9 BMC and enable monitoring', async () => {
   await dialog.getByRole('button', { name: 'Daftarkan dan uji' }).click()
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('list', { name: 'Data BMC' }).getByText('Siap')).toBeVisible({ timeout: 20_000 })
-  await page.getByLabel('Pemantauan aktif').check()
-  await expect(page.getByLabel('Pemantauan aktif')).toBeChecked()
+  await page.getByRole('button', { name: 'Mulai pemantauan' }).click()
+  await expect(page.getByRole('button', { name: 'Hentikan pemantauan' })).toBeEnabled()
 })
 
 test('Kesehatan tab shows host state, readings, DIMMs and the critical SEL event', async () => {

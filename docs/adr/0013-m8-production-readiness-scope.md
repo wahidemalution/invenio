@@ -64,6 +64,11 @@ must be able to check the result in the browser.
     unchanged. Cost: recorded BMC traffic has no post-quantum protection, so
     keep the management network separate.
 
+12. **Hardware log under the manager.** A real iDRAC9 has no `LogServices` on
+    the system. The collector then reads the manager's `Sel` log, if that
+    manager serves one system. The lifecycle log is not read: it records every
+    login, also ours.
+
 ## Deviations and gaps
 
 - No WAL archiving or point-in-time recovery; RPO is 24 h until the owner

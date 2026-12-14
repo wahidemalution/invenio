@@ -60,7 +60,7 @@ while the test runs.
 | Status | Meaning | Next step |
 |---|---|---|
 | Menunggu uji / Sedang diuji | Test queued or running | Wait |
-| Siap | Reached, authenticated, one system whose serial or service tag matches inventory | Turn on **Pemantauan aktif** |
+| Siap | Reached, authenticated, one system whose serial or service tag matches inventory | Click **Mulai pemantauan** |
 | Perlu tinjauan | Identity did not match on its own (serial differs, inventory has no serial, or several systems) | **Tinjau identitas** |
 | Gagal | See the message under the facts | Sections 5 and 6 below |
 

@@ -96,6 +96,7 @@ type rawSystem struct {
 	EthernetInterfaces *link
 	NetworkInterfaces  *link
 	LogServices        *link
+	Links              struct{ ManagedBy []link }
 	Actions            map[string]struct {
 		Target    string   `json:"target"`
 		Allowable []string `json:"ResetType@Redfish.AllowableValues"`
@@ -172,7 +173,18 @@ func Discover(ctx context.Context, c *Client) (*Discovery, error) {
 	d.Capabilities["memory"] = d.probe(ctx, c, s.Memory)
 	d.Capabilities["storage"] = d.probe(ctx, c, first(s.Storage, s.SimpleStorage))
 	d.Capabilities["network"] = d.probe(ctx, c, first(s.EthernetInterfaces, s.NetworkInterfaces))
-	d.Capabilities["logs"] = d.probe(ctx, c, s.LogServices)
+	logs := s.LogServices
+	if first(logs) == nil {
+		sel, err := managerSEL(ctx, c, s.Links.ManagedBy)
+		if err != nil {
+			if fatal(err) {
+				return nil, err
+			}
+			d.partial("manager log", err)
+		}
+		logs = &link{ID: sel}
+	}
+	d.Capabilities["logs"] = d.probe(ctx, c, logs)
 	if r, ok := s.Actions["#ComputerSystem.Reset"]; ok && r.Target != "" {
 		d.Capabilities["actions"] = Supported
 	} else {

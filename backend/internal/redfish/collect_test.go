@@ -215,6 +215,56 @@ func TestEventsAndUnsupported(t *testing.T) {
 	}
 }
 
+// A real iDRAC9 (7.00.00.184) keeps its logs under the manager, not under
+// the system. Only the hardware log is read: the lifecycle log holds every
+// login, also our own.
+func selUnderManager(r map[string]map[string]any) {
+	const mgr = "/redfish/v1/Managers/iDRAC.Embedded.1"
+	sys := r[dellSys]
+	delete(sys, "LogServices")
+	links, _ := sys["Links"].(map[string]any)
+	if links == nil {
+		links = map[string]any{}
+	}
+	links["ManagedBy"] = []any{map[string]any{"@odata.id": mgr}}
+	sys["Links"] = links
+	ls := mgr + "/LogServices"
+	if r[mgr] == nil {
+		r[mgr] = map[string]any{"@odata.id": mgr}
+	}
+	r[mgr]["LogServices"] = map[string]any{"@odata.id": ls}
+	r[ls] = map[string]any{"@odata.id": ls, "Members": []any{map[string]any{"@odata.id": ls + "/Lclog"}, map[string]any{"@odata.id": ls + "/Sel"}}}
+	for name, id := range map[string]string{"Lclog": "900", "Sel": "7"} {
+		r[ls+"/"+name] = map[string]any{"Entries": map[string]any{"@odata.id": ls + "/" + name + "/Entries"}}
+		r[ls+"/"+name+"/Entries"] = map[string]any{"Members": []any{map[string]any{"Id": id, "Severity": "Critical", "Message": name, "Created": "2026-12-01T00:00:00Z"}}}
+	}
+}
+
+func TestEventsFromManagerHardwareLog(t *testing.T) {
+	s := newMock(t, "dell-idrac9", mock.Options{Transform: selUnderManager})
+	o := collect(t, s, dellSys, redfish.GroupEvents)
+	if o.Completeness != "complete" || len(o.Events) != 1 || o.Events[0].EntryID != "7" || o.Events[0].Message != "Sel" {
+		t.Fatalf("%s %+v", o.Completeness, o.Events)
+	}
+	c, _ := clientFor(t, s, redfish.NewSessions(), "u", testPassword)
+	d, err := redfish.Discover(context.Background(), c)
+	if err != nil || d.Capabilities["logs"] != redfish.Supported {
+		t.Fatalf("logs capability: %v %v", d, err)
+	}
+}
+
+// A manager of several systems has one log for all of them: an entry could
+// be shown on the wrong server, so it is not used.
+func TestSharedManagerLogIsNotUsed(t *testing.T) {
+	s := newMock(t, "dell-idrac9", mock.Options{Transform: func(r map[string]map[string]any) {
+		selUnderManager(r)
+		r["/redfish/v1/Managers/iDRAC.Embedded.1"]["Links"] = map[string]any{"ManagerForServers": []any{map[string]any{"@odata.id": dellSys}, map[string]any{"@odata.id": "/redfish/v1/Systems/Other"}}}
+	}})
+	if o := collect(t, s, dellSys, redfish.GroupEvents); o.Completeness != "unsupported" || len(o.Events) != 0 {
+		t.Fatalf("%s %+v", o.Completeness, o.Events)
+	}
+}
+
 func TestCollectStringCaps(t *testing.T) {
 	s := newMock(t, "generic")
 	p := genericSys + "/Processors/CPU1"

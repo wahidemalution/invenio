@@ -1,6 +1,6 @@
 # Progress
 
-Current milestone: **M8 complete** (2026-12-14), awaiting owner review. M7 (controlled power) is dropped by the owner's decision (ADR-0012). Nothing is deployed and no real hardware has been contacted.
+Current milestone: **M8 complete** (2026-12-14), awaiting owner review. M7 (controlled power) is dropped by the owner's decision (ADR-0012). Nothing is deployed. One R640 is read by the canary since 2026-12-14.
 
 ## Milestones
 
@@ -360,6 +360,6 @@ Corrective actions:
 
 ## Next
 
-The owner allowed reading one R640 (2026-12-14) and adds it with `scripts/canary-add-server.py`. The stack for it is up and empty: `scripts/canary.sh`, https://localhost:9445. No BMC has been contacted yet.
+The owner allowed reading one R640 (2026-12-14) and adds it with `scripts/canary-add-server.py`. The stack for it is up and empty: `scripts/canary.sh`, https://localhost:9445. The R640 is being read since 2026-12-14 09:43 UTC; comparing its values with the iDRAC page and the 24 hours are open.
 
 Decisions for the owner: webhook or email for alerts; whether to update the stack at 9443; how long to keep audit records; asking the password again before sensitive settings. Then the canary of the [release checklist](release-checklist.md), which needs a host and written permission per device. M9 is optional.

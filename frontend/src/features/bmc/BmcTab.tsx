@@ -83,11 +83,13 @@ export function BmcTab({ device }: { device: Device }) {
   const failure = jobErrorText(job?.result)
   const check = job?.result?.identity_check
   const active = isJobActive(job)
+  const monitoring = monitorPending ?? e.monitoring_enabled
   return <>
     <Section title="BMC" detail={active ? 'Uji sedang berjalan; halaman diperbarui otomatis.' : undefined}>
       <div className="section-body">
         <dl className="facts bmc-facts" aria-label="Data BMC" role="list">
           <div role="listitem"><dt>Status</dt><dd><Status tone={st.tone}>{st.label}</Status></dd></div>
+          <div role="listitem"><dt>Pemantauan</dt><dd><Status tone={monitoring ? 'healthy' : 'unknown'}>{monitoring ? 'Berjalan' : 'Mati'}</Status></dd></div>
           <div role="listitem"><dt>Konektivitas</dt><dd>{e.connectivity ? <Status tone={conn.tone}>{conn.label}</Status> : NONE}</dd></div>
           <div role="listitem"><dt>Alamat</dt><dd><code>{e.host}:{e.port}</code></dd></div>
           <div role="listitem"><dt>Kepercayaan TLS</dt><dd>{e.tls.mode === 'pin' ? <>Sidik jari <code>{shortPin(e.tls.pin_sha256)}</code></> : <>CA <code>{shortPin(e.tls.ca_sha256)}</code>{e.tls.server_name && <> · nama {e.tls.server_name}</>}</>}</dd></div>
@@ -98,16 +100,13 @@ export function BmcTab({ device }: { device: Device }) {
           {check && <div role="listitem"><dt>Pemeriksaan identitas</dt><dd>{matchLabel[check.match]}</dd></div>}
         </dl>
         {failure && <p className="form-error" role="alert">{failure}</p>}
-        <div className="field field-check">
-          <input id={`bmc-monitor-${e.id}`} type="checkbox" checked={monitorPending ?? e.monitoring_enabled} disabled={!manage || e.status !== 'ready' || monitor.isPending}
-            onChange={ev => { setError(''); monitor.mutate({ id: e.id, row_version: e.row_version, enabled: ev.target.checked }) }}
-            aria-describedby={`bmc-monitor-hint-${e.id}`} />
-          <label htmlFor={`bmc-monitor-${e.id}`}>Pemantauan aktif</label>
-          <p className="field-hint" id={`bmc-monitor-hint-${e.id}`}>{e.status === 'ready' ? 'Collector membaca kesehatan perangkat ini secara berkala.' : 'Bisa diaktifkan setelah uji berhasil dan identitas terverifikasi (status Siap).'}</p>
-        </div>
+        <p className="field-hint" id={`bmc-monitor-hint-${e.id}`}>{e.status !== 'ready' ? 'Pemantauan bisa dimulai setelah uji berhasil dan identitas terverifikasi (status Siap).'
+          : monitoring ? 'Collector membaca kesehatan perangkat ini secara berkala.' : `Perangkat ini belum dibaca.${manage ? ' Klik Mulai pemantauan untuk mulai mengambil data.' : ''}`}</p>
         <FormError>{error}</FormError>
         {manage && <div className="form-actions panel-actions">
           {e.status === 'needs_review' && !active && <Button onClick={() => setDialog('review')}>Tinjau identitas</Button>}
+          <Button variant={monitoring || e.status !== 'ready' ? 'outline' : 'default'} disabled={e.status !== 'ready' || monitor.isPending} aria-describedby={`bmc-monitor-hint-${e.id}`}
+            onClick={() => { setError(''); monitor.mutate({ id: e.id, row_version: e.row_version, enabled: !monitoring }) }}>{monitoring ? 'Hentikan pemantauan' : 'Mulai pemantauan'}</Button>
           <Button variant="outline" disabled={active || test.isPending} onClick={() => { setError(''); test.mutate(e.id) }}>{active ? 'Sedang diuji…' : 'Uji koneksi'}</Button>
           <Button variant="outline" onClick={() => setDialog('edit')}>Ubah alamat atau TLS</Button>
           <Button variant="outline" onClick={() => setDialog('credential')}>Ganti kredensial</Button>

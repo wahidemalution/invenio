@@ -171,12 +171,12 @@ describe('device BMC tab', () => {
     mockApi(manager, { '/api/v1/devices/d1': device, '/api/v1/devices/d1/bmc': endpoint({ status: 'failed', connectivity: 'tls_failed' }) })
     renderAt('/infrastructure/devices/d1')
     await userEvent.click(await screen.findByRole('tab', { name: 'BMC' }))
-    expect(await screen.findByLabelText('Pemantauan aktif')).toBeDisabled()
+    expect(await screen.findByRole('button', { name: 'Mulai pemantauan' })).toBeDisabled()
     cleanup(); vi.unstubAllGlobals()
     mockApi(manager, { '/api/v1/devices/d1': device, '/api/v1/devices/d1/bmc': endpoint({ status: 'ready' }) })
     renderAt('/infrastructure/devices/d1')
     await userEvent.click(await screen.findByRole('tab', { name: 'BMC' }))
-    expect(await screen.findByLabelText('Pemantauan aktif')).toBeEnabled()
+    expect(await screen.findByRole('button', { name: 'Mulai pemantauan' })).toBeEnabled()
   })
   it('monitoring toggle shows the new state at once and sends it', async () => {
     let release: () => void = () => {}
@@ -187,13 +187,14 @@ describe('device BMC tab', () => {
     })
     renderAt('/infrastructure/devices/d1')
     await userEvent.click(await screen.findByRole('tab', { name: 'BMC' }))
-    const toggle = await screen.findByLabelText('Pemantauan aktif')
-    await userEvent.click(toggle)
-    expect(toggle).toBeChecked()
+    const facts = within(await screen.findByRole('list', { name: 'Data BMC' }))
+    expect(facts.getByText('Mati')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Mulai pemantauan' }))
+    expect(facts.getByText('Berjalan')).toBeInTheDocument()
     expect(calls.find(c => c.method === 'PUT')?.body).toEqual({ row_version: 3, enabled: true })
     release()
-    await waitFor(() => expect(toggle).toBeEnabled())
-    expect(toggle).toBeChecked()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Hentikan pemantauan' })).toBeEnabled())
+    expect(facts.getByText('Berjalan')).toBeInTheDocument()
   })
   it('a job without elapsed time shows a dash, not 0 ms', async () => {
     mockApi(manager, {
@@ -213,7 +214,7 @@ describe('device BMC tab', () => {
     await userEvent.click(await screen.findByRole('tab', { name: 'BMC' }))
     await screen.findByRole('list', { name: 'Data BMC' })
     expect(screen.queryByRole('button', { name: 'Uji koneksi' })).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Pemantauan aktif')).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Mulai pemantauan' })).not.toBeInTheDocument()
   })
 })
 
