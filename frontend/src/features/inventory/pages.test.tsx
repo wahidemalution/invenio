@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryRouter, RouterProvider } from 'react-router'
@@ -58,6 +58,24 @@ describe('sites page', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Ubah site DC1' })
     expect(within(dialog).getByLabelText('Izinkan perangkat setengah kedalaman')).toBeChecked()
     expect(within(dialog).getByRole('button', { name: 'Simpan perubahan' })).toBeInTheDocument()
+  })
+})
+
+describe('moving between the user page and the sites page', () => {
+  const user = { id: 'u2', username: 'budi', display_name: 'Budi', mfa_enabled: false, must_change_password: false, disabled_at: null, last_login_at: null, created_at: '2026-12-01T00:00:00Z', grants: [] }
+  it.each([['/settings/users/u2', '/infrastructure/sites'], ['/infrastructure/sites', '/settings/users/u2']])('works from %s to %s without a reload', async (from, to) => {
+    mockApi([...writer, { permission: 'users.manage', all_sites: true, site_ids: [] }], {
+      '/api/v1/sites': { items: [site], next_cursor: null }, '/api/v1/rooms': { items: [], next_cursor: null },
+      '/api/v1/users/u2': user, '/api/v1/roles': { items: [{ key: 'inventory_admin', name: 'Inventory admin' }] }
+    })
+    const loaded = (path: string) => path === '/infrastructure/sites'
+      ? screen.findByRole('heading', { level: 2, name: 'DC1 · Data Center Satu' })
+      : screen.findByRole('option', { name: 'DC1 · Data Center Satu' })
+    const router = createMemoryRouter(routes, { initialEntries: [from] })
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={router} /></QueryClientProvider>)
+    expect(await loaded(from)).toBeInTheDocument()
+    await act(() => router.navigate(to))
+    expect(await loaded(to)).toBeInTheDocument()
   })
 })
 

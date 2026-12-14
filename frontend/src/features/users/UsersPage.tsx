@@ -10,6 +10,7 @@ import { Section } from '@/components/layout/Section'
 import { Status } from '@/components/status/Status'
 import { errorText } from '@/features/auth/messages'
 import { useSession } from '@/features/auth/session'
+import { useSites } from '@/features/inventory/shared'
 import { formatTime, useDisplayTimezone } from '@/lib/time'
 
 function UserStatus({ user }: { user: User }) {
@@ -105,7 +106,7 @@ export function UsersPage() {
 function GrantForm({ userId }: { userId: string }) {
   const client = useQueryClient()
   const roles = useQuery({ queryKey: ['roles'], queryFn: api.roles })
-  const sites = useQuery({ queryKey: ['sites', 'all'], queryFn: () => api.sites() })
+  const sites = useSites()
   const [role, setRole] = useState('')
   const [site, setSite] = useState('')
   const [error, setError] = useState('')
@@ -126,7 +127,7 @@ function GrantForm({ userId }: { userId: string }) {
     <label>Cakupan
       <select className="native-select" value={site} onChange={e => setSite(e.target.value)} disabled={sites.isPending}>
         <option value="">Semua site (global)</option>
-        {sites.data?.items.map(s => <option key={s.id} value={s.id}>{s.code} · {s.name}</option>)}
+        {sites.data?.map(s => <option key={s.id} value={s.id}>{s.code} · {s.name}</option>)}
       </select>
     </label>
     <Button type="submit" disabled={grant.isPending}>{grant.isPending ? 'Menyimpan…' : 'Berikan peran'}</Button>
