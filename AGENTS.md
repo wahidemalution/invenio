@@ -13,7 +13,7 @@ Instructions for coding agents working in this repository.
 ## Hard rules
 
 - This is a new application. Do not touch, migrate or deploy to the owner's existing DCIM.
-- The existing DCIM runs on this machine as Compose project `invenio` (`/home/whd/invenio`). This repo's projects are `invenio-dcim`, `invenio-dcim-test`, `invenio-dcim-e2e` and `invenio-dcim-demo`. Never run compose here with project name `invenio`, and never act on containers, volumes or networks whose names start with `invenio_` or `invenio-` but not `invenio-dcim`.
+- The existing DCIM runs on this machine as Compose project `invenio` (`/home/whd/invenio`). This repo's projects are `invenio-dcim`, `invenio-dcim-test`, `invenio-dcim-e2e`, `invenio-dcim-demo`, `invenio-dcim-drill`, `invenio-dcim-prodtest` and `invenio-dcim-load`. Never run compose here with project name `invenio`, and never act on containers, volumes or networks whose names start with `invenio_` or `invenio-` but not `invenio-dcim`.
 - Never contact a real BMC, scan a network, deploy, or run a power action without explicit written authorisation from the owner. Use mock Redfish servers and synthetic fixtures (`backend/testdata/redfish/`, documentation network `192.0.2.0/24`, passwords like `FAKE_PASSWORD_1`).
 - Never put real credentials in code, fixtures, logs, screenshots or commits. Secrets live in `.secrets/` (gitignored) and are read from `*_FILE` paths.
 - Every BMC has its own credential. Never assume a shared password, never guess passwords.
@@ -35,6 +35,9 @@ The host needs Docker + Compose only. `make` targets wrap the scripts below.
 | Frontend checks + tests | `scripts/test.sh web-unit` |
 | All of the above | `scripts/test.sh` |
 | Full stack + Playwright | `scripts/test-e2e.sh` |
+| Production package on loopback | `scripts/test-prod.sh` |
+| Backup now / prove a restore | `scripts/backup.sh now` / `scripts/restore-drill.sh` |
+| Load test with mock BMCs | `scripts/load-test.sh up 500`, then `measure 300` |
 | Regenerate sqlc / API types | `make generate` |
 
 Resource limits: test containers are capped at 2 CPUs and 2 GB RAM. Go tests run with `GOMAXPROCS=2`, `GOMEMLIMIT=1536MiB`, `go test -p 2`. Keep these limits; the owner's machine must not be overloaded.

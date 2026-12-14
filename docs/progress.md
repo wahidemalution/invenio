@@ -1,6 +1,6 @@
 # Progress
 
-Current milestone: **M6 complete** (2026-12-14), awaiting owner review. M7 (controlled power) is dropped by the owner's decision (ADR-0012). Next: **M8, production readiness**.
+Current milestone: **M8 complete** (2026-12-14), awaiting owner review. M7 (controlled power) is dropped by the owner's decision (ADR-0012). Nothing is deployed and no real hardware has been contacted.
 
 ## Milestones
 
@@ -14,7 +14,7 @@ Current milestone: **M6 complete** (2026-12-14), awaiting owner review. M7 (cont
 | M5 Monitoring engine | Done (2026-12-12), awaiting owner review |
 | M6 NOC operations | Done (2026-12-14), awaiting owner review |
 | M7 Controlled power | Dropped by the owner (2026-12-14, ADR-0012) |
-| M8 Production readiness | Next |
+| M8 Production readiness | Done (2026-12-14), awaiting owner review; canary and deployment need the owner |
 | M9 Later enhancements | Optional, post-MVP |
 
 ## M0 work items
@@ -332,12 +332,25 @@ Corrective actions:
 - `make` is not installed on the development host; scripts in `scripts/` work without it.
 - CI has not run on GitHub yet (remote `origin` exists; `develop` is pushed there).
 - Docker DNS inside builds on this WSL host times out intermittently; builds may need a retry.
-- Production compose (`compose.prod.yaml`) is written but not exercised; M8 gate.
+- Production compose is exercised on loopback only (`scripts/test-prod.sh`), never on a real host.
 - Owner decisions from plan "Open decisions" remain open; none block M2.
 - Login rate limit and MFA attempt counters are in memory: they reset when the API restarts and do not span several API instances (single instance in the MVP).
-- Re-authentication endpoint exists but no action requires it (power control was dropped, ADR-0012). M4 credential changes rely on `credentials.manage` plus MFA at login.
+- Re-authentication endpoint exists but no action requires it. Owner's decision: ask for the password again before credential, role and password changes? ([security review](security-review.md), finding 10)
 - No QR code for TOTP enrolment (manual key and otpauth URI only), to avoid a new dependency; can be added if the owner wants it.
 
-## Next: M8 (production readiness)
+## M8 work items
 
-Read the M8 row of plan section 15 (W29 backup/restore, retention and runbooks; W30 load and failure injection; W31 security review and compatibility matrix; W32 canary checklist). Also moved here earlier: `partition_missing`, outgoing notifications (the owner must choose a mail relay or webhook) and exercising `compose.prod.yaml`. Power-control rows of the acceptance matrix do not apply (ADR-0012). Deployment needs the owner's approval.
+| ID | Item | Status |
+|---|---|---|
+| W29 | Encrypted daily backup, restore into an empty database, restore drill, platform alerts, notifications by webhook and email (off until configured), page **Sistem**, runbooks (ADR-0013) | Done |
+| W30 | Load test with 500 and 1,000 mock BMCs, faults and failure injection: [load report](load-report.md) | @LOAD@ |
+| W31 | [Security review](security-review.md), [permission matrix](permission-matrix.md), [compatibility matrix](compatibility-matrix.md) | Done; no hardware verified |
+| W32 | [Release and canary checklist](release-checklist.md), [deployment runbook](runbooks/deployment.md) | Written; the canary needs the owner |
+
+## M8 test results (2026-12-14, actual)
+
+@RESULTS@
+
+## Next
+
+Decisions for the owner: webhook or email for alerts; whether to update the stack at 9443; how long to keep audit records; asking the password again before sensitive settings. Then the canary of the [release checklist](release-checklist.md), which needs a host and written permission per device. M9 is optional.

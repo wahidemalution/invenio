@@ -8,11 +8,13 @@ decisions made during implementation.
 
 One Go binary, `dcim`, runs in different roles (plan ADR 001):
 
-| Role | Command | Status (M0) |
+| Role | Command | Does |
 |---|---|---|
-| API | `dcim api` | `/health/live`, `/health/ready`, `/api/v1/meta`, JSON error envelope |
-| Worker | `dcim worker` | Connects to DB, 15 s heartbeat, liveness on `127.0.0.1:8081`. No jobs yet |
-| Collector | `dcim collector` | Same skeleton as the worker. **No BMC traffic.** Requires KEK in production |
+| API | `dcim api` | REST API, sessions, live events, health endpoints |
+| Worker | `dcim worker` | Rollups, retention, energy ledger, alert rules, notifications (ADR-0008, 0009, 0010, 0013) |
+| Collector | `dcim collector` | BMC tests and polling, read-only Redfish (ADR-0007, 0008) |
+| Restore check | `dcim restore-check` | Run by the restore scripts: schema, row counts, every secret opens |
+| Backup | separate image | Daily encrypted dump, free disk space (ADR-0013) |
 | Migrate | `dcim migrate up\|status` | Goose migrations embedded in the binary, forward-only |
 
 ```mermaid
@@ -24,14 +26,21 @@ flowchart LR
   W[dcim worker] --> P
   R[dcim collector] --> P
   M[dcim migrate] --> P
+  K[backup] --> P
+  K --> F[(encrypted files)]
+  R -->|Redfish GET| D[BMC]
+  W -.->|only with compose.notify.yaml| N[webhook, mail relay]
 ```
 
 ## Networks
 
 - `backend` (`internal: true`): postgres, api, worker, collector, migrate,
-  caddy. No route to the outside world.
+  backup, caddy. No route to the outside world.
 - `edge`: caddy only, published on `127.0.0.1`.
-- A management network for the collector arrives in M4 (plan section 8.1).
+- `management` (production only): the collector's way to the BMCs. Limit it on
+  the host firewall ([deployment](runbooks/deployment.md)).
+- `egress` (only with `compose.notify.yaml`): the worker's way to a webhook or
+  mail relay.
 
 ## Data
 
@@ -86,6 +95,8 @@ power control.
 | `COLLECTOR_ONBOARDING_WORKERS` | `4` | 1–50 (concurrent BMC test jobs, ADR-0007) |
 | `COLLECTOR_POLL_SITE_CAP` | `10` | 1–200 (monitoring polls in flight per site, ADR-0008) |
 | `METRICS_RAW_RETENTION_DAYS` | `14` | 1–3650 |
+| `NOTIFY_*` | empty | Outgoing alerts ([guide](runbooks/notifications.md)) |
+| `BACKUP_INTERVAL_HOURS` / `BACKUP_KEEP_DAYS` | `24` / `30` | Backup container only |
 | `TRUSTED_PROXY_CIDRS` | empty | Comma-separated prefixes |
 | `SHUTDOWN_GRACE_PERIOD` | `15s` | |
 
@@ -101,7 +112,8 @@ power control.
   codes. A session with MFA pending, or a user who must change their password,
   reaches only `/auth/*`.
 - Lockout: after 5 failures, 1 min doubling up to 1 h. Per-IP limit 10 login
-  attempts/min. Wrong MFA codes: 5 per session, then the session ends.
+  attempts/min. Wrong MFA codes: 5 per session, then the session ends, and 10
+  per user in 15 minutes.
 - RBAC: roles grant permissions globally or per site. Default deny. Sites out
   of scope return 404. Denials are audited (`authz.denied`).
 - First admin: `dcim admin bootstrap -username NAME` with the password on

@@ -59,16 +59,21 @@ func (q *Queries) ActiveComponents(ctx context.Context, endpointID uuid.UUID) ([
 
 const claimPollSchedule = `-- name: ClaimPollSchedule :one
 
-WITH c AS (
+WITH leased AS MATERIALIZED (
+  SELECT endpoint_id, site_id FROM poll_schedules WHERE lease_expires_at > now()
+), full_sites AS MATERIALIZED (
+  SELECT site_id FROM leased GROUP BY site_id HAVING count(*) >= $3::bigint
+), c AS (
   SELECT s.endpoint_id, s.grp FROM poll_schedules s
   JOIN bmc_endpoints e ON e.id = s.endpoint_id
   WHERE s.next_due_at <= now()
     AND (s.paused_until IS NULL OR s.paused_until <= now())
     AND (s.lease_expires_at IS NULL OR s.lease_expires_at < now())
     AND e.status = 'ready' AND e.monitoring_enabled AND e.archived_at IS NULL
-    AND NOT EXISTS (SELECT 1 FROM poll_schedules o
-      WHERE o.endpoint_id = s.endpoint_id AND o.grp <> s.grp AND o.lease_expires_at > now())
-    AND (SELECT count(*) FROM poll_schedules o WHERE o.site_id = s.site_id AND o.lease_expires_at > now()) < $3::bigint
+    -- The leases are read once, not once per candidate: with 1,000 endpoints
+    -- that alone used two CPU cores (load report).
+    AND s.endpoint_id NOT IN (SELECT endpoint_id FROM leased)
+    AND s.site_id NOT IN (SELECT site_id FROM full_sites)
   ORDER BY s.next_due_at
   LIMIT 1
   FOR UPDATE OF s SKIP LOCKED
