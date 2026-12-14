@@ -30,12 +30,16 @@ less machinery.
      critical. Opens immediately (explicit status).
    - `data_stale`: state group stale while the BMC is reachable (an
      unreachable BMC already has its own alert, so no second alert for the
-     same cause); warning.
+     same cause) and only after a recent poll attempt, so a recovering
+     collector or newly enabled monitoring does not open one per device;
+     warning.
    - `component_critical`, `component_warning`: explicit component health;
      scope is the component slot; evidence carries slot, serial, URI and the
-     observation time.
+     observation time. The last health of a component that is no longer
+     present is neither bad nor healthy.
    - `component_missing`: component suspected missing (two complete
      inventories without it); warning; evidence is the M5 change record.
+     A slot that was empty from the start is never missing.
    - `inlet_temperature`: only from a sensor whose role is `inlet`, after
      [3] consecutive fresh samples above [35 °C warning / 40 °C critical],
      resolving only after values fall [2 °C] below the threshold.
@@ -54,7 +58,15 @@ less machinery.
    observations; missing or stale data never resolves anything. A
    recurrence after resolution opens a new alert row; history is kept.
    Manual resolve needs `alerts.ack` and a reason and does not stop the
-   condition from reopening at the next evaluation.
+   condition from reopening at the next evaluation. One exception:
+   resolving `component_missing` by hand accepts that removal, and only a
+   new disappearance opens it again. An acknowledged warning that becomes
+   critical returns to `open`. Alerts of a BMC whose monitoring was
+   switched off or that was archived are closed with the reason
+   *Pemantauan BMC dihentikan*, because no observation can close them.
+   An alert the database rejects is logged and does not stop the others;
+   the time of the last finished evaluation is stored, and the UI warns
+   when it is older than 2 minutes.
 4. **Parent incident for collector outage.** While `collector_offline` is
    active, per-device `bmc_unreachable` and `data_stale` alerts are not
    opened (they would be a flood with one cause); the parent alert lists the
@@ -79,7 +91,8 @@ less machinery.
    raw points, 24 h and 7 d return 5-minute and 1-hour buckets computed from
    raw samples (at most 289 and 169 buckets; the current bucket is always
    included), and 30 d returns the stored hourly rollups (ending at the last
-   closed hour). Each bucket carries count, min, max, avg and covered
+   closed hour). The list of series covers the stored 30 days, so a BMC that
+   went silent keeps its history. Each bucket carries count, min, max, avg and covered
    seconds. For `power_consumed_w` the response carries energy: estimated
    kWh, covered seconds, expected seconds and coverage %.
 9. **Aggregates (T36).** Site and rack power is the sum of the latest fresh

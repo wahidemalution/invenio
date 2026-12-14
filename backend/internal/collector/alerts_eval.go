@@ -72,10 +72,16 @@ func (e *AlertEvaluator) RunOnce(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if err := e.apply(ctx, q, conds); err != nil {
+		if err := e.closeUnmonitored(ctx, q); err != nil {
 			return err
 		}
-		return e.suppress(ctx, q)
+		if err := e.apply(ctx, tx, conds); err != nil {
+			return err
+		}
+		if err := e.suppress(ctx, q); err != nil {
+			return err
+		}
+		return q.RecordAlertEvaluation(ctx)
 	})
 }
 
@@ -83,6 +89,31 @@ func (e *AlertEvaluator) RunOnce(ctx context.Context) error {
 // when the default row is missing.
 var builtinAlertSettings = store.AlertSetting{InletWarnC: 35, InletCritC: 40, InletHysteresisC: 2,
 	UnreachableAttempts: 3, CollectorOfflineS: 60, PollLagS: 120}
+
+const maxTitle = 300 // alerts.title CHECK
+
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}
+
+// closeUnmonitored ends alerts of BMCs an operator stopped monitoring or
+// removed: no observation will ever resolve them.
+func (e *AlertEvaluator) closeUnmonitored(ctx context.Context, q *store.Queries) error {
+	reason := "Pemantauan BMC dihentikan"
+	ids, err := q.ResolveUnmonitoredAlerts(ctx, reason)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := q.InsertAlertHistory(ctx, store.InsertAlertHistoryParams{AlertID: id, Kind: "resolved", Note: &reason}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func keyOf(rule string, ep *uuid.UUID, scope string) string {
 	if ep == nil {
@@ -117,12 +148,24 @@ func merge(m map[string]alerts.Condition, order *[]string, c alerts.Condition) {
 
 func (e *AlertEvaluator) conditions(ctx context.Context, q *store.Queries) ([]alerts.Condition, error) {
 	now := e.opt.Now().UTC()
-	set, err := q.DefaultAlertSettings(ctx)
-	if errors.Is(err, pgx.ErrNoRows) {
-		set, err = builtinAlertSettings, nil // the migration's defaults
-	}
+	rows, err := q.AlertSettings(ctx)
 	if err != nil {
 		return nil, err
+	}
+	set, bySite := builtinAlertSettings, map[uuid.UUID]store.AlertSetting{}
+	for _, r := range rows {
+		if r.SiteID == nil {
+			set = r
+		} else {
+			bySite[*r.SiteID] = r
+		}
+	}
+	// Collector rules are global and use the default row only.
+	setFor := func(site uuid.UUID) store.AlertSetting {
+		if s, ok := bySite[site]; ok {
+			return s
+		}
+		return set
 	}
 	m := map[string]alerts.Condition{}
 	var order []string
@@ -199,7 +242,7 @@ func (e *AlertEvaluator) conditions(ctx context.Context, q *store.Queries) ([]al
 		c.Evidence["consecutive_failures"] = r.Failures
 		switch {
 		case collectorDown:
-		case r.ErrorCode != nil && *r.ErrorCode == "unreachable" && r.Failures >= set.UnreachableAttempts:
+		case r.ErrorCode != nil && *r.ErrorCode == "unreachable" && r.Failures >= setFor(r.SiteID).UnreachableAttempts:
 			c.State, c.ObservedAt = alerts.Bad, attempt
 		default:
 			c = healthyAt(c)
@@ -215,8 +258,10 @@ func (e *AlertEvaluator) conditions(ctx context.Context, q *store.Queries) ([]al
 			// Unknown: a parent or the endpoint's own alert names the cause.
 		case fresh:
 			c.State, c.ObservedAt = alerts.Healthy, *r.LastSuccessAt
-		case r.LastSuccessAt != nil:
+		case r.LastSuccessAt != nil && monitoring.Freshness(r.LastAttemptAt, "state", now) == monitoring.Fresh:
 			c.State, c.ObservedAt = alerts.Bad, attempt
+			// Without a recent attempt nothing polled this device yet (the
+			// collector just recovered, or monitoring was just enabled).
 		}
 		add(c)
 	}
@@ -257,6 +302,8 @@ func (e *AlertEvaluator) conditions(ctx context.Context, q *store.Queries) ([]al
 			switch {
 			case retired:
 				crit.State, warn.State, miss.State = alerts.Healthy, alerts.Healthy, alerts.Healthy
+			case r.Presence != "present":
+				// Its last health says nothing about a part that is not there.
 			case r.Health == "critical":
 				crit.State, warn.State = alerts.Bad, alerts.Healthy // escalated: the critical alert carries it
 			case r.Health == "warning":
@@ -266,13 +313,14 @@ func (e *AlertEvaluator) conditions(ctx context.Context, q *store.Queries) ([]al
 			}
 			if !retired {
 				switch {
+				case r.RemovalAccepted:
 				case r.SuspectedMissing:
 					miss.State = alerts.Bad
 				case r.Presence == "present":
 					miss.State = alerts.Healthy
 				}
 			}
-		} else if r.SuspectedMissing && !retired {
+		} else if r.SuspectedMissing && !r.RemovalAccepted && !retired {
 			// Suspected missing is itself the result of complete runs.
 			miss.State, miss.ObservedAt = alerts.Bad, r.LastSeenAt
 		}
@@ -290,7 +338,7 @@ func (e *AlertEvaluator) conditions(ctx context.Context, q *store.Queries) ([]al
 		for j < len(inlet) && inlet[j].EndpointID == inlet[i].EndpointID && inlet[j].Scope == inlet[i].Scope {
 			j++
 		}
-		e.inletCondition(add, inlet[i:j], set, now)
+		e.inletCondition(add, inlet[i:j], setFor(inlet[i].SiteID), now)
 		i = j
 	}
 
@@ -347,8 +395,8 @@ func (e *AlertEvaluator) inletCondition(add func(alerts.Condition), rows []store
 	add(c)
 }
 
-func (e *AlertEvaluator) apply(ctx context.Context, q *store.Queries, conds []alerts.Condition) error {
-	active, err := q.ActiveAlerts(ctx)
+func (e *AlertEvaluator) apply(ctx context.Context, tx pgx.Tx, conds []alerts.Condition) error {
+	active, err := store.New(tx).ActiveAlerts(ctx)
 	if err != nil {
 		return err
 	}
@@ -363,54 +411,73 @@ func (e *AlertEvaluator) apply(ctx context.Context, q *store.Queries, conds []al
 			act = &alerts.Active{Status: row.Status, Severity: row.Severity, HealthyStreak: int(row.HealthyStreak), LastObservedAt: row.LastObservedAt}
 		}
 		d := alerts.Decide(act, c)
-		var observed *time.Time
-		if !c.ObservedAt.IsZero() {
-			observed = ptr(c.ObservedAt.UTC())
+		if d.Action == alerts.None {
+			continue
 		}
-		switch d.Action {
-		case alerts.Open:
-			ev, err := json.Marshal(c.Evidence)
-			if err != nil {
+		c.Title = clip(c.Title, maxTitle)
+		// A savepoint per alert: one the database rejects must not stop the rest.
+		err := pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error { return write(ctx, store.New(sp), row, c, d) })
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			e.log.Warn("alert not stored", slog.String("rule", c.Key.Rule), slog.String("error", err.Error()))
+		}
+	}
+	return nil
+}
+
+// write stores one decision with its history.
+func write(ctx context.Context, q *store.Queries, row store.Alert, c alerts.Condition, d alerts.Decision) error {
+	var observed *time.Time
+	if !c.ObservedAt.IsZero() {
+		observed = ptr(c.ObservedAt.UTC())
+	}
+	switch d.Action {
+	case alerts.Open:
+		ev, err := json.Marshal(c.Evidence)
+		if err != nil {
+			return err
+		}
+		id, err := q.InsertAlert(ctx, store.InsertAlertParams{Rule: c.Key.Rule, SiteID: c.SiteID, EndpointID: c.Key.EndpointID,
+			DeviceID: c.DeviceID, Scope: c.Key.Scope, Severity: c.Severity, Title: c.Title, Evidence: ev, LastObservedAt: observed})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := q.InsertAlertHistory(ctx, store.InsertAlertHistoryParams{AlertID: id, Kind: "opened"}); err != nil {
+			return err
+		}
+	case alerts.Touch:
+		ev, err := json.Marshal(c.Evidence)
+		if err != nil {
+			return err
+		}
+		reopen := row.Status == "acknowledged" && row.Severity == "warning" && c.Severity == "critical"
+		n, err := q.TouchAlert(ctx, store.TouchAlertParams{ID: row.ID, LastObservedAt: observed, Severity: c.Severity, Title: c.Title, Evidence: ev, Reopen: reopen})
+		if err != nil {
+			return err
+		}
+		if n == 1 && c.Severity != row.Severity {
+			note := row.Severity + " -> " + c.Severity
+			if err := q.InsertAlertHistory(ctx, store.InsertAlertHistoryParams{AlertID: row.ID, Kind: "severity_changed", Note: &note}); err != nil {
 				return err
 			}
-			id, err := q.InsertAlert(ctx, store.InsertAlertParams{Rule: c.Key.Rule, SiteID: c.SiteID, EndpointID: c.Key.EndpointID,
-				DeviceID: c.DeviceID, Scope: c.Key.Scope, Severity: c.Severity, Title: c.Title, Evidence: ev, LastObservedAt: observed})
-			if errors.Is(err, pgx.ErrNoRows) {
-				continue
-			}
-			if err != nil {
+		}
+	case alerts.Count:
+		if err := q.CountAlertHealthy(ctx, store.CountAlertHealthyParams{ID: row.ID, HealthyStreak: int32(d.HealthyStreak), LastObservedAt: observed}); err != nil {
+			return err
+		}
+	case alerts.Resolve:
+		n, err := q.ResolveAlertAuto(ctx, store.ResolveAlertAutoParams{ID: row.ID, HealthyStreak: int32(d.HealthyStreak), LastObservedAt: observed})
+		if err != nil {
+			return err
+		}
+		if n == 1 {
+			if err := q.InsertAlertHistory(ctx, store.InsertAlertHistoryParams{AlertID: row.ID, Kind: "resolved"}); err != nil {
 				return err
-			}
-			if err := q.InsertAlertHistory(ctx, store.InsertAlertHistoryParams{AlertID: id, Kind: "opened"}); err != nil {
-				return err
-			}
-		case alerts.Touch:
-			ev, err := json.Marshal(c.Evidence)
-			if err != nil {
-				return err
-			}
-			if err := q.TouchAlert(ctx, store.TouchAlertParams{ID: row.ID, LastObservedAt: observed, Severity: c.Severity, Title: c.Title, Evidence: ev}); err != nil {
-				return err
-			}
-			if c.Severity != row.Severity {
-				note := row.Severity + " -> " + c.Severity
-				if err := q.InsertAlertHistory(ctx, store.InsertAlertHistoryParams{AlertID: row.ID, Kind: "severity_changed", Note: &note}); err != nil {
-					return err
-				}
-			}
-		case alerts.Count:
-			if err := q.CountAlertHealthy(ctx, store.CountAlertHealthyParams{ID: row.ID, HealthyStreak: int32(d.HealthyStreak), LastObservedAt: observed}); err != nil {
-				return err
-			}
-		case alerts.Resolve:
-			n, err := q.ResolveAlertAuto(ctx, store.ResolveAlertAutoParams{ID: row.ID, HealthyStreak: int32(d.HealthyStreak), LastObservedAt: observed})
-			if err != nil {
-				return err
-			}
-			if n == 1 {
-				if err := q.InsertAlertHistory(ctx, store.InsertAlertHistoryParams{AlertID: row.ID, Kind: "resolved"}); err != nil {
-					return err
-				}
 			}
 		}
 	}

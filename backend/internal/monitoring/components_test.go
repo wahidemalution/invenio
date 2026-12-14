@@ -86,6 +86,22 @@ func TestReconcile(t *testing.T) {
 			t.Fatalf("returned: %+v", op)
 		}
 	})
+	t.Run("a slot that was always empty is never missing", func(t *testing.T) {
+		empty := StoredComponent{ID: uuid.New(), Category: "memory", SlotKey: "DIMM_B1", Presence: "absent", Health: "unknown"}
+		for name, obs := range map[string][]redfish.Component{
+			"still listed": {{Category: "memory", SlotKey: "DIMM_B1", Presence: "absent", Health: "unknown"}}, "no longer listed": nil} {
+			p := Reconcile([]StoredComponent{empty}, obs, all, 2)
+			if op := find(p, "DIMM_B1", "update"); op == nil || op.Row.MissingCount != 0 || op.Row.SuspectedMissing || op.Row.Presence != "absent" {
+				t.Fatalf("%s: %+v", name, op)
+			}
+		}
+		full := stored("memory", "DIMM_B1", "S1", "ok")
+		full.MissingCount, full.Presence = 1, "absent"
+		p := Reconcile([]StoredComponent{full}, []redfish.Component{{Category: "memory", SlotKey: "DIMM_B1", Presence: "absent", Health: "unknown"}}, all, 2)
+		if op := find(p, "DIMM_B1", "update"); !op.Row.SuspectedMissing {
+			t.Fatalf("a removed module must still become suspected missing: %+v", op)
+		}
+	})
 	t.Run("replacement in the same slot", func(t *testing.T) {
 		prev := []StoredComponent{stored("memory", "DIMM_A1", "OLD", "critical")}
 		p := Reconcile(prev, []redfish.Component{obsComp("memory", "DIMM_A1", "NEW", "ok")}, all, 2)

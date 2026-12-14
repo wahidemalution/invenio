@@ -138,7 +138,13 @@ func (q *Queries) AlertCollectorInputs(ctx context.Context) (AlertCollectorInput
 const alertComponentInputs = `-- name: AlertComponentInputs :many
 SELECT c.id, c.endpoint_id, c.site_id, c.device_id, d.name AS device_name, c.category, c.slot_key, c.resource_uri,
   c.serial, c.health, c.state_raw, c.presence, c.suspected_missing, c.last_seen_at, c.retired_at,
-  s.last_success_at AS group_success_at
+  s.last_success_at AS group_success_at,
+  (c.suspected_missing AND EXISTS (
+    SELECT 1 FROM alerts a
+    WHERE a.rule = 'component_missing' AND a.endpoint_id = c.endpoint_id AND a.scope = c.category || ':' || c.slot_key
+      AND a.resolution = 'manual'
+      AND a.opened_at >= (SELECT max(h.observed_at) FROM component_changes h WHERE h.component_id = c.id AND h.kind = 'suspected_missing')
+  ))::boolean AS removal_accepted
 FROM hardware_components c
 JOIN bmc_endpoints e ON e.id = c.endpoint_id
 JOIN devices d ON d.id = c.device_id
@@ -165,9 +171,12 @@ type AlertComponentInputsRow struct {
 	LastSeenAt       time.Time  `json:"last_seen_at"`
 	RetiredAt        *time.Time `json:"retired_at"`
 	GroupSuccessAt   *time.Time `json:"group_success_at"`
+	RemovalAccepted  bool       `json:"removal_accepted"`
 }
 
 // Components of polled endpoints, with the components group's last good read.
+// removal_accepted: an operator closed the missing alert that followed the
+// latest disappearance, so the same disappearance is not reported again.
 func (q *Queries) AlertComponentInputs(ctx context.Context) ([]AlertComponentInputsRow, error) {
 	rows, err := q.db.Query(ctx, alertComponentInputs)
 	if err != nil {
@@ -194,6 +203,7 @@ func (q *Queries) AlertComponentInputs(ctx context.Context) ([]AlertComponentInp
 			&i.LastSeenAt,
 			&i.RetiredAt,
 			&i.GroupSuccessAt,
+			&i.RemovalAccepted,
 		); err != nil {
 			return nil, err
 		}
@@ -213,7 +223,7 @@ SELECT count(*) FILTER (WHERE severity = 'critical')::integer AS critical,
 FROM alerts
 WHERE status <> 'resolved'
   AND (site_id IS NULL OR $1::boolean OR site_id = ANY($2::uuid[]))
-  AND ($3::uuid IS NULL OR site_id = $3)
+  AND ($3::uuid IS NULL OR site_id IS NULL OR site_id = $3)
 `
 
 type AlertCountsParams struct {
@@ -300,6 +310,18 @@ func (q *Queries) AlertEndpointInputs(ctx context.Context) ([]AlertEndpointInput
 		return nil, err
 	}
 	return items, nil
+}
+
+const alertEvaluatedAt = `-- name: AlertEvaluatedAt :one
+SELECT COALESCE((SELECT evaluated_at FROM alert_engine), 'epoch'::timestamptz)::timestamptz AS evaluated_at
+`
+
+// Last finished evaluation; 'epoch' means never.
+func (q *Queries) AlertEvaluatedAt(ctx context.Context) (time.Time, error) {
+	row := q.db.QueryRow(ctx, alertEvaluatedAt)
+	var evaluated_at time.Time
+	err := row.Scan(&evaluated_at)
+	return evaluated_at, err
 }
 
 const alertHistory = `-- name: AlertHistory :many
@@ -395,6 +417,38 @@ func (q *Queries) AlertInletSamples(ctx context.Context) ([]AlertInletSamplesRow
 	return items, nil
 }
 
+const alertSettings = `-- name: AlertSettings :many
+SELECT site_id, inlet_warn_c, inlet_crit_c, inlet_hysteresis_c, unreachable_attempts, collector_offline_s, poll_lag_s FROM alert_settings
+`
+
+func (q *Queries) AlertSettings(ctx context.Context) ([]AlertSetting, error) {
+	rows, err := q.db.Query(ctx, alertSettings)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AlertSetting
+	for rows.Next() {
+		var i AlertSetting
+		if err := rows.Scan(
+			&i.SiteID,
+			&i.InletWarnC,
+			&i.InletCritC,
+			&i.InletHysteresisC,
+			&i.UnreachableAttempts,
+			&i.CollectorOfflineS,
+			&i.PollLagS,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countAlertHealthy = `-- name: CountAlertHealthy :exec
 UPDATE alerts SET healthy_streak = $1, last_observed_at = $2, updated_at = now()
 WHERE id = $3 AND status <> 'resolved'
@@ -426,25 +480,6 @@ func (q *Queries) CountSiteDevices(ctx context.Context, arg CountSiteDevicesPara
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
-}
-
-const defaultAlertSettings = `-- name: DefaultAlertSettings :one
-SELECT site_id, inlet_warn_c, inlet_crit_c, inlet_hysteresis_c, unreachable_attempts, collector_offline_s, poll_lag_s FROM alert_settings WHERE site_id IS NULL
-`
-
-func (q *Queries) DefaultAlertSettings(ctx context.Context) (AlertSetting, error) {
-	row := q.db.QueryRow(ctx, defaultAlertSettings)
-	var i AlertSetting
-	err := row.Scan(
-		&i.SiteID,
-		&i.InletWarnC,
-		&i.InletCritC,
-		&i.InletHysteresisC,
-		&i.UnreachableAttempts,
-		&i.CollectorOfflineS,
-		&i.PollLagS,
-	)
-	return i, err
 }
 
 const devicePowerRows = `-- name: DevicePowerRows :many
@@ -519,9 +554,15 @@ func (q *Queries) DevicePowerRows(ctx context.Context, arg DevicePowerRowsParams
 }
 
 const deviceSeries = `-- name: DeviceSeries :many
-SELECT DISTINCT metric_key, scope, role, unit FROM metric_samples
-WHERE endpoint_id = $1 AND sample_at > now() - interval '24 hours'
-ORDER BY metric_key, scope
+SELECT DISTINCT ON (x.metric_key, x.scope) x.metric_key::text AS metric_key, x.scope::text AS scope, x.role, x.unit::text AS unit
+FROM (
+  SELECT m.metric_key, m.scope, m.role, m.unit FROM metric_samples m
+  WHERE m.endpoint_id = $1 AND m.sample_at > now() - interval '24 hours'
+  UNION
+  SELECT r.metric_key, r.scope, NULL::text, CASE r.metric_key WHEN 'power_consumed_w' THEN 'W' WHEN 'temperature_c' THEN 'Cel' WHEN 'fan_rpm' THEN 'RPM' ELSE '%' END
+  FROM metric_rollups r WHERE r.endpoint_id = $1 AND r.resolution = '1h' AND r.bucket_start > now() - interval '30 days'
+) x
+ORDER BY x.metric_key, x.scope, x.role NULLS LAST
 `
 
 type DeviceSeriesRow struct {
@@ -531,7 +572,9 @@ type DeviceSeriesRow struct {
 	Unit      string  `json:"unit"`
 }
 
-// Series a device offers (for the chart's sensor picker).
+// Series a device offers (for the chart's sensor picker): recent samples,
+// and the rollups of the longest range so a BMC that went silent keeps its
+// history. Rollups carry no role.
 func (q *Queries) DeviceSeries(ctx context.Context, endpointID uuid.UUID) ([]DeviceSeriesRow, error) {
 	rows, err := q.db.Query(ctx, deviceSeries, endpointID)
 	if err != nil {
@@ -758,7 +801,8 @@ SELECT a.id, a.rule, a.site_id, a.endpoint_id, a.device_id, d.name AS device_nam
   a.opened_at, a.last_seen_at, a.acknowledged_at, a.resolved_at, a.resolution, a.suppressed_by
 FROM alerts a LEFT JOIN devices d ON d.id = a.device_id
 WHERE (a.site_id IS NULL OR $1::boolean OR a.site_id = ANY($2::uuid[]))
-  AND ($3::uuid IS NULL OR a.site_id = $3)
+  -- A site filter keeps global alerts: a dead collector affects every site.
+  AND ($3::uuid IS NULL OR a.site_id IS NULL OR a.site_id = $3)
   AND ($4::uuid IS NULL OR a.device_id = $4)
   AND ($5::text IS NULL OR a.severity = $5)
   AND ($6::text = 'all' OR ($6::text = 'active' AND a.status <> 'resolved')
@@ -962,6 +1006,15 @@ func (q *Queries) OverviewHealthRows(ctx context.Context, arg OverviewHealthRows
 	return items, nil
 }
 
+const recordAlertEvaluation = `-- name: RecordAlertEvaluation :exec
+INSERT INTO alert_engine (evaluated_at) VALUES (now()) ON CONFLICT (singleton) DO UPDATE SET evaluated_at = now()
+`
+
+func (q *Queries) RecordAlertEvaluation(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, recordAlertEvaluation)
+	return err
+}
+
 const resolveAlertAuto = `-- name: ResolveAlertAuto :execrows
 UPDATE alerts SET status = 'resolved', resolved_at = now(), resolution = 'auto', healthy_streak = $1,
   last_observed_at = $2, updated_at = now()
@@ -1000,6 +1053,35 @@ func (q *Queries) ResolveAlertManual(ctx context.Context, arg ResolveAlertManual
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const resolveUnmonitoredAlerts = `-- name: ResolveUnmonitoredAlerts :many
+UPDATE alerts a SET status = 'resolved', resolved_at = now(), resolution = 'auto', resolve_reason = $1::text, updated_at = now()
+FROM bmc_endpoints e
+WHERE e.id = a.endpoint_id AND a.status <> 'resolved' AND (NOT e.monitoring_enabled OR e.archived_at IS NOT NULL)
+RETURNING a.id
+`
+
+// Alerts of BMCs an operator stopped monitoring or removed. Not a recovery,
+// so the reason says what happened.
+func (q *Queries) ResolveUnmonitoredAlerts(ctx context.Context, reason string) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, resolveUnmonitoredAlerts, reason)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const seriesRaw = `-- name: SeriesRaw :many
@@ -1124,13 +1206,17 @@ func (q *Queries) SetAlertSuppression(ctx context.Context, arg SetAlertSuppressi
 	return err
 }
 
-const touchAlert = `-- name: TouchAlert :exec
-UPDATE alerts SET last_seen_at = now(), last_observed_at = $1, healthy_streak = 0,
-  severity = $2, title = $3, evidence = $4, updated_at = now()
-WHERE id = $5 AND status <> 'resolved'
+const touchAlert = `-- name: TouchAlert :execrows
+UPDATE alerts SET status = CASE WHEN $1::boolean THEN 'open' ELSE status END,
+  acknowledged_at = CASE WHEN $1::boolean THEN NULL ELSE acknowledged_at END,
+  acknowledged_by = CASE WHEN $1::boolean THEN NULL ELSE acknowledged_by END,
+  last_seen_at = now(), last_observed_at = $2, healthy_streak = 0,
+  severity = $3, title = $4, evidence = $5, updated_at = now()
+WHERE id = $6 AND status <> 'resolved'
 `
 
 type TouchAlertParams struct {
+	Reopen         bool       `json:"reopen"`
 	LastObservedAt *time.Time `json:"last_observed_at"`
 	Severity       string     `json:"severity"`
 	Title          string     `json:"title"`
@@ -1138,16 +1224,21 @@ type TouchAlertParams struct {
 	ID             uuid.UUID  `json:"id"`
 }
 
-// Still bad: refresh evidence and severity; never touches the status.
-func (q *Queries) TouchAlert(ctx context.Context, arg TouchAlertParams) error {
-	_, err := q.db.Exec(ctx, touchAlert,
+// Still bad: refresh evidence and severity. The status stays, except that a
+// warning somebody acknowledged needs a new look when it turns critical.
+func (q *Queries) TouchAlert(ctx context.Context, arg TouchAlertParams) (int64, error) {
+	result, err := q.db.Exec(ctx, touchAlert,
+		arg.Reopen,
 		arg.LastObservedAt,
 		arg.Severity,
 		arg.Title,
 		arg.Evidence,
 		arg.ID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const tryAlertLock = `-- name: TryAlertLock :one

@@ -73,7 +73,9 @@ func Reconcile(prev []StoredComponent, obs []redfish.Component, complete []strin
 		default:
 			row.ID = p.ID
 			op := Op{Action: "update", Row: row, Seen: true}
-			if o.Presence == "absent" {
+			if o.Presence == "absent" && neverInstalled(p) {
+				// Some BMCs list their empty slots; nothing was removed.
+			} else if o.Presence == "absent" {
 				// The BMC says explicitly that the slot is empty now.
 				row.MissingCount = p.MissingCount + 1
 				row.SuspectedMissing = p.SuspectedMissing || row.MissingCount >= threshold
@@ -95,6 +97,10 @@ func Reconcile(prev []StoredComponent, obs []redfish.Component, complete []strin
 		if seen[k] {
 			continue
 		}
+		if neverInstalled(p) {
+			rest = append(rest, Op{Action: "update", Row: p})
+			continue
+		}
 		row := p
 		row.Presence = "not_observed"
 		op := Op{Action: "update", Row: row}
@@ -110,6 +116,12 @@ func Reconcile(prev []StoredComponent, obs []redfish.Component, complete []strin
 	}
 	// Retire first: the active slot must be free before the new row.
 	return Plan{Ops: append(retires, rest...)}
+}
+
+// neverInstalled: the slot was empty when first listed and still is. A
+// module that was removed has counted at least one missing inventory.
+func neverInstalled(p StoredComponent) bool {
+	return p.Presence == "absent" && p.MissingCount == 0 && !p.SuspectedMissing
 }
 
 func fromObservation(o redfish.Component) StoredComponent {

@@ -297,6 +297,10 @@ type alertCountsDTO struct {
 	Warning      int32 `json:"warning"`
 	Acknowledged int32 `json:"acknowledged"`
 	Suppressed   int32 `json:"suppressed"`
+	// EvaluatedAt is when the evaluator last finished; null: never.
+	EvaluatedAt *time.Time `json:"evaluated_at"`
+	// EvaluationLate: the list may be out of date (the evaluator runs every 30 s).
+	EvaluationLate bool `json:"evaluation_late"`
 }
 
 type healthCountsDTO struct {
@@ -328,6 +332,11 @@ func (a *api) getOverview(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, r, err)
 		return
 	}
+	evaluated, err := q.AlertEvaluatedAt(r.Context())
+	if err != nil {
+		a.internal(w, r, err)
+		return
+	}
 	pw, err := a.powerSummary(r, sc, site)
 	if err != nil {
 		a.internal(w, r, err)
@@ -338,8 +347,12 @@ func (a *api) getOverview(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, r, err)
 		return
 	}
-	out := overviewDTO{Alerts: alertCountsDTO{ac.Critical, ac.Warning, ac.Acknowledged, ac.Suppressed}, Power: pw.Total}
+	out := overviewDTO{Alerts: alertCountsDTO{Critical: ac.Critical, Warning: ac.Warning, Acknowledged: ac.Acknowledged, Suppressed: ac.Suppressed}, Power: pw.Total}
+	if evaluated.Unix() > 0 {
+		out.Alerts.EvaluatedAt = &evaluated
+	}
 	now := time.Now()
+	out.Alerts.EvaluationLate = now.Sub(evaluated) > 2*time.Minute
 	for _, h := range hs {
 		switch {
 		case monitoring.Freshness(h.LastSuccessAt, "state", now) != monitoring.Fresh:

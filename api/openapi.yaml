@@ -3435,12 +3435,14 @@ components:
       properties:
         alerts:
           type: object
-          required: [critical, warning, acknowledged, suppressed]
+          required: [critical, warning, acknowledged, suppressed, evaluated_at, evaluation_late]
           properties:
             critical: { type: integer }
             warning: { type: integer }
             acknowledged: { type: integer }
             suppressed: { type: integer }
+            evaluated_at: { type: [string, 'null'], format: date-time, description: When the alert evaluator last finished; null when it never ran. }
+            evaluation_late: { type: boolean, description: No evaluation finished in the last 2 minutes; the alert list may be out of date. }
         power: { $ref: '#/components/schemas/PowerGroup' }
         health:
           type: object

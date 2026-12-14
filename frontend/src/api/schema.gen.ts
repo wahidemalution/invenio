@@ -3198,6 +3198,13 @@ export interface components {
                 warning: number;
                 acknowledged: number;
                 suppressed: number;
+                /**
+                 * Format: date-time
+                 * @description When the alert evaluator last finished; null when it never ran.
+                 */
+                evaluated_at: string | null;
+                /** @description No evaluation finished in the last 2 minutes; the alert list may be out of date. */
+                evaluation_late: boolean;
             };
             power: components["schemas"]["PowerGroup"];
             health: {

@@ -12,6 +12,7 @@
 /frontend/test-results/
 /frontend/playwright-report/
 /frontend/coverage/
+/frontend/*.tsbuildinfo
 /mockup/node_modules/
 /mockup/dist/
 

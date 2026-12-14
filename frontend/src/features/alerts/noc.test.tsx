@@ -222,7 +222,7 @@ describe('power page', () => {
 
 describe('overview', () => {
   const handlers = {
-    ...base, '/api/v1/overview': { alerts: { critical: 1, warning: 2, acknowledged: 1, suppressed: 0 }, power: power.total, health: { ok: 1, warning: 0, critical: 1, unknown: 0, stale: 1 } },
+    ...base, '/api/v1/overview': { alerts: { critical: 1, warning: 2, acknowledged: 1, suppressed: 0, evaluated_at: t0, evaluation_late: false }, power: power.total, health: { ok: 1, warning: 0, critical: 1, unknown: 0, stale: 1 } },
     '/api/v1/monitoring/power': power, '/api/v1/racks': page({ id: 'r1', code: 'R-01', name: 'Rack 1', room_name: 'DC', site_id: 's1', height_u: 42, used_u: 21, reserved_u: 0, device_count: 3 }), '/api/v1/ipam/prefixes': page(),
     '/health/ready': { status: 'ready', database: 'ok', schema_version: 12, expected_schema_version: 12 }
   }
@@ -235,6 +235,23 @@ describe('overview', () => {
     expect(within(stats).getByText('50%')).toBeInTheDocument()
     expect(await screen.findByRole('table', { name: 'Daftar alert' })).toBeInTheDocument()
     expect(screen.getByText('Basi')).toBeInTheDocument()
+  })
+
+  it('warns on both alert views when the evaluator stopped, and only then', async () => {
+    const late = (evaluated_at: string | null) => ({ ...handlers, '/api/v1/overview': { ...handlers['/api/v1/overview'], alerts: { critical: 0, warning: 0, acknowledged: 0, suppressed: 0, evaluated_at, evaluation_late: true } } })
+    mockApi(viewer, late(t0))
+    renderAt('/overview')
+    expect(await screen.findByText(/Evaluasi alert berhenti sejak 12 Des 2026, 10.00 WIB/)).toHaveAttribute('role', 'alert')
+    cleanup()
+    mockApi(viewer, late(null))
+    renderAt('/monitoring/alerts')
+    expect(await screen.findByText(/Evaluasi alert belum pernah berjalan/)).toBeInTheDocument()
+    cleanup()
+    mockApi(viewer, handlers)
+    renderAt('/monitoring/alerts')
+    await screen.findByRole('table', { name: 'Daftar alert' })
+    await waitFor(() => expect(calls.some(c => c.url.startsWith('/api/v1/overview'))).toBe(true))
+    expect(screen.queryByText(/Evaluasi alert/)).not.toBeInTheDocument()
   })
 
   it('refetches alerts when a live event arrives and closes the stream on unmount', async () => {

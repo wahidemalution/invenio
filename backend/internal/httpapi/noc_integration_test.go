@@ -94,6 +94,28 @@ func TestAlertSiteIsolation(t *testing.T) {
 	if c := noc.do("GET", "/overview", nil); c.body["alerts"].(map[string]any)["critical"].(float64) != 2 {
 		t.Fatalf("overview counts %s", c.raw)
 	}
+	// Filtering by site keeps the global cause in view.
+	if got := items(t, noc.do("GET", "/alerts?site_id="+b.site, nil)); len(got) != 2 {
+		t.Fatalf("site filter hides the global alert: %v", got)
+	}
+	// An evaluator that never ran or stopped is said so.
+	evaluation := func() (any, any) {
+		c := noc.do("GET", "/overview", nil)
+		m := c.body["alerts"].(map[string]any)
+		return m["evaluated_at"], m["evaluation_late"]
+	}
+	e.exec(`DELETE FROM alert_engine`)
+	if at, late := evaluation(); at != nil || late != true {
+		t.Fatalf("never evaluated: %v %v", at, late)
+	}
+	e.exec(`INSERT INTO alert_engine (evaluated_at) VALUES (now())`)
+	if at, late := evaluation(); at == nil || late != false {
+		t.Fatalf("just evaluated: %v %v", at, late)
+	}
+	e.exec(`UPDATE alert_engine SET evaluated_at = now() - interval '3 minutes'`)
+	if at, late := evaluation(); at == nil || late != true {
+		t.Fatalf("stopped evaluator: %v %v", at, late)
+	}
 }
 
 func TestMaintenanceWindowValidation(t *testing.T) {
@@ -172,6 +194,14 @@ func TestMetricsRangeAndEnergy(t *testing.T) {
 	r = admin.do("GET", "/devices/"+dev+"/metrics", nil)
 	if s := r.body["series"].([]any); len(s) != 1 || s[0].(map[string]any)["key"] != "power_consumed_w" {
 		t.Fatalf("series %s", r.raw)
+	}
+	// A BMC silent for days still offers the series it stored.
+	e.exec(`DELETE FROM metric_samples WHERE endpoint_id = $1`, ep)
+	e.exec(`INSERT INTO metric_rollups (endpoint_id, site_id, metric_key, scope, resolution, bucket_start, count, min, max, avg, covered_seconds)
+		VALUES ($1, $2, 'temperature_c', 'Inlet', '1h', date_trunc('hour', now()) - interval '3 days', 60, 20, 22, 21, 3600)`, ep, l.site)
+	r = admin.do("GET", "/devices/"+dev+"/metrics?key=temperature_c&scope=Inlet&range=30d", nil)
+	if s := r.body["series"].([]any); len(s) != 1 || s[0].(map[string]any)["unit"] != "Cel" || len(r.body["buckets"].([]any)) != 1 {
+		t.Fatalf("stored history hidden: %s", r.raw)
 	}
 }
 

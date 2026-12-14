@@ -16,6 +16,16 @@ The worker evaluates every rule against the stored monitoring data every 30 s.
 Missing or stale data never closes an alert. An alert resolved by hand opens
 again at the next evaluation if the condition is still there, as a new entry.
 
+Special cases:
+
+- **A part was removed on purpose**: resolve *Komponen diduga hilang* by hand
+  with the reason. It stays closed until the part returns and disappears
+  again. If that part also had a *Komponen kritis* alert, resolve it too.
+- **Monitoring switched off or BMC archived**: its alerts close with the
+  reason *Pemantauan BMC dihentikan*. That is not a recovery.
+- **An acknowledged warning turns critical**: it returns to **Terbuka** and
+  needs a new **Akui**.
+
 | Rule | Tingkat | Opens when |
 |---|---|---|
 | BMC tidak terjangkau | Kritis | 3 consecutive failed attempts without an answer |
@@ -28,7 +38,8 @@ again at the next evaluation if the condition is still there, as a new entry.
 | Polling tertunda | Peringatan | the oldest due poll is over 120 s late |
 
 Thresholds are in the table `alert_settings`: one default row and an optional
-row per site. M6 has no screen for them.
+row per site; a site row replaces the default row for that site's BMCs. The
+collector rules always use the default row. M6 has no screen for them.
 
 Seeing alerts needs `monitoring.read`. **Akui**, **Selesaikan** and
 maintenance windows need `alerts.ack` (role *NOC operator*) for that site.
@@ -39,6 +50,19 @@ Every one of these actions is in the audit log.
 
 There is no e-mail or webhook delivery yet; the alert page, the overview and
 their live updates are the only notification channel.
+
+## "Evaluasi alert berhenti"
+
+This notice on the overview and the alert page means no evaluation finished in
+the last 2 minutes. Alerts neither open nor close, so an empty list says
+nothing.
+
+1. Check that the `worker` service runs and look in its log for
+   `alert evaluation failed`.
+2. Restart the worker after fixing the cause. Nothing is lost: the next run
+   evaluates the stored state.
+
+`alert not stored` in the log concerns one alert only; the others continue.
 
 ## Alert storm
 

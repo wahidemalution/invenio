@@ -8,6 +8,7 @@ import { Section } from '@/components/layout/Section'
 import { Status } from '@/components/status/Status'
 import { api, ApiError, type Overview, type ReadyResponse } from '@/api/client'
 import { AlertTable } from '@/features/alerts/AlertTable'
+import { EvaluatorNotice } from '@/features/alerts/EvaluatorNotice'
 import { fetchAll, QueryState, usePermission } from '@/features/inventory/shared'
 import { MONITOR_REFRESH_MS, NONE } from '@/features/monitoring/monitoring'
 import { PowerTable } from '@/features/power/PowerPage'
@@ -95,6 +96,7 @@ export function OverviewPage() {
     <div className="page-header">
       <div><h1>Ikhtisar infrastruktur</h1><p><span>Kondisi terbaru dari semua site yang dapat Anda akses.</span></p></div>
     </div>
+    {monitor && <EvaluatorNotice />}
     <Card className="stats" aria-label="Ringkasan metrik">
       <Stat label="Server aktif" icon={Server} to="/infrastructure/devices" value={o ? String(o.power.total) : NONE} foot={o ? `${o.power.monitored} dipantau` : waiting(overview, monitor)} />
       <Stat label="Alert aktif" icon={Bell} to="/monitoring/alerts" value={o ? String(o.alerts.critical + o.alerts.warning) : NONE}

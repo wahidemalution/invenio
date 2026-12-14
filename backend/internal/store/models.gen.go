@@ -37,6 +37,11 @@ type Alert struct {
 	UpdatedAt      time.Time  `json:"updated_at"`
 }
 
+type AlertEngine struct {
+	Singleton   bool      `json:"singleton"`
+	EvaluatedAt time.Time `json:"evaluated_at"`
+}
+
 type AlertHistory struct {
 	ID      int64      `json:"id"`
 	AlertID uuid.UUID  `json:"alert_id"`

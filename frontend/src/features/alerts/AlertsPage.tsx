@@ -9,6 +9,7 @@ import { QueryState, usePermission, useSites } from '@/features/inventory/shared
 import { MONITOR_REFRESH_MS } from '@/features/monitoring/monitoring'
 import { AlertDialog } from './AlertDialog'
 import { AlertTable } from './AlertTable'
+import { EvaluatorNotice } from './EvaluatorNotice'
 
 const statuses = [{ value: 'active', label: 'Aktif' }, { value: 'resolved', label: 'Selesai' }, { value: 'all', label: 'Semua' }]
 const severities = [{ value: 'critical', label: 'Kritis' }, { value: 'warning', label: 'Peringatan' }]
@@ -36,6 +37,7 @@ export function AlertsPage() {
     <div className="page-header">
       <div><h1>Alert</h1><p><span>Dibuka dan ditutup otomatis dari data pemantauan setiap 30 detik. Data yang hilang tidak pernah menutup alert.</span></p></div>
     </div>
+    <EvaluatorNotice />
     <Section title="Antrean alert">
       <div>
         <div className="filter-bar">

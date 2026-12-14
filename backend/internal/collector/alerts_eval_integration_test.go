@@ -293,3 +293,217 @@ func TestInletNeedsThreeSamples(t *testing.T) {
 		t.Fatalf("%+v", a)
 	}
 }
+
+func (h *harness) sql(q string, args ...any) {
+	h.t.Helper()
+	_, err := h.admin.Exec(h.ctx, q, args...)
+	must(h.t, err)
+}
+
+// setDimms changes which modules the BMC lists.
+func setDimms(s *mock.Server, slots ...string) {
+	mem := s.Resource(dellSys + "/Memory")
+	var m []any
+	for _, x := range slots {
+		m = append(m, map[string]any{"@odata.id": dellSys + "/Memory/" + x})
+	}
+	mem["Members"], mem["Members@odata.count"] = m, len(m)
+	s.Set(dellSys+"/Memory", mem)
+}
+
+func active(rows []alertRow) int {
+	n := 0
+	for _, a := range rows {
+		if a.Status != "resolved" {
+			n++
+		}
+	}
+	return n
+}
+
+// After an outage every device is stale until its first poll. That is the
+// collector's fault, already reported; only a poll attempt that ran and
+// left the data stale is the device's own problem.
+func TestDataStaleWaitsForAPollAttempt(t *testing.T) {
+	h := newHarness(t)
+	s := mock.New(t, "dell-idrac9", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
+	ep := h.monitored(s, "SYNTH9A")
+	p := h.poller()
+	e := h.evaluator()
+	h.pollAll(p)
+	h.sql(`UPDATE bmc_snapshots SET last_success_at = now() - interval '10 minutes', observed_at = now() - interval '10 minutes', last_attempt_at = now() - interval '10 minutes' WHERE endpoint_id = $1`, ep)
+	h.collectorAlive()
+	h.eval(e)
+	if a := h.alerts("data_stale"); len(a) != 0 {
+		t.Fatalf("opened before the recovered collector polled: %+v", a)
+	}
+	h.sql(`UPDATE bmc_snapshots SET last_attempt_at = now(), error_code = 'protocol_error' WHERE endpoint_id = $1`, ep)
+	h.eval(e)
+	if a := h.alerts("data_stale"); len(a) != 1 {
+		t.Fatalf("failed attempt with stale data: %+v", a)
+	}
+}
+
+// A removed part is not evidence of its last health, and resolving the
+// "missing" alert by hand accepts that removal until it happens again.
+func TestRemovedComponentAlertsCanBeClosed(t *testing.T) {
+	h := newHarness(t)
+	s := mock.New(t, "dell-idrac9", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
+	ep := h.monitored(s, "SYNTH9A")
+	p := h.poller()
+	e := h.evaluator()
+	h.collectorAlive()
+	setDimmHealth(s, "DIMM_A2", "Critical")
+	poll := func(n int) {
+		for range n {
+			h.pollGroup(p, ep, "components")
+			h.eval(e)
+		}
+	}
+	poll(1)
+	setDimms(s, "DIMM_A1")
+	poll(3)
+	if c, m := active(h.alerts("component_critical")), active(h.alerts("component_missing")); c != 1 || m != 1 {
+		t.Fatalf("before closing: critical %d, missing %d", c, m)
+	}
+	h.sql(`UPDATE alerts SET status = 'resolved', resolved_at = now(), resolution = 'manual', resolve_reason = 'DIMM dilepas'`)
+	poll(2)
+	if c, m := active(h.alerts("component_critical")), active(h.alerts("component_missing")); c != 0 || m != 0 {
+		t.Fatalf("reopened for the same removal: critical %d, missing %d", c, m)
+	}
+	setDimmHealth(s, "DIMM_A2", "OK")
+	setDimms(s, "DIMM_A1", "DIMM_A2")
+	poll(1)
+	setDimms(s, "DIMM_A1")
+	poll(2)
+	if m := active(h.alerts("component_missing")); m != 1 {
+		t.Fatalf("a second removal must open again, got %d", m)
+	}
+}
+
+// Empty slots some BMCs list as Absent were never installed.
+func TestEmptySlotsDoNotAlert(t *testing.T) {
+	h := newHarness(t)
+	s := mock.New(t, "dell-idrac9", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
+	ep := h.monitored(s, "SYNTH9A")
+	p := h.poller()
+	e := h.evaluator()
+	h.collectorAlive()
+	s.Set(dellSys+"/Memory/DIMM_A2", map[string]any{"@odata.id": dellSys + "/Memory/DIMM_A2", "Id": "DIMM_A2", "Status": map[string]any{"State": "Absent"}})
+	for range 4 {
+		h.pollGroup(p, ep, "components")
+		h.eval(e)
+	}
+	if a := h.alerts("component_missing"); len(a) != 0 {
+		t.Fatalf("empty slot: %+v", a)
+	}
+}
+
+// One alert that cannot be stored must not stop the others.
+func TestOneBadAlertDoesNotStopEvaluation(t *testing.T) {
+	h := newHarness(t)
+	s := mock.New(t, "dell-idrac9", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
+	ep := h.monitored(s, "SYNTH9A")
+	p := h.poller()
+	e := h.evaluator()
+	h.collectorAlive()
+	setDimmHealth(s, "DIMM_A1", "Critical")
+	setDimmHealth(s, "DIMM_A2", "Critical")
+	h.pollGroup(p, ep, "components")
+	// A device name and a slot name at their longest.
+	h.sql(`UPDATE devices SET name = repeat('n', 200) WHERE id = (SELECT device_id FROM bmc_endpoints WHERE id = $1)`, ep)
+	h.sql(`UPDATE hardware_components SET slot_key = repeat('s', 250) WHERE endpoint_id = $1 AND slot_key = 'DIMM_A1'`, ep)
+	h.eval(e)
+	if a := h.alerts("component_critical"); len(a) != 2 {
+		t.Fatalf("long names: %d alerts", len(a))
+	}
+	h.sql(`TRUNCATE alerts CASCADE`)
+	h.sql(`ALTER TABLE alerts ADD CONSTRAINT test_reject CHECK (scope <> 'memory:DIMM_A2')`)
+	t.Cleanup(func() { h.sql(`ALTER TABLE alerts DROP CONSTRAINT IF EXISTS test_reject`) })
+	h.eval(e)
+	if a := h.alerts("component_critical"); len(a) != 1 {
+		t.Fatalf("one rejected row stopped the rest: %d alerts", len(a))
+	}
+	var fresh bool
+	must(t, h.admin.QueryRow(h.ctx, `SELECT evaluated_at > now() - interval '1 minute' FROM alert_engine`).Scan(&fresh))
+	if !fresh {
+		t.Fatal("evaluation time not recorded")
+	}
+}
+
+// Switching monitoring off ends the alerts with a reason that does not
+// claim recovery.
+func TestUnmonitoredEndpointClosesAlerts(t *testing.T) {
+	h := newHarness(t)
+	s := mock.New(t, "dell-idrac9", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
+	ep := h.monitored(s, "SYNTH9A")
+	p := h.poller()
+	e := h.evaluator()
+	h.collectorAlive()
+	setDimmHealth(s, "DIMM_A1", "Critical")
+	h.pollGroup(p, ep, "components")
+	h.eval(e)
+	h.sql(`UPDATE bmc_endpoints SET monitoring_enabled = false WHERE id = $1`, ep)
+	h.eval(e)
+	var status string
+	var reason *string
+	must(t, h.admin.QueryRow(h.ctx, `SELECT status, resolve_reason FROM alerts WHERE rule = 'component_critical'`).Scan(&status, &reason))
+	if status != "resolved" || reason == nil || *reason != "Pemantauan BMC dihentikan" {
+		t.Fatalf("status %s reason %v", status, reason)
+	}
+}
+
+// Thresholds of a site row win; an escalation needs a new acknowledgement.
+func TestSiteThresholdsAndEscalation(t *testing.T) {
+	h := newHarness(t)
+	s := mock.New(t, "dell-idrac9", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
+	ep := h.monitored(s, "SYNTH9A")
+	e := h.evaluator()
+	h.collectorAlive()
+	h.sql(`INSERT INTO alert_settings (site_id, inlet_warn_c, inlet_crit_c) VALUES ($1, 28, 32)`, h.site)
+	ins := func(v float64, ago string) {
+		h.sql(`INSERT INTO metric_samples (endpoint_id, site_id, metric_key, scope, role, value, unit, quality, source_path, sample_at, generation)
+			VALUES ($1, $2, 'temperature_c', 'Inlet', 'inlet', $3, 'Cel', 'ok', '/t', now() - $4::interval, 1)`, ep, h.site, v, ago)
+	}
+	ins(30, "170 seconds")
+	ins(30, "160 seconds")
+	ins(30, "150 seconds")
+	h.eval(e)
+	a := h.alerts("inlet_temperature")
+	if len(a) != 1 || a[0].Severity != "warning" {
+		t.Fatalf("site threshold ignored: %+v", a)
+	}
+	h.sql(`UPDATE alerts SET status = 'acknowledged', acknowledged_at = now()`)
+	ins(33, "30 seconds")
+	ins(33, "20 seconds")
+	ins(33, "10 seconds")
+	h.eval(e)
+	a = h.alerts("inlet_temperature")
+	if len(a) != 1 || a[0].Severity != "critical" || a[0].Status != "open" {
+		t.Fatalf("escalated alert stays acknowledged: %+v", a)
+	}
+}
+
+// A healthy read that has gone stale since is not counted, even if it is
+// newer than the last observation the alert used.
+func TestStaleHealthyReadIsNotCounted(t *testing.T) {
+	h := newHarness(t)
+	s := mock.New(t, "dell-idrac9", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
+	ep := h.monitored(s, "SYNTH9A")
+	p := h.poller()
+	e := h.evaluator()
+	h.collectorAlive()
+	setDimmHealth(s, "DIMM_A1", "Critical")
+	h.pollGroup(p, ep, "components")
+	h.eval(e)
+	setDimmHealth(s, "DIMM_A1", "OK")
+	h.pollGroup(p, ep, "components")
+	h.sql(`UPDATE alerts SET last_observed_at = now() - interval '2 hours'`)
+	h.sql(`UPDATE bmc_snapshots SET last_success_at = now() - interval '1 hour' WHERE endpoint_id = $1`, ep)
+	h.eval(e)
+	var streak int
+	must(t, h.admin.QueryRow(h.ctx, `SELECT healthy_streak FROM alerts WHERE rule = 'component_critical'`).Scan(&streak))
+	if streak != 0 {
+		t.Fatal("stale healthy read counted")
+	}
+}

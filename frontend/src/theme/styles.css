@@ -509,6 +509,7 @@ table[aria-label="Daftar alert"] td { padding-block: 5px; }
 .placement-list button:hover strong { text-decoration: underline; }
 .placement-list small { color: var(--muted-foreground); }
 .conflict-list { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; font-size: 13px; }
+.page-notice { margin: 0 0 14px; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--critical) 40%, var(--card)); border-radius: 8px; background: color-mix(in srgb, var(--critical) 9%, var(--card)); color: var(--foreground); font-size: 13px; }
 .preview-note { font-size: 13px; padding: 8px 10px; border-radius: 6px; background: var(--muted); border-left: 3px solid var(--unknown); }
 .preview-ok { border-left-color: var(--healthy); }
 .preview-bad { border-left-color: var(--critical); color: var(--foreground); }

@@ -10,9 +10,13 @@ VALUES (sqlc.arg(rule), sqlc.narg(site_id), sqlc.narg(endpoint_id), sqlc.narg(de
 ON CONFLICT DO NOTHING
 RETURNING id;
 
--- Still bad: refresh evidence and severity; never touches the status.
--- name: TouchAlert :exec
-UPDATE alerts SET last_seen_at = now(), last_observed_at = sqlc.narg(last_observed_at), healthy_streak = 0,
+-- Still bad: refresh evidence and severity. The status stays, except that a
+-- warning somebody acknowledged needs a new look when it turns critical.
+-- name: TouchAlert :execrows
+UPDATE alerts SET status = CASE WHEN sqlc.arg(reopen)::boolean THEN 'open' ELSE status END,
+  acknowledged_at = CASE WHEN sqlc.arg(reopen)::boolean THEN NULL ELSE acknowledged_at END,
+  acknowledged_by = CASE WHEN sqlc.arg(reopen)::boolean THEN NULL ELSE acknowledged_by END,
+  last_seen_at = now(), last_observed_at = sqlc.narg(last_observed_at), healthy_streak = 0,
   severity = sqlc.arg(severity), title = sqlc.arg(title), evidence = sqlc.arg(evidence), updated_at = now()
 WHERE id = sqlc.arg(id) AND status <> 'resolved';
 
@@ -24,6 +28,21 @@ WHERE id = sqlc.arg(id) AND status <> 'resolved';
 UPDATE alerts SET status = 'resolved', resolved_at = now(), resolution = 'auto', healthy_streak = sqlc.arg(healthy_streak),
   last_observed_at = sqlc.arg(last_observed_at), updated_at = now()
 WHERE id = sqlc.arg(id) AND status <> 'resolved';
+
+-- Alerts of BMCs an operator stopped monitoring or removed. Not a recovery,
+-- so the reason says what happened.
+-- name: ResolveUnmonitoredAlerts :many
+UPDATE alerts a SET status = 'resolved', resolved_at = now(), resolution = 'auto', resolve_reason = sqlc.arg(reason)::text, updated_at = now()
+FROM bmc_endpoints e
+WHERE e.id = a.endpoint_id AND a.status <> 'resolved' AND (NOT e.monitoring_enabled OR e.archived_at IS NOT NULL)
+RETURNING a.id;
+
+-- name: RecordAlertEvaluation :exec
+INSERT INTO alert_engine (evaluated_at) VALUES (now()) ON CONFLICT (singleton) DO UPDATE SET evaluated_at = now();
+
+-- Last finished evaluation; 'epoch' means never.
+-- name: AlertEvaluatedAt :one
+SELECT COALESCE((SELECT evaluated_at FROM alert_engine), 'epoch'::timestamptz)::timestamptz AS evaluated_at;
 
 -- name: SetAlertSuppression :exec
 UPDATE alerts SET suppressed_by = sqlc.narg(window_id), updated_at = now() WHERE id = sqlc.arg(id);
@@ -37,8 +56,8 @@ SELECT id, site_id, device_ids FROM maintenance_windows
 WHERE starts_at <= now() AND ends_at > now() AND ended_early_at IS NULL
 ORDER BY starts_at, id;
 
--- name: DefaultAlertSettings :one
-SELECT * FROM alert_settings WHERE site_id IS NULL;
+-- name: AlertSettings :many
+SELECT * FROM alert_settings;
 
 -- ---- rule inputs (dcim_worker) ----
 
@@ -55,10 +74,18 @@ WHERE e.status = 'ready' AND e.monitoring_enabled AND e.archived_at IS NULL
 ORDER BY e.id;
 
 -- Components of polled endpoints, with the components group's last good read.
+-- removal_accepted: an operator closed the missing alert that followed the
+-- latest disappearance, so the same disappearance is not reported again.
 -- name: AlertComponentInputs :many
 SELECT c.id, c.endpoint_id, c.site_id, c.device_id, d.name AS device_name, c.category, c.slot_key, c.resource_uri,
   c.serial, c.health, c.state_raw, c.presence, c.suspected_missing, c.last_seen_at, c.retired_at,
-  s.last_success_at AS group_success_at
+  s.last_success_at AS group_success_at,
+  (c.suspected_missing AND EXISTS (
+    SELECT 1 FROM alerts a
+    WHERE a.rule = 'component_missing' AND a.endpoint_id = c.endpoint_id AND a.scope = c.category || ':' || c.slot_key
+      AND a.resolution = 'manual'
+      AND a.opened_at >= (SELECT max(h.observed_at) FROM component_changes h WHERE h.component_id = c.id AND h.kind = 'suspected_missing')
+  ))::boolean AS removal_accepted
 FROM hardware_components c
 JOIN bmc_endpoints e ON e.id = c.endpoint_id
 JOIN devices d ON d.id = c.device_id
@@ -96,7 +123,8 @@ SELECT a.id, a.rule, a.site_id, a.endpoint_id, a.device_id, d.name AS device_nam
   a.opened_at, a.last_seen_at, a.acknowledged_at, a.resolved_at, a.resolution, a.suppressed_by
 FROM alerts a LEFT JOIN devices d ON d.id = a.device_id
 WHERE (a.site_id IS NULL OR sqlc.arg(all_sites)::boolean OR a.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
-  AND (sqlc.narg(site_id)::uuid IS NULL OR a.site_id = sqlc.narg(site_id))
+  -- A site filter keeps global alerts: a dead collector affects every site.
+  AND (sqlc.narg(site_id)::uuid IS NULL OR a.site_id IS NULL OR a.site_id = sqlc.narg(site_id))
   AND (sqlc.narg(device_id)::uuid IS NULL OR a.device_id = sqlc.narg(device_id))
   AND (sqlc.narg(severity)::text IS NULL OR a.severity = sqlc.narg(severity))
   AND (sqlc.arg(status)::text = 'all' OR (sqlc.arg(status)::text = 'active' AND a.status <> 'resolved')
@@ -133,7 +161,7 @@ SELECT count(*) FILTER (WHERE severity = 'critical')::integer AS critical,
 FROM alerts
 WHERE status <> 'resolved'
   AND (site_id IS NULL OR sqlc.arg(all_sites)::boolean OR site_id = ANY(sqlc.arg(site_ids)::uuid[]))
-  AND (sqlc.narg(site_id)::uuid IS NULL OR site_id = sqlc.narg(site_id));
+  AND (sqlc.narg(site_id)::uuid IS NULL OR site_id IS NULL OR site_id = sqlc.narg(site_id));
 
 -- name: ListMaintenanceWindows :many
 SELECT m.id, m.site_id, s.name AS site_name, m.device_ids, m.starts_at, m.ends_at, m.reason, u.username AS created_by_name,
@@ -200,11 +228,19 @@ WHERE endpoint_id = sqlc.arg(endpoint_id) AND metric_key = sqlc.arg(metric_key) 
 ORDER BY bucket_start
 LIMIT 1000;
 
--- Series a device offers (for the chart's sensor picker).
+-- Series a device offers (for the chart's sensor picker): recent samples,
+-- and the rollups of the longest range so a BMC that went silent keeps its
+-- history. Rollups carry no role.
 -- name: DeviceSeries :many
-SELECT DISTINCT metric_key, scope, role, unit FROM metric_samples
-WHERE endpoint_id = $1 AND sample_at > now() - interval '24 hours'
-ORDER BY metric_key, scope;
+SELECT DISTINCT ON (x.metric_key, x.scope) x.metric_key::text AS metric_key, x.scope::text AS scope, x.role, x.unit::text AS unit
+FROM (
+  SELECT m.metric_key, m.scope, m.role, m.unit FROM metric_samples m
+  WHERE m.endpoint_id = $1 AND m.sample_at > now() - interval '24 hours'
+  UNION
+  SELECT r.metric_key, r.scope, NULL::text, CASE r.metric_key WHEN 'power_consumed_w' THEN 'W' WHEN 'temperature_c' THEN 'Cel' WHEN 'fan_rpm' THEN 'RPM' ELSE '%' END
+  FROM metric_rollups r WHERE r.endpoint_id = $1 AND r.resolution = '1h' AND r.bucket_start > now() - interval '30 days'
+) x
+ORDER BY x.metric_key, x.scope, x.role NULLS LAST;
 
 -- Host health and last good state read of every polled endpoint in scope.
 -- name: OverviewHealthRows :many
