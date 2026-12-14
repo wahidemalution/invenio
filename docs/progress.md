@@ -1,6 +1,6 @@
 # Progress
 
-Current milestone: **M5 complete** (2026-12-12), awaiting owner review. Next: **M6, NOC operations**.
+Current milestone: **M6 complete** (2026-12-14), awaiting owner review. Next: **M7, controlled power**.
 
 ## Milestones
 
@@ -12,8 +12,8 @@ Current milestone: **M5 complete** (2026-12-12), awaiting owner review. Next: **
 | M3 IPAM | Done (2026-12-10), awaiting owner review |
 | M4 Redfish onboarding | Done (2026-12-11), awaiting owner review |
 | M5 Monitoring engine | Done (2026-12-12), awaiting owner review |
-| M6 NOC operations | Next |
-| M7 Controlled power | Not started |
+| M6 NOC operations | Done (2026-12-14), awaiting owner review |
+| M7 Controlled power | Next |
 | M8 Production readiness | Not started |
 | M9 Later enhancements | Optional, post-MVP |
 
@@ -219,8 +219,7 @@ Plan and decisions: [M5 plan](superpowers/plans/2026-12-12-m5-monitoring-engine.
 | Test | Status |
 |---|---|
 | T24 fenced writer, T25 timeout isolation, T31 host off/BMC reachable, T32 unreachable keeps last known, T33 missing reading is null / explicit 0 stored, T34 300 W × 24 h = 7.2 kWh, T35 gaps not integrated, T37 event dedup and id reuse, T38 power transition with both times, T39 no reboot inferred | Pass (collector, monitoring and httpapi tests) |
-| T26 DIMM critical with evidence, T27 partial inventory, T28 suspected missing, T29/T30 replacement and drive/volume separation | Pass for detection and storage; the **alert halves of T26 and T28 are M6** (alert engine) |
-| T36 (alert storm) | M6 |
+| T26 DIMM critical with evidence, T27 partial inventory, T28 suspected missing, T29/T30 replacement and drive/volume separation | Pass for detection and storage; the alert halves of T26 and T28 passed in M6 |
 
 Independent review: a separate agent (most capable model) reviewed the whole milestone: 1 Critical, 5 Important, 6 Minor. Fixed, each with a test that failed first: switching monitoring off and on reset the poll fence, so every later snapshot write was refused as older and host state froze as stale (fences now come from one global sequence, migration 00011); a BMC that stopped answering while its chassis was read was recorded as a fresh "unsupported" telemetry success; an unreadable second chassis marked PSUs and fans complete (would lead to false "suspected missing"); newest-first event logs over 200 entries lost the newest events; the rollup grace (2 min) was shorter than the energy gap plus poll deadline (now 4 min); the collector did not wait for the poller to log out of BMC sessions before shutdown. Deferred minors are listed in the milestone report.
 
@@ -235,9 +234,47 @@ Independent review: a separate agent (most capable model) reviewed the whole mil
 ## M5 risks and open items
 
 - Rollups run one query per (series, bucket); fine for hundreds of endpoints, to be batched before thousands.
-- Alerts on component health, suspected missing and stale data are M6; M5 records and shows them only.
-- Charts of power and temperature history are M6 (rollups are ready).
 - NIC, PCIe and firmware inventory are out of scope (ADR-0008).
+
+## M6 work items
+
+| ID | Item | Status |
+|---|---|---|
+| W23 | Overview with active alerts, host health (stale shown apart) and monitored power with coverage; alert and power pages; live updates over SSE with 15 s polling as fallback | Done |
+| W24 | Alert engine in the worker (10 rules, evaluated every 30 s), acknowledge and resolve with history and audit, maintenance windows that label alerts and never stop collection, per-site thresholds | Done |
+| W25 | Power and thermal history for 1 h to 30 days, energy estimate with coverage, site and rack totals | Done |
+
+Plan and decisions: [M6 plan](superpowers/plans/2026-12-12-m6-noc-operations.md), [ADR-0009](adr/0009-m6-noc-operations-scope.md). Runbook: [alerts](runbooks/alerts.md).
+
+## M6 test results (2026-12-14, actual)
+
+| Command | Result |
+|---|---|
+| `scripts/test.sh` (go-unit, go-integration, web-unit) | exit 0 after the review fixes: all Go unit and integration packages ok; web 13 files, 210 tests |
+| `scripts/test-e2e.sh` | exit 0 on the review fixes: 58 passed (51 earlier + 7 NOC against the mock BMCs), including dark theme and 375 px |
+
+| Test | Status |
+|---|---|
+| T26 DIMM critical opens one alert with slot, serial and URI; T28 suspected missing opens a warning without an invented cause | Pass (alert halves) |
+| T36 site power sums one fresh reading per device and shows coverage, never 0 W for a missing one | Pass (`TestSitePowerCoverage`) |
+| T40 maintenance suppresses the label, not collection | Pass (`TestMaintenanceSuppressesNotCollection`) |
+| T41 alert lifecycle: no duplicates, acknowledge keeps evaluating, stale data never resolves, two fresh healthy reads do, recurrence is a new alert | Pass (`TestAlertLifecycleAckRecover`) |
+
+Independent review: a separate agent (most capable model) reviewed the whole milestone: 0 Critical, 7 Important, 9 Minor. All 7 Important findings were fixed, each with a test that failed first: one `data_stale` alert per device after a collector outage; alerts of removed parts that nobody could close; empty slots reported as missing; one alert with a long title stopping every evaluation; alerts of unmonitored or archived BMCs staying active for ever; per-site thresholds ignored; sensor history hidden once a BMC had been silent for 24 hours. Deferred minors are listed in the milestone report.
+
+## M6 decisions and deviations
+
+- ADR-0009 (written before implementation, refined by the review): state-based evaluation instead of an outbox, in-app notification only, SVG charts instead of ECharts, SSE fed by PostgreSQL LISTEN/NOTIFY.
+- Migration 00012 adds alerts, history, maintenance windows and settings; 00013 stores the time of the last finished evaluation, so the UI can say that evaluation stopped.
+- `partition_missing` and SMTP/webhook delivery moved to M8.
+- Every other ruling is listed in the milestone report.
+
+## M6 risks and open items
+
+- Nobody is notified outside the application; the owner must choose a mail relay or webhook (M8).
+- Thresholds have no screen; they are changed in `alert_settings`.
+- A BMC that never answered usefully (always a protocol error) opens no alert; the device's Kesehatan tab shows the error.
+- The live stream was tested through this repository's Caddy only, not through another reverse proxy.
 
 ## Decisions
 
@@ -247,6 +284,7 @@ Independent review: a separate agent (most capable model) reviewed the whole mil
 - [ADR-0004](adr/0004-hpke-envelope-for-bmc-credentials.md): **deviation**, HPKE-wrapped BMC envelopes (API encrypt-only), separate MFA key.
 - [ADR-0007](adr/0007-m4-redfish-onboarding-scope.md): **deviation**, M4 onboarding scope (CIDR allowlist, IP-only, CA or pin, job queue, CSV staging).
 - [ADR-0008](adr/0008-m5-monitoring-engine-scope.md): M5 monitoring engine scope.
+- [ADR-0009](adr/0009-m6-noc-operations-scope.md): **deviation**, M6 NOC operations (no outbox, in-app notification, SVG charts).
 
 ## Incident during M0
 
@@ -270,6 +308,6 @@ Corrective actions:
 - Re-authentication endpoint exists but no action requires it yet; M7 (power) will. M4 credential changes rely on `credentials.manage` plus MFA at login.
 - No QR code for TOTP enrolment (manual key and otpauth URI only), to avoid a new dependency; can be added if the owner wants it.
 
-## Next: M6 (NOC operations)
+## Next: M7 (controlled power)
 
-Read the M6 row of plan section 15.1: NOC dashboard and monitoring tabs, alert rules with acknowledge and maintenance windows (the alert halves of T26/T28, T36), power and thermal charts from the M5 rollups, coverage, and live updates.
+Read the M7 row of plan section 15.1 and section 11. Everything is built and tested against mock BMCs with `POWER_CONTROL_ENABLED=false` as the default. A power action on real hardware needs written authorisation from the owner.
