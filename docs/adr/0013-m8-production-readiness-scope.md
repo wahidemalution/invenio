@@ -57,6 +57,13 @@ must be able to check the result in the browser.
 10. **Runtime roles cannot write** `goose_db_version` and `schema_identity`
     (migration 00017).
 
+11. **Classic key exchange towards BMCs.** The collector offers X25519, P-256
+    and P-384 only. Go's default adds a post-quantum key share; the first real
+    iDRAC9 (R640) never answered that larger ClientHello (2 of 2 attempts timed
+    out, 2 of 2 without it took about 0.15 s). Certificate and pin checks are
+    unchanged. Cost: recorded BMC traffic has no post-quantum protection, so
+    keep the management network separate.
+
 ## Deviations and gaps
 
 - No WAL archiving or point-in-time recovery; RPO is 24 h until the owner

@@ -73,6 +73,52 @@ func TestCAWithIPSANOK(t *testing.T) {
 	resp.Body.Close()
 }
 
+// oneSegment stands in for a BMC whose TLS stack never answers a ClientHello
+// that does not fit one Ethernet frame, as a real iDRAC9 did.
+type oneSegment struct{ net.Listener }
+
+type peeked struct {
+	net.Conn
+	r io.Reader
+}
+
+func (c peeked) Read(b []byte) (int, error) { return c.r.Read(b) }
+
+func (l oneSegment) Accept() (net.Conn, error) {
+	for {
+		c, err := l.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		head := make([]byte, 5) // TLS record header; the last two bytes are its length
+		if _, err := io.ReadFull(c, head); err == nil && int(head[3])<<8+int(head[4]) <= 1400 {
+			return peeked{c, io.MultiReader(bytes.NewReader(head), c)}, nil
+		}
+		defer c.Close()
+	}
+}
+
+func TestClientHelloFitsOneSegment(t *testing.T) {
+	p := newPKI(t)
+	s := httptest.NewUnstartedServer(ok())
+	s.TLS = &tls.Config{Certificates: []tls.Certificate{p.Leaf}}
+	s.Listener = oneSegment{s.Listener}
+	s.StartTLS()
+	t.Cleanup(s.Close)
+	ap := netip.MustParseAddrPort(s.Listener.Addr().String())
+	o := testOpts()
+	o.TLSTimeout = time.Second
+	c, err := NewTransport(Target{Addr: ap, TLS: TrustConfig{Mode: TrustCA, CAPEM: p.CAPEM}}, loopScope(ap), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := get(t, c, ap, "/redfish/v1")
+	if err != nil {
+		t.Fatalf("a BMC that needs a small ClientHello is not reached: %v", err)
+	}
+	resp.Body.Close()
+}
+
 func TestUnknownCAFails(t *testing.T) {
 	p, other := newPKI(t), newPKI(t)
 	_, ap := tlsServer(t, p, ok())

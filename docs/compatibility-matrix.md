@@ -12,7 +12,7 @@ with mock BMCs never count as hardware support.
 | Dell PowerEdge R720 | iDRAC7 | Dell legacy | not verified, same remark |
 | Dell PowerEdge R630 | iDRAC8 | Dell legacy | not verified; the owner supplied one power answer by hand, used to design the reader |
 | Dell PowerEdge R730 | iDRAC8 | Dell legacy | not verified |
-| Dell PowerEdge R640 | iDRAC9 | Dell modern | not verified; same as R630 |
+| Dell PowerEdge R640 | iDRAC9 | Dell modern | TLS connection reached 2026-12-14 after a fix (ADR-0013, decision 11); readings not verified yet |
 
 Open question: where iDRAC7 and iDRAC8 report input current (ampere). Until a
 device proves it, ampere shows "—" there. It is never calculated from watts.

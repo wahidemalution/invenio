@@ -120,7 +120,10 @@ func NewTransport(t Target, s Scope, o TransportOptions) (*http.Client, error) {
 }
 
 func tlsConfig(t Target) (*tls.Config, error) {
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	// Go's default adds a post-quantum key share, which makes the ClientHello
+	// too large for one packet. An iDRAC9 never answered it, so only classic
+	// curves are offered. Certificate checks are the same either way.
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12, CurvePreferences: []tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384}}
 	switch t.TLS.Mode {
 	case TrustCA:
 		pool := x509.NewCertPool()
