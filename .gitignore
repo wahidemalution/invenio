@@ -23,3 +23,4 @@
 .DS_Store
 /frontend/tests/shots/
 /backups/
+__pycache__/
