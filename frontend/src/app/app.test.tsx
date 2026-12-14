@@ -62,6 +62,13 @@ describe('app shell', () => {
     }
   })
 
+  it('lists only screens that exist, and no power control (ADR-0012)', async () => {
+    expect(navItems.filter(i => !built.has(i.to)).map(i => i.label)).toEqual([])
+    mockFetch({})
+    renderAt('/operations/power-actions')
+    expect(await screen.findByRole('heading', { name: 'Halaman tidak tersedia' })).toBeInTheDocument()
+  })
+
   it('every nav route resolves to a page, not the 404 view', async () => {
     mockFetch({})
     for (const item of navItems.filter(i => !built.has(i.to))) {

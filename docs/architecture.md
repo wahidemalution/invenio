@@ -80,8 +80,8 @@ power control.
 | `SESSION_IDLE_TIMEOUT` / `SESSION_ABSOLUTE_TIMEOUT` | `30m` / `12h` | |
 | `EXTRA_ALLOWED_ORIGINS` | empty | Origins besides `APP_PUBLIC_URL` allowed to send mutations |
 | `HTTP_ADDR` / `HEALTH_ADDR` | `:8080` / `:8081` | |
-| `POWER_CONTROL_ENABLED` | `false` | Read from M7 |
-| `FORCE_ACTIONS_ENABLED` | `false` | Requires power control |
+| `POWER_CONTROL_ENABLED` | `false` | Unused, enables nothing (ADR-0012) |
+| `FORCE_ACTIONS_ENABLED` | `false` | Unused (ADR-0012) |
 | `COLLECTOR_WORKERS` | `20` | 1–500 (concurrent monitoring polls, ADR-0008) |
 | `COLLECTOR_ONBOARDING_WORKERS` | `4` | 1–50 (concurrent BMC test jobs, ADR-0007) |
 | `COLLECTOR_POLL_SITE_CAP` | `10` | 1–200 (monitoring polls in flight per site, ADR-0008) |

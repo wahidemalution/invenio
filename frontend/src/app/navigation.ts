@@ -1,9 +1,9 @@
 import {
   Bell, Box, Building2, Cable, ChartColumn, HeartPulse, Layers3, LayoutDashboard, Network, PanelsTopLeft,
-  Power, ScrollText, Server, Settings, ShieldCheck, UserRound, Users, Waypoints, Wrench, Zap, type LucideIcon
+  ScrollText, Server, Settings, ShieldCheck, UserRound, Users, Waypoints, Wrench, Zap, type LucideIcon
 } from 'lucide-react'
 
-export type Milestone = 'M0' | 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'M6' | 'M7'
+export type Milestone = 'M0' | 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'M6'
 
 export interface NavItem {
   label: string
@@ -46,7 +46,6 @@ export const navigation: NavGroup[] = [
     { label: 'Event Log', to: '/monitoring/events', icon: ScrollText, milestone: 'M5', summary: 'Log event perangkat keras dari BMC.' }
   ] },
   { label: 'Operasi', items: [
-    { label: 'Aksi Daya', to: '/operations/power-actions', icon: Power, milestone: 'M7', summary: 'Permintaan, persetujuan, eksekusi, dan bukti aksi daya.' },
     { label: 'Pemeliharaan', to: '/operations/maintenance', icon: Wrench, milestone: 'M6', summary: 'Jendela pemeliharaan dan supresi notifikasi.' }
   ] },
   { label: 'Pengaturan', items: [

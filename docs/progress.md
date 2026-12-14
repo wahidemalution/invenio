@@ -1,6 +1,6 @@
 # Progress
 
-Current milestone: **M6 complete** (2026-12-14), awaiting owner review. Next: **M7, controlled power**.
+Current milestone: **M6 complete** (2026-12-14), awaiting owner review. M7 (controlled power) is dropped by the owner's decision (ADR-0012). Next: **M8, production readiness**.
 
 ## Milestones
 
@@ -13,8 +13,8 @@ Current milestone: **M6 complete** (2026-12-14), awaiting owner review. Next: **
 | M4 Redfish onboarding | Done (2026-12-11), awaiting owner review |
 | M5 Monitoring engine | Done (2026-12-12), awaiting owner review |
 | M6 NOC operations | Done (2026-12-14), awaiting owner review |
-| M7 Controlled power | Next |
-| M8 Production readiness | Not started |
+| M7 Controlled power | Dropped by the owner (2026-12-14, ADR-0012) |
+| M8 Production readiness | Next |
 | M9 Later enhancements | Optional, post-MVP |
 
 ## M0 work items
@@ -195,7 +195,7 @@ Skipped: **T61 (read-only lab test against a real BMC)**. No written authorisati
 
 - A 5,000-row CSV preview takes about 20 s in one transaction (each row seals a password and runs several lookups).
 - Polling of health, sensors and logs is M5; M4 only tests, discovers and records capabilities.
-- Control credentials (`bmc_control`) and power actions are M7.
+- Control credentials (`bmc_control`) and power actions were planned for M7, which is dropped (ADR-0012).
 - DNS names as BMC targets are not supported (IP only).
 
 ## M5 work items
@@ -335,9 +335,9 @@ Corrective actions:
 - Production compose (`compose.prod.yaml`) is written but not exercised; M8 gate.
 - Owner decisions from plan "Open decisions" remain open; none block M2.
 - Login rate limit and MFA attempt counters are in memory: they reset when the API restarts and do not span several API instances (single instance in the MVP).
-- Re-authentication endpoint exists but no action requires it yet; M7 (power) will. M4 credential changes rely on `credentials.manage` plus MFA at login.
+- Re-authentication endpoint exists but no action requires it (power control was dropped, ADR-0012). M4 credential changes rely on `credentials.manage` plus MFA at login.
 - No QR code for TOTP enrolment (manual key and otpauth URI only), to avoid a new dependency; can be added if the owner wants it.
 
-## Next: M7 (controlled power)
+## Next: M8 (production readiness)
 
-Read the M7 row of plan section 15.1 and section 11. Everything is built and tested against mock BMCs with `POWER_CONTROL_ENABLED=false` as the default. A power action on real hardware needs written authorisation from the owner.
+Read the M8 row of plan section 15 (W29 backup/restore, retention and runbooks; W30 load and failure injection; W31 security review and compatibility matrix; W32 canary checklist). Also moved here earlier: `partition_missing`, outgoing notifications (the owner must choose a mail relay or webhook) and exercising `compose.prod.yaml`. Power-control rows of the acceptance matrix do not apply (ADR-0012). Deployment needs the owner's approval.
