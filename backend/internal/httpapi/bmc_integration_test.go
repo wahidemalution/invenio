@@ -255,8 +255,18 @@ func TestEditResetsEndpointAndMonitoringRules(t *testing.T) {
 	expect(t, admin.do("PUT", "/bmc/endpoints/"+ep+"/monitoring", map[string]any{"row_version": 1, "enabled": false}), 409, "stale_version")
 
 	// Changing the address resets everything and queues a new test.
-	r = admin.do("PATCH", "/bmc/endpoints/"+ep, map[string]any{"row_version": num(r, "row_version"), "host": "192.0.2.52"})
+	// The stored password never follows to another address or port: whoever
+	// moves the endpoint must know it (security review M8).
+	for _, change := range []map[string]any{{"host": "192.0.2.52"}, {"port": 8443}} {
+		change["row_version"] = num(r, "row_version")
+		expect(t, admin.do("PATCH", "/bmc/endpoints/"+ep, change), 422, "credential_required")
+	}
+	r = admin.do("PATCH", "/bmc/endpoints/"+ep, map[string]any{"row_version": num(r, "row_version"), "host": "192.0.2.52",
+		"credential": map[string]any{"username": "u2", "password": "FAKE_PASSWORD_2"}})
 	expect(t, r, 200, "")
+	if n := e.sqlCount(`SELECT count(*) FROM bmc_credentials c JOIN bmc_endpoints b ON b.credential_id = c.secret_id WHERE b.id = $1 AND c.username = 'u2' AND c.current_version = 2`, ep); n != 1 {
+		t.Fatal("the credential was not replaced with the address")
+	}
 	if r.body["status"] != "pending" || r.body["monitoring_enabled"] != false || r.body["host"] != "192.0.2.52" {
 		t.Fatalf("after edit %s", r.raw)
 	}
@@ -279,7 +289,8 @@ func TestEditResetsEndpointAndMonitoringRules(t *testing.T) {
 	if n := e.sqlCount(`SELECT count(*) FROM bmc_jobs WHERE endpoint_id = $1 AND status = 'queued'`, ep); n != 1 {
 		t.Fatalf("queued jobs after edit: %d", n)
 	}
-	expect(t, admin.do("PATCH", "/bmc/endpoints/"+ep, map[string]any{"row_version": num(r, "row_version"), "host": "198.51.100.1"}), 422, "out_of_scope")
+	expect(t, admin.do("PATCH", "/bmc/endpoints/"+ep, map[string]any{"row_version": num(r, "row_version"), "host": "198.51.100.1",
+		"credential": map[string]any{"username": "u", "password": "FAKE_PASSWORD_1"}}), 422, "out_of_scope")
 }
 
 func TestTestJobCoalescedAndCredentialReplace(t *testing.T) {

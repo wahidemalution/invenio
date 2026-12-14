@@ -460,6 +460,10 @@ func (s *Service) ConfirmTOTP(ctx context.Context, sess *Session, p *Principal, 
 		if err := q.MarkSessionMFAVerified(ctx, sess.ID); err != nil {
 			return err
 		}
+		// Other sessions were opened with the password alone.
+		if _, err := q.RevokeUserSessions(ctx, store.RevokeUserSessionsParams{UserID: p.UserID, ExceptSessionID: sess.ID}); err != nil {
+			return err
+		}
 		return s.audit(ctx, q, audit.Event{ActorID: &p.UserID, ActorUsername: p.Username, Action: "auth.mfa_enabled",
 			EntityType: "user", EntityID: p.UserID.String(), Result: audit.Success}, m)
 	})

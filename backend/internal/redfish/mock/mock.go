@@ -39,6 +39,8 @@ type Options struct {
 	// Unreachable paths drop the connection without an answer, like a BMC
 	// that stops responding in the middle of a poll.
 	Unreachable []string
+	// Quiet keeps no request log; a long load test would fill the memory.
+	Quiet bool
 }
 
 // Fixtures lists the embedded fixture names.
@@ -58,6 +60,7 @@ type Handler struct {
 	creds     Creds
 	forbidden map[string]bool
 	dropped   map[string]bool
+	quiet     bool
 
 	mu        sync.Mutex
 	resources map[string][]byte
@@ -85,7 +88,7 @@ func NewHandler(fixture string, creds Creds, o Options) (*Handler, error) {
 	if o.Transform != nil {
 		o.Transform(doc.Resources)
 	}
-	h := &Handler{creds: creds, forbidden: map[string]bool{}, dropped: map[string]bool{}, resources: map[string][]byte{}, sessions: map[string]string{}}
+	h := &Handler{quiet: o.Quiet, creds: creds, forbidden: map[string]bool{}, dropped: map[string]bool{}, resources: map[string][]byte{}, sessions: map[string]string{}}
 	for _, p := range o.Forbidden {
 		h.forbidden[p] = true
 	}
@@ -105,7 +108,9 @@ func NewHandler(fixture string, creds Creds, o Options) (*Handler, error) {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := strings.TrimSuffix(r.URL.Path, "/")
 	h.mu.Lock()
-	h.requests = append(h.requests, r.Method+" "+p)
+	if !h.quiet {
+		h.requests = append(h.requests, r.Method+" "+p)
+	}
 	down, delay := h.down || h.dropped[p], h.delay
 	h.mu.Unlock()
 	if down {
@@ -194,7 +199,9 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	}
 	h.logins++
 	h.nextID++
-	h.usernames = append(h.usernames, body.UserName)
+	if !h.quiet {
+		h.usernames = append(h.usernames, body.UserName)
+	}
 	tb := make([]byte, 16)
 	_, _ = rand.Read(tb)
 	tok := hex.EncodeToString(tb)

@@ -1,0 +1,39 @@
+# Load test overlay (plan T60), used by scripts/load-test.sh only. One mock
+# container answers for every address of 198.18.0.0/16 (RFC 2544 benchmark
+# range) on an internal network that only the collector joins.
+services:
+  farm:
+    image: invenio-dcim-mockbmc:${IMAGE_TAG:-dev}
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.mockbmc
+    command: ["-farm", "${LOAD_DEVICES:?}", "-farm-base", "198.18.0.0", "-min-delay", "${LOAD_MIN_DELAY:-100ms}", "-max-delay", "${LOAD_MAX_DELAY:-500ms}"]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    networks:
+      bmcnet: { ipv4_address: 198.18.255.2 }
+      backend: {}
+    deploy:
+      resources:
+        limits: { cpus: "3", memory: 1g }
+  # Adds one local route in the farm's own network namespace and exits.
+  farm-net:
+    image: postgres:18.7-alpine
+    user: root
+    entrypoint: ["ip", "route", "add", "local", "198.18.0.0/17", "dev", "lo"]
+    command: []
+    network_mode: service:farm
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN]
+    restart: "no"
+  collector:
+    networks: [backend, bmcnet]
+networks:
+  bmcnet:
+    internal: true
+    ipam:
+      config:
+        - subnet: 198.18.0.0/16
+          ip_range: 198.18.254.0/24   # containers stay outside the farm's addresses
+          gateway: 198.18.255.1

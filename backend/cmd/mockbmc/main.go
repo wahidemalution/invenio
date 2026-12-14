@@ -33,8 +33,20 @@ func main() {
 	pwFile := flag.String("password-file", "", "file holding the password this mock accepts")
 	certDir := flag.String("cert-dir", "", "directory to write the CA and pin into")
 	badDIMM := flag.String("critical-dimm", "", "Id of a memory module that reports Critical health")
+	farm := flag.Int("farm", 0, "load test: answer for this many devices instead of one")
+	farmBase := flag.String("farm-base", "198.18.0.0", "load test: address before the first device")
+	control := flag.String("control", ":9100", "load test: plain HTTP control address")
+	minDelay := flag.Duration("min-delay", 0, "load test: shortest answer time")
+	maxDelay := flag.Duration("max-delay", 0, "load test: longest answer time")
 	flag.Parse()
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	if *farm > 0 {
+		if err := runFarm(*farm, *farmBase, *control, *minDelay, *maxDelay, log); err != nil {
+			log.Error("farm failed", slog.String("error", err.Error()))
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(*listen, *fixture, *ip, *user, *pwFile, *certDir, *badDIMM); err != nil {
 		log.Error("mockbmc failed", slog.String("error", err.Error()))
 		os.Exit(1)

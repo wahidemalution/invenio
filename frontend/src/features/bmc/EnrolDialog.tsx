@@ -31,6 +31,10 @@ export function EnrolDialog({ device, endpoint, mode, onClose }: { device: Devic
   const [error, setError] = useState('')
   const [fieldErr, setFieldErr] = useState<Record<string, string>>({})
 
+  // A stored password never follows to another address, so it is asked again.
+  const moved = mode === 'edit' && (host.trim() !== endpoint!.host || Number(port) !== endpoint!.port)
+  const needsCredential = mode !== 'edit' || moved
+
   const tls = () => tlsMode === 'pin'
     ? { mode: 'pin' as const, pin_sha256: normalizePin(pin)! }
     : { mode: 'ca' as const, ca_pem: caPem, server_name: serverName.trim() || null }
@@ -39,7 +43,7 @@ export function EnrolDialog({ device, endpoint, mode, onClose }: { device: Devic
     mutationFn: (pw: string) => {
       if (mode === 'create') return api.createDeviceBmc(device.id, { host: host.trim(), port: Number(port), tls: tls(), credential: { username: username.trim(), password: pw } })
       if (mode === 'credential') return api.replaceBmcCredential(endpoint!.id, { row_version: endpoint!.row_version, username: username.trim(), password: pw })
-      return api.updateBmcEndpoint(endpoint!.id, { row_version: endpoint!.row_version, host: host.trim(), port: Number(port), ...(changeTls ? { tls: tls() } : {}) })
+      return api.updateBmcEndpoint(endpoint!.id, { row_version: endpoint!.row_version, host: host.trim(), port: Number(port), ...(changeTls ? { tls: tls() } : {}), ...(moved ? { credential: { username: username.trim(), password: pw } } : {}) })
     },
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ['device-bmc', device.id] })
@@ -59,7 +63,7 @@ export function EnrolDialog({ device, endpoint, mode, onClose }: { device: Devic
       if (changeTls && tlsMode === 'pin' && !normalizePin(pin)) fe.pin = 'Sidik jari harus 64 digit heksadesimal (boleh dengan titik dua).'
       if (changeTls && tlsMode === 'ca' && !caPem.includes('BEGIN CERTIFICATE')) fe.ca = 'Tempel sertifikat CA dalam format PEM.'
     }
-    if (mode !== 'edit') {
+    if (needsCredential) {
       if (!username.trim()) fe.username = 'Isi username BMC.'
       if (!password) fe.password = 'Isi password unik untuk BMC ini.'
     }
@@ -79,7 +83,7 @@ export function EnrolDialog({ device, endpoint, mode, onClose }: { device: Devic
           {mode === 'credential'
             ? 'Kredensial baru menggantikan yang lama dan langsung diuji. Pemantauan dimatikan sampai identitas terverifikasi lagi.'
             : mode === 'edit'
-              ? 'Mengubah alamat atau TLS mengulang verifikasi: status kembali ke Menunggu uji dan pemantauan dimatikan.'
+              ? 'Mengubah alamat atau TLS mengulang verifikasi: status kembali ke Menunggu uji dan pemantauan dimatikan. Jika alamat atau port berubah, password BMC harus diisi lagi.'
               : `BMC untuk ${device.name}. Setiap BMC memakai kredensialnya sendiri. Password dienkripsi untuk collector dan tidak pernah ditampilkan lagi.`}
         </DialogDescription>
       </DialogHeader>
@@ -106,7 +110,7 @@ export function EnrolDialog({ device, endpoint, mode, onClose }: { device: Devic
               </>}
           </>}
         </>}
-        {mode !== 'edit' && <>
+        {needsCredential && <>
           <Field label="Username BMC" value={username} onChange={e => setUsername(e.target.value)} error={fieldErr.username} autoComplete="off" spellCheck={false}
             autoFocus={mode === 'credential'} />
           <Field label="Password BMC" type="password" value={password} onChange={e => setPassword(e.target.value)} error={fieldErr.password} autoComplete="new-password"

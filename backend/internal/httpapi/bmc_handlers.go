@@ -674,6 +674,9 @@ type updateBmcRequest struct {
 	Host       *string      `json:"host"`
 	Port       *int32       `json:"port"`
 	TLS        *bmcTLSInput `json:"tls"`
+	// Credential is required when the address or port changes: the stored
+	// password is never sent to a place its owner did not name.
+	Credential *bmcCredentialInput `json:"credential"`
 }
 
 func (a *api) updateBmcEndpoint(w http.ResponseWriter, r *http.Request) {
@@ -709,6 +712,21 @@ func (a *api) updateBmcEndpoint(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if (host != cur.Host || port != cur.Port) && req.Credential == nil {
+		WriteError(w, r, http.StatusUnprocessableEntity, "credential_required", "Enter the BMC username and password again when its address or port changes.", nil)
+		return
+	}
+	var user string
+	if req.Credential != nil {
+		var te *txError
+		if user, te = validUsername(req.Credential.Username); te == nil {
+			te = validPassword(req.Credential.Password)
+		}
+		if te != nil {
+			writeTxErr(w, r, te)
+			return
+		}
+	}
 	var out bmcEndpointDTO
 	err := a.inTx(r, func(q *store.Queries) error {
 		if err := checkScope(r, q, cur.SiteID, host, port); err != nil {
@@ -722,6 +740,11 @@ func (a *api) updateBmcEndpoint(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		if req.Credential != nil {
+			if err := a.rotateCredential(r, q, e, user, req.Credential.Password); err != nil {
+				return err
+			}
+		}
 		if _, _, err := a.enqueueTest(r, q, e, true); err != nil {
 			return err
 		}
@@ -732,7 +755,29 @@ func (a *api) updateBmcEndpoint(w http.ResponseWriter, r *http.Request) {
 		out, err = a.endpointView(r, q, e.ID)
 		return err
 	})
+	if req.Credential != nil {
+		req.Credential.Password = ""
+	}
 	a.finishBMC(w, r, err, http.StatusOK, func() any { return out })
+}
+
+// rotateCredential stores a new version of an endpoint's credential.
+func (a *api) rotateCredential(r *http.Request, q *store.Queries, e store.BmcEndpoint, user, password string) error {
+	cred, err := q.BumpBmcCredential(r.Context(), store.BumpBmcCredentialParams{SecretID: e.CredentialID, Username: user})
+	if err != nil {
+		return err
+	}
+	if n, err := q.TransitionBmcSecret(r.Context(), store.TransitionBmcSecretParams{ID: e.CredentialID, FromStatus: "active", ToStatus: "superseded"}); err != nil || n != 1 {
+		if err == nil {
+			err = errors.New("active BMC credential envelope missing")
+		}
+		return err
+	}
+	if err := a.sealCredential(r, q, e.CredentialID, cred.CurrentVersion, password); err != nil {
+		return err
+	}
+	return a.recordAudit(r, q, "bmc.credential.replaced", "bmc_endpoint", e.ID, &e.SiteID,
+		map[string]any{"username": user, "credential_version": cred.CurrentVersion})
 }
 
 type replaceCredentialRequest struct {
@@ -769,24 +814,10 @@ func (a *api) replaceBmcCredential(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		cred, err := q.BumpBmcCredential(r.Context(), store.BumpBmcCredentialParams{SecretID: e.CredentialID, Username: user})
-		if err != nil {
-			return err
-		}
-		if n, err := q.TransitionBmcSecret(r.Context(), store.TransitionBmcSecretParams{ID: e.CredentialID, FromStatus: "active", ToStatus: "superseded"}); err != nil || n != 1 {
-			if err == nil {
-				err = errors.New("active BMC credential envelope missing")
-			}
-			return err
-		}
-		if err := a.sealCredential(r, q, e.CredentialID, cred.CurrentVersion, req.Password); err != nil {
+		if err := a.rotateCredential(r, q, e, user, req.Password); err != nil {
 			return err
 		}
 		if _, _, err := a.enqueueTest(r, q, e, true); err != nil {
-			return err
-		}
-		if err := a.recordAudit(r, q, "bmc.credential.replaced", "bmc_endpoint", e.ID, &e.SiteID,
-			map[string]any{"username": user, "credential_version": cred.CurrentVersion}); err != nil {
 			return err
 		}
 		out, err = a.endpointView(r, q, e.ID)

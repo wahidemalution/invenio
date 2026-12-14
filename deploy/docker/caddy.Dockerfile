@@ -8,6 +8,8 @@ COPY frontend/ ./
 RUN npm run build
 
 FROM caddy:2.11.9-alpine
+# Security fixes published after the base image was built.
+RUN apk upgrade --no-cache
 RUN addgroup -S -g 10001 caddy-app && adduser -S -u 10001 -G caddy-app caddy-app \
  && mkdir -p /data /config && chown -R caddy-app:caddy-app /data /config
 COPY Caddyfile /etc/caddy/Caddyfile

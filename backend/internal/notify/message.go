@@ -80,11 +80,21 @@ func Format(items []Item, publicURL string, loc *time.Location) Message {
 	return Message{Subject: subject, Text: text}
 }
 
-// oneLine drops control characters, so a device name cannot add lines.
+// oneLine makes a name safe inside a chat message: no new lines, no hidden
+// direction changes, and no markup that mentions people or disguises a link.
 func oneLine(s string, n int) string {
 	s = strings.Join(strings.Fields(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		switch {
+		case unicode.IsControl(r):
 			return ' '
+		case unicode.Is(unicode.Cf, r):
+			return -1
+		case r == '<':
+			return '('
+		case r == '>':
+			return ')'
+		case r == '@':
+			return '＠'
 		}
 		return r
 	}, s)), " ")

@@ -363,6 +363,8 @@ func TestMFAEnrollVerifyAndRecovery(t *testing.T) {
 	r := c.do("POST", "/auth/mfa/totp/setup", nil)
 	expect(t, r, 200, "")
 	secret := r.body["secret"].(string)
+	other := e.client()
+	expect(t, other.login("admin", adminPW), 200, "")
 	if !strings.HasPrefix(r.body["otpauth_uri"].(string), "otpauth://totp/") {
 		t.Fatalf("uri: %s", r.raw)
 	}
@@ -373,6 +375,8 @@ func TestMFAEnrollVerifyAndRecovery(t *testing.T) {
 	if len(codes) != 10 {
 		t.Fatalf("got %d recovery codes", len(codes))
 	}
+	// A session opened with the password alone does not survive enrolment.
+	expect(t, other.do("GET", "/auth/me", nil), 401, "unauthenticated")
 	expect(t, c.do("POST", "/auth/logout", nil), 204, "")
 
 	// Login now stops at the MFA step.
@@ -523,5 +527,26 @@ func TestAuditIsAppendOnlyForRuntimeRole(t *testing.T) {
 	}
 	if _, err := e.api.Exec(ctx, `DELETE FROM users`); err == nil {
 		t.Error("API role can DELETE users")
+	}
+}
+
+// Signing in again does not give a password thief a fresh set of guesses.
+func TestMFAGuessesAreLimitedPerUser(t *testing.T) {
+	e := setup(t)
+	c := e.bootstrap()
+	secret := c.do("POST", "/auth/mfa/totp/setup", nil).body["secret"].(string)
+	expect(t, c.do("POST", "/auth/mfa/totp/confirm", map[string]string{"code": totpNow(secret, e.clock())}), 200, "")
+	wrong := 0
+	for range 4 {
+		thief := e.client()
+		expect(t, thief.login("admin", adminPW), 200, "")
+		for range 4 { // below the limit of one session
+			if strings.Contains(thief.do("POST", "/auth/mfa/verify", map[string]string{"code": "111111"}).raw, "invalid_code") {
+				wrong++
+			}
+		}
+	}
+	if wrong != 10 {
+		t.Errorf("%d guesses were answered, want 10", wrong)
 	}
 }

@@ -100,6 +100,9 @@ func TestRuntimeRoleCannotModifySchemaIdentity(t *testing.T) {
 	if _, err := pool.Exec(ctx, `DELETE FROM schema_identity`); err == nil {
 		t.Fatal("api role must not delete schema_identity")
 	}
+	if _, err := pool.Exec(ctx, `INSERT INTO goose_db_version (version_id, is_applied) VALUES (9999, true)`); err == nil {
+		t.Fatal("api role must not write the migration log")
+	}
 	if _, err := pool.Exec(ctx, `CREATE TABLE should_fail (id int)`); err == nil {
 		t.Fatal("api role must not create tables")
 	}

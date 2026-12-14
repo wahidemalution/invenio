@@ -3527,6 +3527,12 @@ export interface components {
             host?: string;
             port?: number;
             tls?: components["schemas"]["BmcTlsInput"];
+            /** @description Required when host or port changes (422 `credential_required`); a stored password never follows to another address. */
+            credential?: {
+                username: string;
+                /** Format: password */
+                password: string;
+            };
         };
         ReplaceBmcCredentialRequest: {
             row_version: number;

@@ -56,7 +56,8 @@ func TestEnableMonitoringCreatesSchedules(t *testing.T) {
 	cur = admin.do("GET", "/bmc/endpoints/"+ep, nil)
 	expect(t, admin.do("PUT", "/bmc/endpoints/"+ep+"/monitoring", map[string]any{"row_version": num(cur, "row_version"), "enabled": true}), 200, "")
 	cur = admin.do("GET", "/bmc/endpoints/"+ep, nil)
-	expect(t, admin.do("PATCH", "/bmc/endpoints/"+ep, map[string]any{"row_version": num(cur, "row_version"), "host": "192.0.2.62"}), 200, "")
+	expect(t, admin.do("PATCH", "/bmc/endpoints/"+ep, map[string]any{"row_version": num(cur, "row_version"), "host": "192.0.2.62",
+		"credential": map[string]any{"username": "u", "password": "FAKE_PASSWORD_1"}}), 200, "")
 	if n := e.sqlCount(`SELECT count(*) FROM poll_schedules WHERE endpoint_id = $1`, ep); n != 0 {
 		t.Fatalf("schedules after reset %d", n)
 	}

@@ -28,7 +28,7 @@ func TestFormatGroupsAndCaps(t *testing.T) {
 		{Kind: "resolved", Severity: "critical", Title: "BMC tidak menjawab: app-01", Site: "JKT1", At: at},
 	}, "https://dcim.example/", jkt)
 	want := "[DCIM] 2 alert baru, 1 selesai\n\n" +
-		"KRITIS: Komponen kritis: db-01 Bcc: x@example.com (JKT1), 14/12/2026 13:20\n" +
+		"KRITIS: Komponen kritis: db-01 Bcc: x＠example.com (JKT1), 14/12/2026 13:20\n" +
 		"PERINGATAN: Backup terlambat, 14/12/2026 13:20\n" +
 		"SELESAI: BMC tidak menjawab: app-01 (JKT1), 14/12/2026 13:20\n\n" +
 		"https://dcim.example/monitoring/alerts"
@@ -223,5 +223,11 @@ func TestEmail(t *testing.T) {
 		if _, err := NewEmail(bad.addr, bad.from, bad.to, bad.user, bad.pass, nil); err == nil {
 			t.Errorf("accepted %+v", bad)
 		}
+	}
+}
+
+func TestOneLineNeutralisesChatMarkup(t *testing.T) {
+	if got := oneLine("a <!channel> @here <https://x.example|klik>\u202e b\nc", 200); got != "a (!channel) ＠here (https://x.example|klik) b c" {
+		t.Errorf("got %q", got)
 	}
 }

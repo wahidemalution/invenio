@@ -129,6 +129,22 @@ describe('device BMC tab', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Ganti kredensial' }))
     expect(within(await screen.findByRole('dialog')).getByLabelText('Password BMC')).toHaveValue('')
   })
+  it('asks for the password again when the address changes, not for a new certificate', async () => {
+    mockApi(manager, { '/api/v1/devices/d1': device, '/api/v1/devices/d1/bmc': endpoint(), 'PATCH /api/v1/bmc/endpoints/e1': endpoint() })
+    renderAt('/infrastructure/devices/d1')
+    await userEvent.click(await screen.findByRole('tab', { name: 'BMC' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Ubah alamat atau TLS' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.queryByLabelText('Password BMC')).not.toBeInTheDocument()
+    await userEvent.clear(dialog.getByLabelText('Alamat IP BMC'))
+    await userEvent.type(dialog.getByLabelText('Alamat IP BMC'), '192.0.2.99')
+    await userEvent.click(dialog.getByRole('button', { name: 'Simpan dan uji ulang' }))
+    expect(dialog.getByText('Isi password unik untuk BMC ini.')).toBeInTheDocument()
+    expect(calls.some(c => c.method === 'PATCH')).toBe(false)
+    await userEvent.type(dialog.getByLabelText('Password BMC'), 'FAKE_PASSWORD_2')
+    await userEvent.click(dialog.getByRole('button', { name: 'Simpan dan uji ulang' }))
+    await waitFor(() => expect(calls.find(c => c.method === 'PATCH')?.body).toMatchObject({ host: '192.0.2.99', credential: { password: 'FAKE_PASSWORD_2' } }))
+  })
   it('shows review dialog for needs_review with both serials', async () => {
     const result = {
       connectivity: 'reachable', tls_reason: null, error_code: null, elapsed_ms: 120,

@@ -34,6 +34,11 @@ services:
   postgres:
     image: postgres:18.7-alpine
     restart: unless-stopped
+    # The entrypoint starts as root to own its directory, then becomes
+    # postgres; it needs these five capabilities and no others.
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_superuser_password

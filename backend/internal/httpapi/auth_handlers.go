@@ -130,8 +130,9 @@ func (a *api) mfaVerify(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	key := "mfa:" + sess.ID.String()
-	if !a.mfaAttempts.Allow(key) {
+	key, userKey := "mfa:"+sess.ID.String(), "mfa:"+p.UserID.String()
+	// The second limit spans sessions: signing in again gives no new guesses.
+	if !a.mfaAttempts.Allow(key) || !a.sensitive.Allow(userKey) {
 		// Too many wrong codes: end the half-authenticated session.
 		_ = a.d.Auth.Logout(r.Context(), sess, p, a.meta(r))
 		clearSessionCookie(w)
@@ -148,6 +149,7 @@ func (a *api) mfaVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.mfaAttempts.Reset(key)
+	a.sensitive.Reset(userKey)
 	writeJSON(w, http.StatusOK, map[string]bool{"mfa_verified": true})
 }
 
