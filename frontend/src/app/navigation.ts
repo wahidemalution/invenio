@@ -1,9 +1,9 @@
 import {
-  Bell, Box, Building2, Cable, ChartColumn, HeartPulse, Layers3, LayoutDashboard, Network, PanelsTopLeft,
+  Activity, Bell, Box, Building2, Cable, ChartColumn, HeartPulse, Layers3, LayoutDashboard, Network, PanelsTopLeft,
   ScrollText, Server, Settings, ShieldCheck, UserRound, Users, Waypoints, Wrench, Zap, type LucideIcon
 } from 'lucide-react'
 
-export type Milestone = 'M0' | 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'M6'
+export type Milestone = 'M0' | 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'M6' | 'M8'
 
 export interface NavItem {
   label: string
@@ -52,7 +52,8 @@ export const navigation: NavGroup[] = [
     { label: 'Akun saya', to: '/settings/account', icon: UserRound, milestone: 'M1', summary: 'Password, verifikasi dua langkah, dan sesi.' },
     { label: 'Pengguna', to: '/settings/users', icon: Users, milestone: 'M1', summary: 'Akun lokal, peran, dan cakupan site.', anyPermission: ['users.manage'] },
     { label: 'Audit', to: '/settings/audit', icon: ShieldCheck, milestone: 'M1', summary: 'Jejak login, perubahan, dan akses yang ditolak.', anyPermission: ['audit.read', 'audit.read_site'] },
-    { label: 'Collector & Kredensial', to: '/settings/collectors', icon: Settings, milestone: 'M4', summary: 'Jaringan manajemen BMC, endpoint terdaftar, dan impor kredensial. Password tidak pernah ditampilkan.', anyPermission: ['inventory.read'] }
+    { label: 'Collector & Kredensial', to: '/settings/collectors', icon: Settings, milestone: 'M4', summary: 'Jaringan manajemen BMC, endpoint terdaftar, dan impor kredensial. Password tidak pernah ditampilkan.', anyPermission: ['inventory.read'] },
+    { label: 'Sistem', to: '/settings/system', icon: Activity, milestone: 'M8', summary: 'Backup, ruang disk, proses, dan notifikasi.', anyPermission: ['system.read'] }
   ] }
 ]
 

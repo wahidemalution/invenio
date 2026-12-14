@@ -597,3 +597,9 @@ table[aria-label="Daftar alert"] td { padding-block: 5px; }
   .device-tabs[data-slot="tabs-list"] { display: flex; flex-wrap: wrap; width: 100%; height: auto; }
   .device-tabs[data-slot="tabs-list"] [role="tab"] { flex: 1 1 30%; min-height: 44px; }
 }
+
+/* System page: a word instead of a number in a summary cell. */
+.stat strong.stat-text { font-size: 20px; letter-spacing: -.4px; line-height: 1.55; }
+.stat > .status { align-self: flex-start; }
+.system-facts { max-width: 620px; }
+.system-facts dd { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 8px; }

@@ -25,7 +25,7 @@ make_secret() {
 }
 
 make_secret postgres_superuser_password "$(rand_hex 24)"
-for role in migrator api worker collector; do
+for role in migrator api worker collector backup; do
   make_secret "db_${role}_password" "$(rand_hex 24)"
 done
 
@@ -37,6 +37,11 @@ done
 
 # MFA seed key-encryption key (API only). 32 random bytes, base64.
 make_secret mfa_kek_v1 "$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
+
+# Outgoing notifications (ADR-0013). Empty means: not configured.
+for name in notify_webhook_url notify_smtp_password; do
+  [[ -e "$dir/$name" ]] || { (umask 077; : >"$dir/$name"); echo "created $name (empty)"; }
+done
 
 # BMC credential key pair (ADR-0004). The API gets only the public key and
 # can encrypt but not decrypt. The collector gets the private key.
@@ -53,5 +58,6 @@ rm -f "$dir/kek_v1"  # superseded by mfa_kek_v1 and bmc_key_v1 (ADR-0004)
 # Compose secrets are mounted read-only into containers that run as non-root
 # users with different UIDs, so the files must be world-readable inside the
 # 0700 directory. The directory permission protects them on the host.
-chmod 644 "$dir"/*
+# The backup identity and old dumps are not mounted anywhere and stay private.
+find "$dir" -maxdepth 1 -type f ! -name backup_identity.txt ! -name "*.dump" -exec chmod 644 {} +
 echo "Secrets ready in $dir (directory mode 700). Do not commit or share them."

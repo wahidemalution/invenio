@@ -19,6 +19,7 @@ docker compose down -v --remove-orphans
 [[ "${1:-up}" == down ]] && { rm -rf "$SECRETS_DIR"; exit 0; }
 
 scripts/bootstrap.sh "$SECRETS_DIR" >/dev/null
+scripts/backup-key.sh "$SECRETS_DIR" >/dev/null
 mock="$SECRETS_DIR/mockbmc"
 mkdir -p "$mock" && chmod 700 "$mock"
 rm -f "$mock"/*.pin "$mock"/*.ca.pem

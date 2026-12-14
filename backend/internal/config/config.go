@@ -44,6 +44,10 @@ type Config struct {
 	HTTPAddr   string
 	HealthAddr string
 
+	// Outgoing notifications (ADR-0013). A channel without its file or
+	// address is off. The webhook URL and SMTP password never leave here.
+	Notify NotifyConfig
+
 	PowerControlEnabled bool
 	ForceActionsEnabled bool
 	CollectorWorkers    int
@@ -54,6 +58,19 @@ type Config struct {
 	MetricsRawRetention int
 	TrustedProxyCIDRs   []netip.Prefix
 	ShutdownGracePeriod time.Duration
+}
+
+// NotifyConfig holds the worker's notification channels.
+type NotifyConfig struct {
+	WebhookURL    string // secret: it often carries a token
+	WebhookChatID string
+	SMTPAddr      string
+	SMTPFrom      string
+	SMTPTo        []string
+	SMTPUsername  string
+	SMTPPassword  string
+	CAPEM         []byte // extra trust for an internal relay or webhook
+	MinSeverity   string
 }
 
 // Getenv abstracts os.Getenv so tests can supply a map.
@@ -148,6 +165,40 @@ func LoadFrom(getenv Getenv, readFile ReadFile) (*Config, error) {
 	}
 	if getenv("DATABASE_URL") != "" {
 		errs = append(errs, errors.New("DATABASE_URL is not accepted; use DATABASE_URL_FILE so the secret stays out of the environment"))
+	}
+
+	// An empty secret file means "not configured"; a missing one is an error.
+	secretFile := func(key string) string {
+		path := get(key, "")
+		if path == "" {
+			return ""
+		}
+		b, err := readFile(path)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s could not be read", key))
+		}
+		return strings.TrimSpace(string(b))
+	}
+	c.Notify = NotifyConfig{
+		WebhookURL:    secretFile("NOTIFY_WEBHOOK_URL_FILE"),
+		WebhookChatID: get("NOTIFY_WEBHOOK_CHAT_ID", ""),
+		SMTPAddr:      get("NOTIFY_SMTP_ADDR", ""),
+		SMTPFrom:      get("NOTIFY_SMTP_FROM", ""),
+		SMTPUsername:  get("NOTIFY_SMTP_USERNAME", ""),
+		SMTPPassword:  secretFile("NOTIFY_SMTP_PASSWORD_FILE"),
+		CAPEM:         []byte(secretFile("NOTIFY_CA_FILE")),
+		MinSeverity:   get("NOTIFY_MIN_SEVERITY", "warning"),
+	}
+	for _, a := range strings.Split(get("NOTIFY_SMTP_TO", ""), ",") {
+		if a = strings.TrimSpace(a); a != "" {
+			c.Notify.SMTPTo = append(c.Notify.SMTPTo, a)
+		}
+	}
+	if s := c.Notify.MinSeverity; s != "warning" && s != "critical" {
+		errs = append(errs, errors.New("NOTIFY_MIN_SEVERITY must be warning or critical"))
+	}
+	if c.Notify.SMTPAddr != "" && (c.Notify.SMTPFrom == "" || len(c.Notify.SMTPTo) == 0) {
+		errs = append(errs, errors.New("NOTIFY_SMTP_ADDR requires NOTIFY_SMTP_FROM and NOTIFY_SMTP_TO"))
 	}
 
 	c.PowerControlEnabled, err = parseBool(get("POWER_CONTROL_ENABLED", "false"))

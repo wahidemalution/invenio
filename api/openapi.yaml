@@ -1578,6 +1578,55 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/CollectorStatus' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/system/status:
+    get:
+      tags: [system]
+      operationId: getSystemStatus
+      summary: Backups, storage, processes, sample partitions and notification channels. Needs system.read on all sites.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SystemStatus' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/system/notifications/test:
+    post:
+      tags: [system]
+      operationId: testNotification
+      summary: Queue one test message. The worker sends it within seconds. Needs system.manage on all sites.
+      description: 409 `channel_disabled` when the channel is not configured.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [channel]
+              properties:
+                channel: { $ref: '#/components/schemas/NotifyChannelName' }
+      responses:
+        '202':
+          description: Queued.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TestNotification' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/system/notifications/test/{notificationID}:
+    parameters:
+      - { name: notificationID, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [system]
+      operationId: getTestNotification
+      summary: Result of a test message. Needs system.manage on all sites.
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TestNotification' }
+        default: { $ref: '#/components/responses/Error' }
   /api/v1/alerts:
     get:
       tags: [alerts]
@@ -3325,7 +3374,8 @@ components:
     AlertRule:
       type: string
       enum: [bmc_unreachable, bmc_auth_failed, bmc_tls_failed, data_stale, component_critical, component_warning,
-        component_missing, inlet_temperature, collector_offline, poll_lag]
+        component_missing, inlet_temperature, collector_offline, poll_lag, backup_overdue, partition_missing,
+        retention_stalled, storage_low, notify_failed]
     Alert:
       type: object
       required: [id, rule, site_id, device_id, device_name, scope, severity, status, title, opened_at, last_seen_at,
@@ -3602,6 +3652,84 @@ components:
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/HealthRow' } }
         next_cursor: { type: [string, 'null'] }
+    NotifyChannelName: { type: string, enum: [webhook, email] }
+    TestNotification:
+      type: object
+      required: [id, channel, status, last_error]
+      properties:
+        id: { type: string }
+        channel: { $ref: '#/components/schemas/NotifyChannelName' }
+        status: { type: string, enum: [pending, sent, failed, cancelled] }
+        last_error: { type: [string, 'null'], description: 'Stable code such as http_403, timeout, tls_failed or smtp_auth_failed.' }
+    SystemStatus:
+      type: object
+      required: [schema_version, database_bytes, last_good_backup_at, backups, storage, processes, poll_lag_seconds, polls_overdue, alerts_checked_at, samples, channels]
+      properties:
+        schema_version: { type: integer }
+        database_bytes: { type: integer }
+        last_good_backup_at: { type: [string, 'null'], format: date-time }
+        backups:
+          description: The ten newest runs, newest first.
+          type: array
+          items:
+            type: object
+            required: [started_at, finished_at, status, file_name, size_bytes, schema_version, error_code, removed]
+            properties:
+              started_at: { type: string, format: date-time }
+              finished_at: { type: [string, 'null'], format: date-time }
+              status: { type: string, enum: [running, ok, failed] }
+              file_name: { type: [string, 'null'] }
+              size_bytes: { type: [integer, 'null'] }
+              schema_version: { type: [integer, 'null'] }
+              error_code: { type: [string, 'null'] }
+              removed: { type: boolean, description: The file was removed by the retention rule. }
+        storage:
+          description: Free space measured by the backup container. Empty when it never ran.
+          type: array
+          items:
+            type: object
+            required: [volume, total_bytes, free_bytes, checked_at]
+            properties:
+              volume: { type: string, enum: [database, backup] }
+              total_bytes: { type: integer }
+              free_bytes: { type: integer }
+              checked_at: { type: string, format: date-time }
+        processes:
+          type: array
+          items: { $ref: '#/components/schemas/ProcessHeartbeat' }
+        poll_lag_seconds: { type: number }
+        polls_overdue: { type: integer }
+        alerts_checked_at: { type: [string, 'null'], format: date-time }
+        samples:
+          type: object
+          required: [oldest_day, today_ready, tomorrow_ready]
+          properties:
+            oldest_day: { type: [string, 'null'], format: date, description: First day with raw samples (UTC). }
+            today_ready: { type: boolean }
+            tomorrow_ready: { type: boolean }
+        channels:
+          type: array
+          items:
+            type: object
+            required: [channel, enabled, target, min_severity, pending, last_success_at, last_failure_at, last_error]
+            properties:
+              channel: { $ref: '#/components/schemas/NotifyChannelName' }
+              enabled: { type: boolean }
+              target: { type: [string, 'null'], description: Host of the webhook or the receiving address. Never a full URL. }
+              min_severity: { $ref: '#/components/schemas/AlertSeverity' }
+              pending: { type: integer }
+              last_success_at: { type: [string, 'null'], format: date-time }
+              last_failure_at: { type: [string, 'null'], format: date-time }
+              last_error: { type: [string, 'null'] }
+    ProcessHeartbeat:
+      type: object
+      required: [owner, role, started_at, last_seen_at, alive]
+      properties:
+        owner: { type: string }
+        role: { type: string, enum: [collector, worker] }
+        started_at: { type: string, format: date-time }
+        last_seen_at: { type: string, format: date-time }
+        alive: { type: boolean, description: Seen in the last 45 s. }
     CollectorStatus:
       type: object
       required: [heartbeats, lag_seconds, overdue]
@@ -3610,15 +3738,7 @@ components:
         overdue: { type: integer, description: Polls past their due time and not running. }
         heartbeats:
           type: array
-          items:
-            type: object
-            required: [owner, role, started_at, last_seen_at, alive]
-            properties:
-              owner: { type: string }
-              role: { type: string, enum: [collector, worker] }
-              started_at: { type: string, format: date-time }
-              last_seen_at: { type: string, format: date-time }
-              alive: { type: boolean, description: Seen in the last 45 s. }
+          items: { $ref: '#/components/schemas/ProcessHeartbeat' }
     BmcEndpointPage:
       type: object
       required: [items, next_cursor]

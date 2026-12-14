@@ -165,3 +165,25 @@ func TestProductionValid(t *testing.T) {
 		t.Errorf("prefix not masked: %s", got)
 	}
 }
+
+func TestNotifySettings(t *testing.T) {
+	c, err := LoadFrom(env(map[string]string{"NOTIFY_WEBHOOK_URL_FILE": "/s/url", "NOTIFY_SMTP_PASSWORD_FILE": "/s/pw",
+		"NOTIFY_SMTP_ADDR": "mail.example:587", "NOTIFY_SMTP_FROM": "dcim@example.org", "NOTIFY_SMTP_TO": " a@example.org, ,b@example.org"}),
+		files(map[string]string{"/s/url": "", "/s/pw": "FAKE_PASSWORD_1\n"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An empty secret file means: not configured.
+	if n := c.Notify; n.WebhookURL != "" || n.SMTPPassword != "FAKE_PASSWORD_1" || strings.Join(n.SMTPTo, "|") != "a@example.org|b@example.org" || n.MinSeverity != "warning" {
+		t.Errorf("notify = %+v", n)
+	}
+	for name, m := range map[string]map[string]string{
+		"missing file":  {"NOTIFY_WEBHOOK_URL_FILE": "/nope"},
+		"severity":      {"NOTIFY_MIN_SEVERITY": "info"},
+		"no recipients": {"NOTIFY_SMTP_ADDR": "mail.example:587", "NOTIFY_SMTP_FROM": "dcim@example.org"},
+	} {
+		if _, err := LoadFrom(env(m), files(nil)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

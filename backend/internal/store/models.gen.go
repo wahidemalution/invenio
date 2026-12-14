@@ -76,6 +76,19 @@ type AuditEvent struct {
 	Details       []byte      `json:"details"`
 }
 
+type BackupRun struct {
+	ID            uuid.UUID  `json:"id"`
+	StartedAt     time.Time  `json:"started_at"`
+	FinishedAt    *time.Time `json:"finished_at"`
+	Status        string     `json:"status"`
+	FileName      *string    `json:"file_name"`
+	SizeBytes     *int64     `json:"size_bytes"`
+	Sha256        *string    `json:"sha256"`
+	SchemaVersion *int64     `json:"schema_version"`
+	ErrorCode     *string    `json:"error_code"`
+	RemovedAt     *time.Time `json:"removed_at"`
+}
+
 type BmcCredential struct {
 	SecretID        uuid.UUID  `json:"secret_id"`
 	Purpose         string     `json:"purpose"`
@@ -442,6 +455,32 @@ type MfaTotp struct {
 	CreatedAt     time.Time  `json:"created_at"`
 }
 
+type NotifyChannel struct {
+	Channel       string     `json:"channel"`
+	Enabled       bool       `json:"enabled"`
+	Target        *string    `json:"target"`
+	MinSeverity   string     `json:"min_severity"`
+	LastSuccessAt *time.Time `json:"last_success_at"`
+	LastFailureAt *time.Time `json:"last_failure_at"`
+	LastError     *string    `json:"last_error"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+}
+
+type NotifyOutbox struct {
+	ID            int64      `json:"id"`
+	Channel       string     `json:"channel"`
+	Kind          string     `json:"kind"`
+	AlertID       *uuid.UUID `json:"alert_id"`
+	Severity      *string    `json:"severity"`
+	RequestedBy   *uuid.UUID `json:"requested_by"`
+	CreatedAt     time.Time  `json:"created_at"`
+	Status        string     `json:"status"`
+	Attempts      int32      `json:"attempts"`
+	NextAttemptAt time.Time  `json:"next_attempt_at"`
+	FinishedAt    *time.Time `json:"finished_at"`
+	LastError     *string    `json:"last_error"`
+}
+
 type Permission struct {
 	Key         string `json:"key"`
 	Description string `json:"description"`
@@ -637,6 +676,13 @@ type SiteDay struct {
 	Day      pgtype.Date `json:"day"`
 	StartsAt time.Time   `json:"starts_at"`
 	EndsAt   time.Time   `json:"ends_at"`
+}
+
+type StorageStatus struct {
+	Volume     string    `json:"volume"`
+	TotalBytes int64     `json:"total_bytes"`
+	FreeBytes  int64     `json:"free_bytes"`
+	CheckedAt  time.Time `json:"checked_at"`
 }
 
 type User struct {

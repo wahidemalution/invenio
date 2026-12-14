@@ -3,6 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 scripts/bootstrap.sh
+scripts/backup-key.sh
+# An installation from before M8 has no backup role yet.
+scripts/backup.sh role
 docker compose up -d --build --wait --wait-timeout 180
 docker compose ps
 echo "Open https://localhost:${HTTPS_PORT:-9443} (accept the local development certificate)."

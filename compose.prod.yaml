@@ -1,5 +1,5 @@
 # Production overrides: `docker compose -f compose.yaml -f compose.prod.yaml up -d`
-# Not deployable until M8 gates pass and an operator approves (plan section 15).
+# Deploying needs the owner's approval; follow docs/runbooks/deployment.md.
 services:
   postgres:
     restart: always
@@ -29,16 +29,31 @@ services:
       APP_ENV: production
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:?set APP_PUBLIC_URL}
 
+    # The way to the BMCs. Limit it to the management network on the host
+    # firewall (docs/runbooks/deployment.md); the application itself only
+    # dials addresses inside the approved networks of a site.
+    networks: [backend, management]
+
+  backup:
+    restart: always
+    volumes: !override
+      # BACKUP_DIR: a directory on another disk, owned by uid 70.
+      - ${BACKUP_DIR:-backups}:/backups
+      - dbdisk:/dbdisk
+
   caddy:
     restart: always
     command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.prod", "--adapter", "caddyfile"]
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS to the internal DNS name}
     ports: !override
-      - "${BIND_ADDRESS:?set BIND_ADDRESS to the application network interface}:443:8443"
+      - "${BIND_ADDRESS:?set BIND_ADDRESS to the application network interface}:${HTTPS_PORT:-443}:8443"
     secrets: [tls_cert, tls_key]
 
   web-dev: !reset {}
+
+networks:
+  management: {}
 
 secrets:
   tls_cert: { file: "${SECRETS_DIR:-./.secrets}/tls_cert.pem" }

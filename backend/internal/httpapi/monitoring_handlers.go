@@ -560,15 +560,18 @@ func (a *api) getCollectorStatus(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, r, err)
 		return
 	}
-	now := time.Now()
-	out := struct {
+	writeJSON(w, http.StatusOK, struct {
 		Heartbeats []heartbeatDTO `json:"heartbeats"`
 		LagSeconds float64        `json:"lag_seconds"`
 		Overdue    int32          `json:"overdue"`
-	}{Heartbeats: []heartbeatDTO{}, LagSeconds: lag.LagSeconds, Overdue: lag.Overdue}
+	}{heartbeats(beats, time.Now()), lag.LagSeconds, lag.Overdue})
+}
+
+func heartbeats(beats []store.CollectorHeartbeat, now time.Time) []heartbeatDTO {
+	out := []heartbeatDTO{}
 	for _, b := range beats {
-		out.Heartbeats = append(out.Heartbeats, heartbeatDTO{Owner: b.Owner, Role: b.Role, StartedAt: b.StartedAt, LastSeenAt: b.LastSeenAt,
+		out = append(out, heartbeatDTO{Owner: b.Owner, Role: b.Role, StartedAt: b.StartedAt, LastSeenAt: b.LastSeenAt,
 			Alive: now.Sub(b.LastSeenAt) <= 45*time.Second})
 	}
-	writeJSON(w, http.StatusOK, out)
+	return out
 }

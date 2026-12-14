@@ -37,8 +37,10 @@ services:
       - db_api_password
       - db_worker_password
       - db_collector_password
+      - db_backup_password
     volumes:
       - ./deploy/postgres/10-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+      - ./deploy/postgres/11-backup-role.sh:/docker-entrypoint-initdb.d/11-backup-role.sh:ro
     tmpfs:
       - /var/lib/postgresql:size=512m
     healthcheck:
@@ -110,6 +112,7 @@ secrets:
   db_api_password: { file: "${SECRETS_DIR:-./.secrets-test}/db_api_password" }
   db_worker_password: { file: "${SECRETS_DIR:-./.secrets-test}/db_worker_password" }
   db_collector_password: { file: "${SECRETS_DIR:-./.secrets-test}/db_collector_password" }
+  db_backup_password: { file: "${SECRETS_DIR:-./.secrets-test}/db_backup_password" }
   db_migrator_url: { file: "${SECRETS_DIR:-./.secrets-test}/db_migrator_url" }
   db_api_url: { file: "${SECRETS_DIR:-./.secrets-test}/db_api_url" }
   db_collector_url: { file: "${SECRETS_DIR:-./.secrets-test}/db_collector_url" }

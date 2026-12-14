@@ -21,6 +21,8 @@ const (
 	PermUsersManage       Permission = "users.manage"
 	PermAuditRead         Permission = "audit.read"
 	PermAuditReadSite     Permission = "audit.read_site"
+	PermSystemRead        Permission = "system.read"
+	PermSystemManage      Permission = "system.manage"
 )
 
 // Grant is one permission held globally (SiteID nil) or for one site.

@@ -1,12 +1,12 @@
 # Every target runs in Docker. Host needs only Docker + Compose (and make).
 # Without make, call the scripts in scripts/ directly.
-.PHONY: bootstrap dev down logs migrate seed-demo generate lint test test-unit test-integration test-web test-e2e build backup restore-test
+.PHONY: bootstrap dev down logs migrate seed-demo generate lint test test-unit test-integration test-web test-e2e test-prod build backup restore-test
 
 bootstrap:           ## Create local secrets in .secrets/ and build images
 	scripts/bootstrap.sh
 	docker compose build
 
-dev:                 ## Start the stack at https://localhost:8443
+dev:                 ## Start the stack at https://localhost:9443
 	scripts/dev.sh
 
 down:                ## Stop the stack (keeps data volumes)
@@ -44,5 +44,11 @@ test-e2e:            ## Full stack + Playwright smoke tests
 build:               ## Build production images
 	docker compose -f compose.yaml -f compose.prod.yaml build
 
-backup restore-test:
-	@echo "Backup and restore drill are delivered in M8 (W29)."
+test-prod:           ## Production package on loopback, with a mock webhook
+	scripts/test-prod.sh
+
+backup:              ## Encrypted backup of the running stack, now
+	scripts/backup.sh now
+
+restore-test:        ## Restore the newest backup in a throwaway project
+	scripts/restore-drill.sh

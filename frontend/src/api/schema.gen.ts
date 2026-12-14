@@ -1370,6 +1370,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Backups, storage, processes, sample partitions and notification channels. Needs system.read on all sites. */
+        get: operations["getSystemStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/notifications/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Queue one test message. The worker sends it within seconds. Needs system.manage on all sites.
+         * @description 409 `channel_disabled` when the channel is not configured.
+         */
+        post: operations["testNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/notifications/test/{notificationID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notificationID: string;
+            };
+            cookie?: never;
+        };
+        /** Result of a test message. Needs system.manage on all sites. */
+        get: operations["getTestNotification"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/alerts": {
         parameters: {
             query?: never;
@@ -3066,7 +3122,7 @@ export interface components {
         /** @enum {string} */
         AlertStatus: "open" | "acknowledged" | "resolved";
         /** @enum {string} */
-        AlertRule: "bmc_unreachable" | "bmc_auth_failed" | "bmc_tls_failed" | "data_stale" | "component_critical" | "component_warning" | "component_missing" | "inlet_temperature" | "collector_offline" | "poll_lag";
+        AlertRule: "bmc_unreachable" | "bmc_auth_failed" | "bmc_tls_failed" | "data_stale" | "component_critical" | "component_warning" | "component_missing" | "inlet_temperature" | "collector_offline" | "poll_lag" | "backup_overdue" | "partition_missing" | "retention_stalled" | "storage_low" | "notify_failed";
         Alert: {
             /** Format: uuid */
             id: string;
@@ -3369,22 +3425,90 @@ export interface components {
             items: components["schemas"]["HealthRow"][];
             next_cursor: string | null;
         };
+        /** @enum {string} */
+        NotifyChannelName: "webhook" | "email";
+        TestNotification: {
+            id: string;
+            channel: components["schemas"]["NotifyChannelName"];
+            /** @enum {string} */
+            status: "pending" | "sent" | "failed" | "cancelled";
+            /** @description Stable code such as http_403, timeout, tls_failed or smtp_auth_failed. */
+            last_error: string | null;
+        };
+        SystemStatus: {
+            schema_version: number;
+            database_bytes: number;
+            /** Format: date-time */
+            last_good_backup_at: string | null;
+            /** @description The ten newest runs, newest first. */
+            backups: {
+                /** Format: date-time */
+                started_at: string;
+                /** Format: date-time */
+                finished_at: string | null;
+                /** @enum {string} */
+                status: "running" | "ok" | "failed";
+                file_name: string | null;
+                size_bytes: number | null;
+                schema_version: number | null;
+                error_code: string | null;
+                /** @description The file was removed by the retention rule. */
+                removed: boolean;
+            }[];
+            /** @description Free space measured by the backup container. Empty when it never ran. */
+            storage: {
+                /** @enum {string} */
+                volume: "database" | "backup";
+                total_bytes: number;
+                free_bytes: number;
+                /** Format: date-time */
+                checked_at: string;
+            }[];
+            processes: components["schemas"]["ProcessHeartbeat"][];
+            poll_lag_seconds: number;
+            polls_overdue: number;
+            /** Format: date-time */
+            alerts_checked_at: string | null;
+            samples: {
+                /**
+                 * Format: date
+                 * @description First day with raw samples (UTC).
+                 */
+                oldest_day: string | null;
+                today_ready: boolean;
+                tomorrow_ready: boolean;
+            };
+            channels: {
+                channel: components["schemas"]["NotifyChannelName"];
+                enabled: boolean;
+                /** @description Host of the webhook or the receiving address. Never a full URL. */
+                target: string | null;
+                min_severity: components["schemas"]["AlertSeverity"];
+                pending: number;
+                /** Format: date-time */
+                last_success_at: string | null;
+                /** Format: date-time */
+                last_failure_at: string | null;
+                last_error: string | null;
+            }[];
+        };
+        ProcessHeartbeat: {
+            owner: string;
+            /** @enum {string} */
+            role: "collector" | "worker";
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            last_seen_at: string;
+            /** @description Seen in the last 45 s. */
+            alive: boolean;
+        };
         CollectorStatus: {
             /** @description Age of the oldest overdue poll; 0 when nothing is overdue. */
             lag_seconds: number;
             /** @description Polls past their due time and not running. */
             overdue: number;
-            heartbeats: {
-                owner: string;
-                /** @enum {string} */
-                role: "collector" | "worker";
-                /** Format: date-time */
-                started_at: string;
-                /** Format: date-time */
-                last_seen_at: string;
-                /** @description Seen in the last 45 s. */
-                alive: boolean;
-            }[];
+            heartbeats: components["schemas"]["ProcessHeartbeat"][];
         };
         BmcEndpointPage: {
             items: components["schemas"]["BmcEndpoint"][];
@@ -5904,6 +6028,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CollectorStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSystemStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    testNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    channel: components["schemas"]["NotifyChannelName"];
+                };
+            };
+        };
+        responses: {
+            /** @description Queued. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestNotification"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getTestNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notificationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestNotification"];
                 };
             };
             default: components["responses"]["Error"];

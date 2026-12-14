@@ -21,10 +21,13 @@ import (
 type AlertOptions struct {
 	Every time.Duration
 	Now   func() time.Time
+	// RawRetentionDays is the configured life of raw samples; 0 turns the
+	// retention_stalled rule off.
+	RawRetentionDays int
 }
 
 func DefaultAlertOptions() AlertOptions {
-	return AlertOptions{Every: 30 * time.Second, Now: time.Now}
+	return AlertOptions{Every: 30 * time.Second, Now: time.Now, RawRetentionDays: 14}
 }
 
 // AlertEvaluator turns the stored monitoring state into alerts. Each run
@@ -79,6 +82,10 @@ func (e *AlertEvaluator) RunOnce(ctx context.Context) error {
 			return err
 		}
 		if err := e.suppress(ctx, q); err != nil {
+			return err
+		}
+		// After suppression: alerts under maintenance are not sent.
+		if err := e.enqueue(ctx, q); err != nil {
 			return err
 		}
 		return q.RecordAlertEvaluation(ctx)
@@ -200,6 +207,10 @@ func (e *AlertEvaluator) conditions(ctx context.Context, q *store.Queries) ([]al
 		c.State = alerts.Healthy
 	}
 	add(c)
+
+	if err := e.platformConditions(ctx, q, add, now); err != nil {
+		return nil, err
+	}
 
 	eps, err := q.AlertEndpointInputs(ctx)
 	if err != nil {

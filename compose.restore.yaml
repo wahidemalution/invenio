@@ -1,0 +1,42 @@
+# Adds the one-off restore services. Used by scripts/restore.sh and
+# scripts/restore-drill.sh only.
+services:
+  restore:
+    profiles: [restore]
+    image: invenio-dcim-backup:${IMAGE_TAG:-dev}
+    entrypoint: ["/usr/local/bin/dcim-restore"]
+    command: []
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    secrets: [postgres_superuser_password]
+    volumes:
+      - ${RESTORE_DIR:?set by the restore scripts}:/restore:ro
+    networks: [backend]
+    depends_on:
+      postgres: { condition: service_healthy }
+    deploy:
+      resources:
+        limits: { cpus: "2", memory: 512m }
+
+  restore-check:
+    profiles: [restore]
+    image: invenio-dcim:${IMAGE_TAG:-dev}
+    command: ["restore-check"]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    environment:
+      DATABASE_URL_FILE: /run/secrets/db_migrator_url
+      BMC_PRIVATE_KEY_FILE: /run/secrets/bmc_key_v1
+      MFA_KEK_FILE: /run/secrets/mfa_kek_v1
+      LOG_LEVEL: warn
+    secrets: [db_migrator_url, bmc_key_v1, mfa_kek_v1]
+    networks: [backend]
+    depends_on:
+      postgres: { condition: service_healthy }
+    deploy:
+      resources:
+        limits: { cpus: "1", memory: 256m }

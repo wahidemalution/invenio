@@ -6,6 +6,7 @@
 //	dcim migrate up   apply pending SQL migrations
 //	dcim migrate status
 //	dcim admin bootstrap -username NAME [-display NAME]   first admin; password on stdin
+//	dcim restore-check   prove that a restored database is complete and its secrets open
 //	dcim healthcheck URL   container healthcheck probe
 //	dcim version
 package main
@@ -14,6 +15,8 @@ import (
 	"bufio"
 	"context"
 	"crypto/ecdh"
+	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -34,13 +37,14 @@ import (
 	"invenio/backend/internal/config"
 	"invenio/backend/internal/httpapi"
 	"invenio/backend/internal/logging"
+	"invenio/backend/internal/notify"
 	"invenio/backend/internal/process"
 	"invenio/backend/internal/secrets"
 	"invenio/backend/internal/store"
 	"invenio/backend/internal/version"
 )
 
-const usage = `usage: dcim <api|worker|collector|migrate up|migrate status|admin bootstrap|healthcheck URL|version>`
+const usage = `usage: dcim <api|worker|collector|migrate up|migrate status|admin bootstrap|restore-check|healthcheck URL|version>`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -77,6 +81,8 @@ func main() {
 		err = runBackground(ctx, cfg, log, "collector")
 	case "migrate":
 		err = runMigrate(ctx, cfg, log, os.Args[2:])
+	case "restore-check":
+		err = runRestoreCheck(ctx, cfg, log)
 	case "admin":
 		err = runAdmin(ctx, cfg, log, os.Args[2:])
 	default:
@@ -166,6 +172,14 @@ func runBackground(ctx context.Context, cfg *config.Config, log *slog.Logger, ro
 		}
 		bmcKeys = w
 	}
+	var nopt notify.Options
+	if role == "worker" {
+		o, err := notifyOptions(cfg)
+		if err != nil {
+			return err
+		}
+		nopt = o
+	}
 	pool, err := store.OpenWithRetry(ctx, log, cfg.DatabaseURL, "dcim-"+role)
 	if err != nil {
 		return err
@@ -195,8 +209,11 @@ func runBackground(ctx context.Context, cfg *config.Config, log *slog.Logger, ro
 		mopt := collector.DefaultMaintainOptions()
 		mopt.Owner = hostOwner()
 		mopt.RawRetention = cfg.MetricsRawRetention
+		aopt := collector.DefaultAlertOptions()
+		aopt.RawRetentionDays = cfg.MetricsRawRetention
 		bg.Go(func() { _ = collector.NewMaintainer(pool, log, mopt).Run(ctx) })
-		bg.Go(func() { _ = collector.NewAlertEvaluator(pool, log, collector.DefaultAlertOptions()).Run(ctx) })
+		bg.Go(func() { _ = collector.NewAlertEvaluator(pool, log, aopt).Run(ctx) })
+		bg.Go(func() { _ = notify.New(pool, log, nopt).Run(ctx) })
 	}
 
 	const interval = 15 * time.Second
@@ -216,6 +233,41 @@ func runBackground(ctx context.Context, cfg *config.Config, log *slog.Logger, ro
 		log.Warn("background work did not stop within the shutdown grace period")
 	}
 	return err
+}
+
+// notifyOptions builds the configured channels. A wrong setting stops the
+// worker at start instead of losing alerts silently.
+func notifyOptions(cfg *config.Config) (notify.Options, error) {
+	n := cfg.Notify
+	o := notify.Options{MinSeverity: n.MinSeverity, Location: cfg.DisplayTimezone}
+	if cfg.PublicURL != nil {
+		o.PublicURL = cfg.PublicURL.String()
+	}
+	var roots *x509.CertPool
+	if len(n.CAPEM) > 0 {
+		var err error
+		if roots, err = x509.SystemCertPool(); err != nil {
+			roots = x509.NewCertPool()
+		}
+		if !roots.AppendCertsFromPEM(n.CAPEM) {
+			return o, errors.New("NOTIFY_CA_FILE holds no certificate")
+		}
+	}
+	if n.WebhookURL != "" {
+		w, err := notify.NewWebhook(n.WebhookURL, n.WebhookChatID, roots, false)
+		if err != nil {
+			return o, fmt.Errorf("NOTIFY_WEBHOOK_URL_FILE: %w", err)
+		}
+		o.Channels = append(o.Channels, w)
+	}
+	if n.SMTPAddr != "" {
+		e, err := notify.NewEmail(n.SMTPAddr, n.SMTPFrom, n.SMTPTo, n.SMTPUsername, n.SMTPPassword, roots)
+		if err != nil {
+			return o, fmt.Errorf("NOTIFY_SMTP_*: %w", err)
+		}
+		o.Channels = append(o.Channels, e)
+	}
+	return o, nil
 }
 
 func runMigrate(ctx context.Context, cfg *config.Config, log *slog.Logger, args []string) error {
@@ -329,17 +381,7 @@ func newAuthService(ctx context.Context, cfg *config.Config, log *slog.Logger, a
 	if err := config.RequireKeyFile("MFA_KEK_FILE", cfg.MFAKEKFile, os.ReadFile); err != nil {
 		return nil, nil, err
 	}
-	raw, err := os.ReadFile(cfg.MFAKEKFile)
-	if err != nil {
-		return nil, nil, errors.New("MFA_KEK_FILE could not be read")
-	}
-	kek, err := secrets.ParseKEK(raw)
-	clear(raw)
-	if err != nil {
-		return nil, nil, err
-	}
-	mfaKey, err := secrets.NewAESWrapper(kek)
-	clear(kek)
+	mfaKey, err := loadMFAWrapper(cfg.MFAKEKFile)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -351,6 +393,61 @@ func newAuthService(ctx context.Context, cfg *config.Config, log *slog.Logger, a
 	ac.SessionIdle, ac.SessionAbsolute = cfg.SessionIdle, cfg.SessionAbsolute
 	// At most two concurrent Argon2id computations (64 MiB each).
 	return auth.NewService(pool, auth.NewHasher(auth.DefaultArgon2, 2), mfaKey, ac), pool, nil
+}
+
+// runRestoreCheck is the proof step of a restore drill. It needs the keys
+// that are kept apart from the backups.
+func runRestoreCheck(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
+	if err := cfg.RequireDatabase(); err != nil {
+		return err
+	}
+	if err := config.RequireKeyFile("BMC_PRIVATE_KEY_FILE", cfg.BMCPrivateKeyFile, os.ReadFile); err != nil {
+		return err
+	}
+	if err := config.RequireKeyFile("MFA_KEK_FILE", cfg.MFAKEKFile, os.ReadFile); err != nil {
+		return err
+	}
+	bmc, err := loadBMCWrapper("", cfg.BMCPrivateKeyFile)
+	if err != nil {
+		return err
+	}
+	mfa, err := loadMFAWrapper(cfg.MFAKEKFile)
+	if err != nil {
+		return err
+	}
+	pool, err := store.OpenWithRetry(ctx, log, cfg.DatabaseURL, "dcim-restore-check")
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	rep, err := store.CheckRestore(ctx, pool, bmc, mfa)
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(rep); err != nil {
+		return err
+	}
+	if len(rep.Problems) > 0 {
+		return store.ErrRestoreIncomplete
+	}
+	return nil
+}
+
+func loadMFAWrapper(path string) (*secrets.AESWrapper, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, errors.New("MFA_KEK_FILE could not be read")
+	}
+	kek, err := secrets.ParseKEK(raw)
+	clear(raw)
+	if err != nil {
+		return nil, err
+	}
+	w, err := secrets.NewAESWrapper(kek)
+	clear(kek)
+	return w, err
 }
 
 // runAdmin implements `dcim admin bootstrap`. The password is read from

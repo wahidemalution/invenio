@@ -19,5 +19,6 @@ here **before** it is implemented.
 | [0010](0010-energy-ledger-and-reports.md) | Permanent energy ledger, usage reports, fleet power history | Accepted |
 | [0011](0011-measured-input-current.md) | Measured input current (ampere) per power supply | Accepted |
 | [0012](0012-no-power-control.md) | No power control, M7 dropped | Accepted (deviation) |
+| [0013](0013-m8-production-readiness-scope.md) | M8: backups, notifications, system status | Accepted (deviation) |
 
 Template: Context, Options, Decision, Consequences.

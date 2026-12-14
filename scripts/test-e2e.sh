@@ -11,6 +11,7 @@ export EXTRA_ALLOWED_ORIGINS=https://caddy:8443   # Playwright reaches Caddy by 
 # Synthetic credential for the disposable e2e stack only.
 E2E_ADMIN_PASSWORD="FAKE_PASSWORD_e2e_admin_1"
 scripts/bootstrap.sh "$SECRETS_DIR" >/dev/null
+scripts/backup-key.sh "$SECRETS_DIR" >/dev/null
 
 # Synthetic BMCs (compose.e2e.yaml): one unique synthetic password per mock.
 # Each mock writes its CA and SPKI pin next to the password at start-up.

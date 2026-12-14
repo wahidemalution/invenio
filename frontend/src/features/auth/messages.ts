@@ -48,6 +48,7 @@ const byCode: Record<string, string> = {
   endpoint_exists: 'Perangkat ini sudah punya BMC.',
   host_port_in_use: 'Alamat dan port BMC ini sudah dipakai perangkat lain.',
   bmc_not_configured: 'Perangkat ini belum punya BMC.',
+  channel_disabled: 'Kanal notifikasi ini belum diatur di server.',
   alert_not_open: 'Alert ini sudah diakui atau diselesaikan orang lain.',
   alert_resolved: 'Alert ini sudah diselesaikan.',
   window_not_active: 'Pemeliharaan ini sudah berakhir.',
