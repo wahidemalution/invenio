@@ -10,11 +10,13 @@ interface SectionProps {
   detail?: string
   to?: string
   action?: string
+  /** Controls at the right of the heading. */
+  aside?: ReactNode
   className?: string
   children: ReactNode
 }
 
-export function Section({ title, detail, to, action, className, children }: SectionProps) {
+export function Section({ title, detail, to, action, aside, className, children }: SectionProps) {
   return <Card className={cn('section', className)}>
     <CardHeader className="section-head">
       <div>
@@ -24,6 +26,7 @@ export function Section({ title, detail, to, action, className, children }: Sect
       {to && action && <Button variant="ghost" size="sm" className="section-link" asChild>
         <Link to={to}>{action}<ArrowRight /></Link>
       </Button>}
+      {aside}
     </CardHeader>
     {children}
   </Card>

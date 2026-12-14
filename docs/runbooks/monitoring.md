@@ -37,6 +37,20 @@ read. A rack total adds the servers that report current and says how many.
 
 ![Kesehatan tab](img/m5-health-tab.png)
 
+The strip above the tabs shows power, hardware health, BMC connection and
+measured current on every tab. Hardware health is the worse of the host's own
+report and its components; when they differ, the strip says so.
+
+| View | Contents |
+|---|---|
+| Ikhtisar | Parts that need attention, hardware groups, *Cakupan pembacaan*, host status |
+| Sensor & tren | History chart (current first) and every sensor reading |
+| Komponen | Parts per group; **Detail** shows every recorded field |
+| Event & riwayat | BMC event log, host power changes, component changes |
+
+The view is part of the address, so a link opens the same view. Search and
+*Tingkat* in the event log work on the events loaded so far.
+
 - **Daya host**, **Kesehatan host** and **Koneksi BMC** are separate. A host
   that is off with a reachable BMC shows *Mati* + *Terjangkau*; that is not a
   fault.
@@ -63,9 +77,10 @@ consecutive complete** inventories of its category. A partial inventory (the
 list or one member could not be read) never marks anything missing; omitted
 components show *Tidak teramati* with their last values.
 
-1. Open the device → **Kesehatan** → *Riwayat komponen*. The change row shows
+1. Open the device → **Kesehatan** → *Event & riwayat* →
+   *Perubahan komponen*. The change row shows
    before/after evidence (health, serial, presence) and the time.
-2. Check *Grup pemantauan* → Komponen: if the last result is *Sebagian* or
+2. Check *Ikhtisar* → *Cakupan pembacaan* → Komponen: if the last result is *Sebagian* or
    *Gagal*, wait for a complete run before acting.
 3. If the slot is truly empty, the next complete run keeps it *Diduga hilang*.
    A new serial in the same slot records *Dilepas* for the old part and
@@ -73,7 +88,7 @@ components show *Tidak teramati* with their last values.
 
 ## Data is stale
 
-1. *Grup pemantauan* → *Keterangan* names the cause:
+1. *Ikhtisar* → *Cakupan pembacaan* → *Keterangan* names the cause:
    - *BMC tidak menjawab*: network or BMC down. Host state stays the last known value.
    - *Kredensial ditolak; pemantauan dijeda 15 menit*: replace the credential
      (tab BMC → Ganti kredensial). Replacing resets the endpoint; test it,

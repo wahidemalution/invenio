@@ -4,6 +4,7 @@ import { api, type Device } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { FormError } from '@/components/form/Field'
+import { Fact, Facts } from '@/components/layout/Facts'
 import { Section } from '@/components/layout/Section'
 import { Status } from '@/components/status/Status'
 import { errorText } from '@/features/auth/messages'
@@ -85,40 +86,63 @@ export function BmcTab({ device }: { device: Device }) {
   const active = isJobActive(job)
   const monitoring = monitorPending ?? e.monitoring_enabled
   return <>
-    <Section title="BMC" detail={active ? 'Uji sedang berjalan; halaman diperbarui otomatis.' : undefined}>
-      <div className="section-body">
-        <dl className="facts bmc-facts" aria-label="Data BMC" role="list">
-          <div role="listitem"><dt>Status</dt><dd><Status tone={st.tone}>{st.label}</Status></dd></div>
-          <div role="listitem"><dt>Pemantauan</dt><dd><Status tone={monitoring ? 'healthy' : 'unknown'}>{monitoring ? 'Berjalan' : 'Mati'}</Status></dd></div>
-          <div role="listitem"><dt>Konektivitas</dt><dd>{e.connectivity ? <Status tone={conn.tone}>{conn.label}</Status> : NONE}</dd></div>
-          <div role="listitem"><dt>Alamat</dt><dd><code>{e.host}:{e.port}</code></dd></div>
-          <div role="listitem"><dt>Kepercayaan TLS</dt><dd>{e.tls.mode === 'pin' ? <>Sidik jari <code>{shortPin(e.tls.pin_sha256)}</code></> : <>CA <code>{shortPin(e.tls.ca_sha256)}</code>{e.tls.server_name && <> · nama {e.tls.server_name}</>}</>}</dd></div>
-          <div role="listitem"><dt>Kredensial</dt><dd>{e.credential.username} · versi {e.credential.version}{e.credential.last_validated_at && <small className="block muted">Terakhir diuji {formatTime(e.credential.last_validated_at, tz)}</small>}</dd></div>
-          <div role="listitem"><dt>Sistem terpilih</dt><dd>{e.system_uri ? <code>{e.system_uri}</code> : NONE}</dd></div>
-          <div role="listitem"><dt>Identitas dari BMC</dt><dd>{e.identity ? <>Seri {e.identity.serial ?? NONE} · service tag {e.identity.service_tag ?? NONE}</> : NONE}</dd></div>
-          <div role="listitem"><dt>Uji terakhir</dt><dd>{job ? <>{jobStatusLabel[job.status]}{job.finished_at && <> · {formatTime(job.finished_at, tz)}</>}{job.result && <> · {job.result.elapsed_ms == null ? NONE : `${job.result.elapsed_ms} ms`}</>}</> : NONE}</dd></div>
-          {check && <div role="listitem"><dt>Pemeriksaan identitas</dt><dd>{matchLabel[check.match]}</dd></div>}
-        </dl>
-        {failure && <p className="form-error" role="alert">{failure}</p>}
-        <p className="field-hint" id={`bmc-monitor-hint-${e.id}`}>{e.status !== 'ready' ? 'Pemantauan bisa dimulai setelah uji berhasil dan identitas terverifikasi (status Siap).'
-          : monitoring ? 'Collector membaca kesehatan perangkat ini secara berkala.' : `Perangkat ini belum dibaca.${manage ? ' Klik Mulai pemantauan untuk mulai mengambil data.' : ''}`}</p>
-        <FormError>{error}</FormError>
-        {manage && <div className="form-actions panel-actions">
-          {e.status === 'needs_review' && !active && <Button onClick={() => setDialog('review')}>Tinjau identitas</Button>}
-          <Button variant={monitoring || e.status !== 'ready' ? 'outline' : 'default'} disabled={e.status !== 'ready' || monitor.isPending} aria-describedby={`bmc-monitor-hint-${e.id}`}
-            onClick={() => { setError(''); monitor.mutate({ id: e.id, row_version: e.row_version, enabled: !monitoring }) }}>{monitoring ? 'Hentikan pemantauan' : 'Mulai pemantauan'}</Button>
-          <Button variant="outline" disabled={active || test.isPending} onClick={() => { setError(''); test.mutate(e.id) }}>{active ? 'Sedang diuji…' : 'Uji koneksi'}</Button>
-          <Button variant="outline" onClick={() => setDialog('edit')}>Ubah alamat atau TLS</Button>
-          <Button variant="outline" onClick={() => setDialog('credential')}>Ganti kredensial</Button>
-          <Button variant="ghost" onClick={() => setDialog('archive')}>Hapus BMC</Button>
-        </div>}
+    <div className="device-grid">
+      <div className="device-stack">
+        <Section title="Koneksi" detail={active ? 'Uji sedang berjalan; halaman diperbarui otomatis.' : undefined}>
+          <div className="section-body">
+            <Facts label="Data BMC">
+              <Fact label="Status"><Status tone={st.tone}>{st.label}</Status></Fact>
+              <Fact label="Konektivitas">{e.connectivity ? <Status tone={conn.tone}>{conn.label}</Status> : NONE}</Fact>
+              <Fact label="Alamat"><code>{e.host}:{e.port}</code></Fact>
+              <Fact label="Kepercayaan TLS">{e.tls.mode === 'pin' ? <>Sidik jari <code>{shortPin(e.tls.pin_sha256)}</code></> : <>CA <code>{shortPin(e.tls.ca_sha256)}</code>{e.tls.server_name && <> · nama {e.tls.server_name}</>}</>}</Fact>
+              <Fact label="Uji terakhir" wide>{job ? <>{jobStatusLabel[job.status]}{job.finished_at && <> · {formatTime(job.finished_at, tz)}</>}{job.result && <> · {job.result.elapsed_ms == null ? NONE : `${job.result.elapsed_ms} ms`}</>}</> : NONE}</Fact>
+            </Facts>
+            {failure && <p className="form-error fact-divider" role="alert">{failure}</p>}
+            {manage && <div className="form-actions fact-divider">
+              <Button variant={e.status === 'failed' ? 'default' : 'outline'} disabled={active || test.isPending} onClick={() => { setError(''); test.mutate(e.id) }}>{active ? 'Sedang diuji…' : 'Uji koneksi'}</Button>
+              <Button variant="outline" onClick={() => setDialog('edit')}>Ubah alamat atau TLS</Button>
+            </div>}
+            <FormError>{error}</FormError>
+          </div>
+        </Section>
+        <Section title="Kredensial dan identitas">
+          <div className="section-body">
+            <Facts label="Kredensial dan identitas BMC">
+              <Fact label="Kredensial">{e.credential.username} · versi {e.credential.version}{e.credential.last_validated_at && <small className="block muted">Terakhir diuji {formatTime(e.credential.last_validated_at, tz)}</small>}</Fact>
+              <Fact label="Pemeriksaan identitas">{check ? matchLabel[check.match] : NONE}</Fact>
+              <Fact label="Nomor seri dari BMC"><span className="mono">{e.identity?.serial ?? NONE}</span></Fact>
+              <Fact label="Service tag"><span className="mono">{e.identity?.service_tag ?? NONE}</span></Fact>
+              <Fact label="Sistem terpilih" wide>{e.system_uri ? <code>{e.system_uri}</code> : NONE}</Fact>
+            </Facts>
+            {manage && <div className="form-actions fact-divider">
+              {e.status === 'needs_review' && !active && <Button onClick={() => setDialog('review')}>Tinjau identitas</Button>}
+              <Button variant="outline" onClick={() => setDialog('credential')}>Ganti kredensial</Button>
+            </div>}
+          </div>
+        </Section>
       </div>
-    </Section>
-    {e.capabilities && <Section title="Kemampuan Redfish" detail="Dari uji terakhir. Polling kesehatan memakai daftar ini.">
-      <dl className="facts section-body" aria-label="Kemampuan Redfish">
-        {Object.entries(capabilityLabel).map(([k, label]) => <div key={k}><dt>{label}</dt><dd>{capabilityValue[e.capabilities?.[k] ?? ''] ?? NONE}</dd></div>)}
-      </dl>
-    </Section>}
+      <div className="device-stack">
+        <Section title="Pemantauan" aside={<Status tone={monitoring ? 'healthy' : 'unknown'}>{monitoring ? 'Berjalan' : 'Mati'}</Status>}>
+          <div className="section-body monitor-panel">
+            <p className="field-hint" id={`bmc-monitor-hint-${e.id}`}>{e.status !== 'ready' ? 'Pemantauan bisa dimulai setelah uji berhasil dan identitas terverifikasi (status Siap).'
+              : monitoring ? 'Collector membaca kesehatan perangkat ini secara berkala.' : `Perangkat ini belum dibaca.${manage ? ' Klik Mulai pemantauan untuk mulai mengambil data.' : ''}`}</p>
+            {manage && <Button variant={monitoring || e.status !== 'ready' ? 'outline' : 'default'} disabled={e.status !== 'ready' || monitor.isPending} aria-describedby={`bmc-monitor-hint-${e.id}`}
+              onClick={() => { setError(''); monitor.mutate({ id: e.id, row_version: e.row_version, enabled: !monitoring }) }}>{monitoring ? 'Hentikan pemantauan' : 'Mulai pemantauan'}</Button>}
+          </div>
+        </Section>
+        {e.capabilities && <Section title="Kemampuan Redfish" detail="Ditemukan pada uji koneksi terakhir. Data yang sudah terbaca tetap tersimpan.">
+          <dl className="capability-grid section-body" aria-label="Kemampuan Redfish">
+            {Object.entries(capabilityLabel).map(([k, label]) => <div key={k}><dt>{label}</dt><dd className={e.capabilities?.[k] === 'supported' ? undefined : 'muted'}>{capabilityValue[e.capabilities?.[k] ?? ''] ?? NONE}</dd></div>)}
+          </dl>
+        </Section>}
+        {manage && <Section title="Hapus konfigurasi BMC">
+          <div className="section-body monitor-panel">
+            <p className="field-hint">Endpoint diarsipkan dan kredensialnya dicabut. Riwayat audit tetap tersimpan.</p>
+            <Button variant="outline" className="danger-text" onClick={() => setDialog('archive')}>Hapus BMC</Button>
+          </div>
+        </Section>}
+      </div>
+    </div>
     {(dialog === 'edit' || dialog === 'credential') && <EnrolDialog device={device} endpoint={e} mode={dialog} onClose={() => setDialog(null)} />}
     {dialog === 'review' && <ReviewDialog device={device} endpoint={e} onClose={() => setDialog(null)} />}
     {dialog === 'archive' && <ArchiveBmcDialog deviceId={device.id} id={e.id} rowVersion={e.row_version} host={e.host} onClose={() => setDialog(null)} />}

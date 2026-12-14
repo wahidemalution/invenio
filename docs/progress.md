@@ -358,6 +358,15 @@ Corrective actions:
 | `scripts/load-test.sh` | [load report](load-report.md) |
 | Demo | rebuilt; 20 pages opened without console errors or overflow at 390 px |
 
+## Device page redesign (2026-12-14)
+
+Status strip on every tab (power, hardware health, BMC, measured current), compact facts, tabs and health views in the address. Kesehatan is split into Ikhtisar, Sensor & tren, Komponen, Event & riwayat. Frontend only: no API, permission or collector change.
+
+| Command | Result |
+|---|---|
+| `scripts/test.sh web-unit` | pass: 253 tests, lint, types, build, `npm audit` |
+| `scripts/test-e2e.sh` | first run 63 passed, 1 failed, 3 not run: the test looked for a renamed link. After correcting the test, smoke, stage 2 and stage 3 passed 37 of 37, so each of the 67 tests passed once, not in one run |
+
 ## Next
 
 The owner allowed reading one R640 (2026-12-14) and adds it with `scripts/canary-add-server.py`. The stack for it is up and empty: `scripts/canary.sh`, https://localhost:9445. The R640 is being read since 2026-12-14 09:43 UTC; comparing its values with the iDRAC page and the 24 hours are open.

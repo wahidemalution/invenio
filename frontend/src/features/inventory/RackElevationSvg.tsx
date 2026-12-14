@@ -1,5 +1,6 @@
-import { Box, HardDrive, Network, Plug, Server, type LucideIcon } from 'lucide-react'
+import { Box } from 'lucide-react'
 import type { ElevationPlacement, Rack, Reservation } from '@/api/client'
+import { categoryIcon } from './categoryIcon'
 import { GEOMETRY, drawingHeight, layoutLane, placementLabel, placementText, truncate, type Lane, type Numbering } from './elevation'
 
 interface Props {
@@ -14,7 +15,6 @@ interface Props {
   rowHeight?: number
 }
 
-const categoryIcon: Record<string, LucideIcon> = { server: Server, switch: Network, storage: HardDrive, pdu: Plug }
 const bodyX = 30
 const ICON = 11
 

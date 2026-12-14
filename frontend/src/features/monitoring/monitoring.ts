@@ -1,4 +1,4 @@
-import type { Freshness, Health, PowerState } from '@/api/client'
+import type { Freshness, HardwareComponent, Health, PowerState } from '@/api/client'
 import type { Tone } from '@/components/status/Status'
 
 export const NONE = '—'
@@ -28,6 +28,9 @@ const freshness: Record<Freshness, View> = {
   never_observed: { tone: 'unknown', label: 'Belum pernah terbaca' }
 }
 export const freshnessView = (f: Freshness): View => freshness[f]
+
+/** A part the BMC reports as faulty, or that stopped appearing. */
+export const needsAttention = (c: HardwareComponent) => c.health === 'critical' || c.health === 'warning' || c.suspected_missing
 
 export const presenceLabel: Record<string, string> = { present: 'Terpasang', absent: 'Tidak ada', not_observed: 'Tidak teramati' }
 

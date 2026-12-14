@@ -176,7 +176,8 @@ test('move preview shows the result and changes nothing until confirmed', async 
 
 test('archiving needs the typed device name, a reason and release confirmation', async () => {
   await openDevice(DEV1)
-  await page.getByRole('button', { name: 'Arsipkan perangkat' }).click()
+  await page.getByRole('button', { name: 'Tindakan lain' }).click()
+  await page.getByRole('menuitem', { name: 'Arsipkan perangkat' }).click()
   const dialog = page.getByRole('dialog', { name: `Arsipkan ${DEV1}` })
   const submit = dialog.getByRole('button', { name: 'Arsipkan perangkat' })
   await expect(submit).toBeDisabled()
@@ -190,7 +191,7 @@ test('archiving needs the typed device name, a reason and release confirmation',
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('heading', { level: 1, name: DEV1 })).toBeVisible()
   await expect(page.getByText('Diarsipkan').first()).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Arsipkan perangkat' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Tindakan lain' })).toHaveCount(0)
 })
 
 test('rack elevation has no horizontal overflow at 375px', async () => {

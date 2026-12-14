@@ -63,11 +63,12 @@ const components = { observed_at: old, completeness: 'complete', groups: [
 ] }
 const empty = { items: [], next_cursor: null }
 
-async function openHealthTab(permissions = viewer, over: Record<string, Handler> = {}) {
+async function openHealthTab(permissions = viewer, over: Record<string, Handler> = {}, view?: string) {
   mockApi(permissions, { '/api/v1/devices/d1': device, '/api/v1/devices/d1/monitoring': monitoring(), '/api/v1/devices/d1/components': components,
     '/api/v1/devices/d1/events': empty, '/api/v1/devices/d1/power-transitions': empty, '/api/v1/devices/d1/component-changes': empty, ...over })
   renderAt('/infrastructure/devices/d1')
   await userEvent.click(await screen.findByRole('tab', { name: 'Kesehatan' }))
+  if (view) await userEvent.click(await screen.findByRole('button', { name: view }))
 }
 
 describe('pure monitoring presentation', () => {
@@ -102,7 +103,7 @@ describe('Kesehatan tab', () => {
     await openHealthTab(viewer, { '/api/v1/devices/d1/monitoring': monitoring({ readings: [
       { key: 'power_consumed_w', scope: '', role: null, value: 0, unit: 'W', quality: 'ok', sample_at: old, freshness: 'fresh' },
       { key: 'temperature_c', scope: 'Inlet', role: 'inlet', value: null, unit: 'Cel', quality: 'invalid', sample_at: old, freshness: 'fresh' }
-    ] }) })
+    ] }) }, 'Sensor & tren')
     const table = await screen.findByRole('table', { name: 'Pembacaan sensor' })
     expect(within(table).getByText('0 W')).toBeInTheDocument()
     const inlet = within(table).getAllByText('Inlet')[0]!.closest('tr')!
@@ -110,11 +111,11 @@ describe('Kesehatan tab', () => {
     expect(within(inlet).getByText('Tidak valid')).toBeInTheDocument()
   })
   it('components grouped by category with the suspected missing label', async () => {
-    await openHealthTab()
+    await openHealthTab(viewer, {}, 'Komponen')
     const mem = await screen.findByRole('table', { name: 'RAM' })
     expect(within(mem).getByText('DIMM_A1').closest('tr')!).toHaveTextContent('Kritis')
     expect(within(mem).getByText('DIMM_A2').closest('tr')!).toHaveTextContent('Diduga hilang')
-    expect(within(mem).getByText('DIMM_A1').closest('tr')!).toHaveTextContent('32 GiB · SN SYNTH-DIMM-1')
+    expect(within(mem).getByText('DIMM_A1').closest('tr')!).toHaveTextContent('32 GiBSYNTH-DIMM-1')
   })
   it('sync button hidden without permission; shows the rate limit message', async () => {
     await openHealthTab(viewer)

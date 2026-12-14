@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { api } from '@/api/client'
+import { api, type SeriesInfo } from '@/api/client'
 import { SelectField } from '@/components/form/Controls'
 import { Section } from '@/components/layout/Section'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -13,14 +13,14 @@ import { energyText, ranges, seriesId, seriesLabel, summarize, type MetricRange 
 
 const step: Record<string, string> = { '5m': 'per 5 menit', '1h': 'per jam' }
 
-/** Power, temperature and fan history of one device. */
-export function MetricHistory({ deviceId, title = 'Riwayat daya dan suhu' }: { deviceId: string; title?: string }) {
+/** Power, current, temperature and fan history of one device. `prefer` is the reading shown first when the device reports it. */
+export function MetricHistory({ deviceId, title = 'Riwayat daya dan suhu', prefer = 'power_consumed_w' }: { deviceId: string; title?: string; prefer?: SeriesInfo['key'] }) {
   const tz = useDisplayTimezone()
   const [range, setRange] = useState<MetricRange>('24h')
   const [chosen, setChosen] = useState('')
   const list = useQuery({ queryKey: ['metrics', deviceId, 'series'], queryFn: () => api.deviceMetrics(deviceId, {}), refetchInterval: 60_000 })
   const options = list.data?.series ?? []
-  const sel = options.find(s => seriesId(s) === chosen) ?? options.find(s => s.key === 'power_consumed_w' && s.scope === '') ?? options[0]
+  const sel = options.find(s => seriesId(s) === chosen) ?? options.find(s => s.key === prefer && s.scope === '') ?? options.find(s => s.key === 'power_consumed_w' && s.scope === '') ?? options[0]
   const q = useQuery({
     queryKey: ['metrics', deviceId, sel ? seriesId(sel) : '', range],
     queryFn: () => api.deviceMetrics(deviceId, { key: sel!.key, scope: sel!.scope, range }),

@@ -104,7 +104,8 @@ Monitoring → **Daya & Termal** adds up the last fresh reading of each active
 server. Servers without a fresh reading lower the coverage text ("2 dari 4
 server terbaca"); they are never counted as 0 W.
 
-Device history is on the same page and in the device's **Kesehatan** tab:
+Device history is on the same page and in the device's **Kesehatan** tab
+(*Sensor & tren*):
 
 | Range | Data |
 |---|---|

@@ -82,14 +82,22 @@ test('Kesehatan tab shows host state, readings, DIMMs and the critical SEL event
   await expect(facts.getByText('Sehat', { exact: true })).toBeVisible()
   await expect(facts.getByText('Terjangkau')).toBeVisible()
   await expect(facts.getByText('Terbaru')).toBeVisible()
+  await page.getByRole('group', { name: 'Bagian kesehatan' }).getByRole('button', { name: 'Sensor & tren' }).click()
   const readings = page.getByRole('table', { name: 'Pembacaan sensor' })
   await expect(readings.getByText('212 W')).toBeVisible({ timeout: 45_000 })
   for (const amps of ['0,5 A', '0,4 A', '0,9 A']) await expect(readings.getByText(amps, { exact: true })).toBeVisible()
+  await page.screenshot({ path: `${SHOTS}/m5-health-sensors.png`, fullPage: true })
+  await page.getByRole('group', { name: 'Bagian kesehatan' }).getByRole('button', { name: 'Komponen' }).click()
+  await page.getByRole('navigation', { name: 'Kategori komponen' }).getByRole('link', { name: /RAM/ }).click()
   const ram = page.getByRole('table', { name: 'RAM' })
   await expect(ram.getByText('DIMM_A1')).toBeVisible({ timeout: 45_000 })
   await expect(ram.getByText('DIMM_A2')).toBeVisible()
+  await page.screenshot({ path: `${SHOTS}/m5-health-components.png`, fullPage: true })
+  await page.getByRole('group', { name: 'Bagian kesehatan' }).getByRole('button', { name: 'Event & riwayat' }).click()
   const events = page.getByRole('table', { name: 'Log event BMC' })
   await expect(events.getByRole('row').filter({ hasText: 'MEM0001' }).getByText('Kritis')).toBeVisible({ timeout: 45_000 })
+  await page.getByRole('group', { name: 'Bagian kesehatan' }).getByRole('button', { name: 'Ikhtisar' }).click()
+  await expect(page.getByRole('list', { name: 'Perangkat keras' }).getByRole('link', { name: /RAM/ })).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/m5-health-tab.png`, fullPage: true })
   // A second request inside 60 s is refused with a clear message.
   await page.getByRole('button', { name: 'Sinkronkan sekarang' }).click()
@@ -123,16 +131,26 @@ test('mobile layout of the Kesehatan tab has no horizontal overflow', async ({ b
   await p.goto(`/infrastructure/devices/${deviceId}`)
   await p.getByRole('tab', { name: 'Kesehatan' }).click()
   await expect(p.getByRole('list', { name: 'Status perangkat' }).getByText('Menyala')).toBeVisible()
-  await expect(p.getByRole('table', { name: 'RAM' })).toBeVisible()
-  const overflow = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-  expect(overflow).toBeLessThanOrEqual(0)
+  await expect(p.getByRole('list', { name: 'Perangkat keras' })).toBeVisible()
   await p.screenshot({ path: `${SHOTS}/m5-health-mobile.png`, fullPage: true })
+  const overflow = () => p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(await overflow()).toBeLessThanOrEqual(0)
+  for (const [query, ready] of [
+    ['tab=health&view=components&category=memory', p.getByRole('table', { name: 'RAM' })], ['tab=health&view=sensors', p.getByRole('table', { name: 'Pembacaan sensor' })],
+    ['tab=health&view=events', p.getByRole('table', { name: 'Log event BMC' })], ['', p.getByLabel('Data perangkat')],
+    ['tab=location', p.getByRole('heading', { name: 'Riwayat penempatan' })], ['tab=interfaces', p.getByRole('link', { name: 'Lihat alamat IP' })]
+  ] as const) {
+    await p.goto(`/infrastructure/devices/${deviceId}?${query}`)
+    await expect(ready).toBeVisible()
+    expect(await overflow(), query).toBeLessThanOrEqual(0)
+  }
   await ctx.close()
 })
 
 test('Kesehatan tab in dark theme', async () => {
   await page.goto(`/infrastructure/devices/${deviceId}`)
   await page.getByRole('tab', { name: 'Kesehatan' }).click()
+  await page.getByRole('group', { name: 'Bagian kesehatan' }).getByRole('button', { name: 'Event & riwayat' }).click()
   await page.getByRole('button', { name: /Gunakan tema/ }).click()
   await expect(page.locator('html')).toHaveClass(/dark/)
   await expect(page.getByRole('table', { name: 'Log event BMC' })).toBeVisible()

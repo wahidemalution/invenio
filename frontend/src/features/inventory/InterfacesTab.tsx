@@ -140,6 +140,8 @@ export function InterfacesTab({ device, writable }: { device: Device; writable: 
   const client = useQueryClient()
   const list = useQuery({ queryKey: ['interfaces', device.id], queryFn: () => api.interfaces(device.id) })
   const [dialog, setDialog] = useState<{ kind: 'add' } | { kind: 'edit' | 'delete' | 'vlan'; item: Interface } | null>(null)
+  const [search, setSearch] = useState('')
+  const [state, setState] = useState('')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const apply = useMutation({
@@ -151,19 +153,33 @@ export function InterfacesTab({ device, writable }: { device: Device; writable: 
     },
     onError: err => { setNotice(''); setError(errorText(err)) }
   })
-  const rows = list.data?.items ?? []
-  return <Section title="Antarmuka" detail="Port jaringan perangkat dan kabel yang terpasang.">
-    {writable && <div className="section-toolbar">
+  const all = list.data?.items ?? []
+  const term = search.trim().toLowerCase()
+  const rows = all.filter(i => (!state || (state === 'on') === i.enabled)
+    && [i.name, i.mac_address, i.description, interfaceKindLabel[i.kind], ...i.addresses.map(a => a.address), ...i.vlans.map(vlanText), i.cable ? peerText(i) : ''].filter(Boolean).join(' ').toLowerCase().includes(term))
+  const actions = writable && <>
+    <Button size="sm" variant="outline" disabled={apply.isPending} onClick={() => { setNotice(''); apply.mutate() }}>{apply.isPending ? 'Menerapkan…' : 'Terapkan template tipe'}</Button>
+    <Button size="sm" onClick={() => setDialog({ kind: 'add' })}>Tambah antarmuka</Button>
+  </>
+  return <Section title="Antarmuka" detail="Port dan kabel yang dicatat di inventaris. Status aktif di sini bukan status link yang terbaca dari perangkat.">
+    <div className="section-toolbar">
+      <span>{list.isSuccess && `${all.length} antarmuka tercatat`}</span>
       <span className="toolbar-actions">
-        <Button size="sm" variant="outline" disabled={apply.isPending} onClick={() => { setNotice(''); apply.mutate() }}>{apply.isPending ? 'Menerapkan…' : 'Terapkan template tipe'}</Button>
-        <Button size="sm" onClick={() => setDialog({ kind: 'add' })}>Tambah antarmuka</Button>
+        <Button size="sm" variant="outline" asChild><Link to={`/ipam/addresses?device_id=${device.id}`}>Lihat alamat IP</Link></Button>
+        {all.length > 0 && actions}
       </span>
-    </div>}
-    <p className="section-body field-hint"><Link className="device-link" to={`/ipam/addresses?device_id=${device.id}`}>Lihat semua alamat IP perangkat ini</Link></p>
+    </div>
     {notice && <p className="form-success" role="status">{notice}</p>}
     {error && <div className="section-body"><FormError>{error}</FormError></div>}
-    <QueryState query={list} what="antarmuka" isEmpty={!rows.length}
-      emptyText={writable ? 'Perangkat ini belum punya antarmuka. Tambahkan satu, atau terapkan template tipe.' : 'Perangkat ini belum punya antarmuka.'}>
+    {list.isSuccess && all.length === 0 && <div className="empty empty-actions">
+      <p>{writable ? 'Perangkat ini belum punya antarmuka. Tambahkan satu, atau terapkan template tipe.' : 'Perangkat ini belum punya antarmuka.'}</p>
+      {actions && <div className="form-actions">{actions}</div>}
+    </div>}
+    {all.length > 0 && <form className="rack-tools panel-tools" role="search" aria-label="Saring antarmuka" onSubmit={e => e.preventDefault()}>
+      <Field label="Cari antarmuka" type="search" placeholder="Nama, MAC, IP, VLAN, atau perangkat lawan" value={search} maxLength={100} onChange={e => setSearch(e.target.value)} />
+      <SelectField label="Status" value={state} onChange={e => setState(e.target.value)} placeholder="Semua status" options={[{ value: 'on', label: 'Aktif' }, { value: 'off', label: 'Nonaktif' }]} />
+    </form>}
+    {(!list.isSuccess || all.length > 0) && <QueryState query={list} what="antarmuka" isEmpty={rows.length === 0} emptyText="Tidak ada antarmuka yang cocok dengan pencarian atau filter ini.">
       <Table aria-label="Antarmuka perangkat">
         <TableHeader><TableRow>
           <TableHead>Nama</TableHead><TableHead>Jenis</TableHead><TableHead>Kecepatan</TableHead><TableHead>MAC</TableHead><TableHead>Status</TableHead>
@@ -194,7 +210,7 @@ export function InterfacesTab({ device, writable }: { device: Device; writable: 
           </TableRow>
         })}</TableBody>
       </Table>
-    </QueryState>
+    </QueryState>}
     {dialog?.kind === 'add' && <InterfaceDialog device={device} onClose={() => setDialog(null)} />}
     {dialog?.kind === 'edit' && <InterfaceDialog device={device} item={dialog.item} onClose={() => setDialog(null)} />}
     {dialog?.kind === 'vlan' && <VlanDialog device={device} item={dialog.item} onClose={() => setDialog(null)} />}

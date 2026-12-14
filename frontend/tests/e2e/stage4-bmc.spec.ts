@@ -82,6 +82,7 @@ async function enrol(name: string, ip: string, password: string) {
 }
 
 const facts = () => page.getByRole('list', { name: 'Data BMC' })
+const identity = () => page.getByRole('list', { name: 'Kredensial dan identitas BMC' })
 
 test('approve the management network in settings', async () => {
   await page.goto('/settings/collectors')
@@ -103,10 +104,10 @@ test('enrol BMC with pin, test, ready, enable monitoring', async () => {
   await expect(dialog).toBeHidden()
   await expect(facts().getByText('Siap')).toBeVisible({ timeout: 20_000 })
   await expect(facts().getByText('Terjangkau')).toBeVisible()
-  await expect(facts().getByText('/redfish/v1/Systems/1')).toBeVisible()
+  await expect(identity().getByText('/redfish/v1/Systems/1')).toBeVisible()
   await page.getByRole('button', { name: 'Mulai pemantauan' }).click()
   await expect(page.getByRole('button', { name: 'Hentikan pemantauan' })).toBeEnabled()
-  await expect(facts().getByText('Berjalan')).toBeVisible()
+  await expect(page.getByText('Berjalan', { exact: true })).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/m4-bmc-ready.png`, fullPage: true })
   await expect(page.getByText('FAKE_PASSWORD_bmc_11')).toHaveCount(0)
 })
@@ -131,7 +132,7 @@ test('replacing the wrong credential makes the endpoint ready', async () => {
   await dialog.getByLabel('Password BMC').fill('FAKE_PASSWORD_bmc_12')
   await dialog.getByRole('button', { name: 'Simpan dan uji ulang' }).click()
   await expect(facts().getByText('Siap')).toBeVisible({ timeout: 20_000 })
-  await expect(facts().getByText(/versi 2/)).toBeVisible()
+  await expect(identity().getByText(/versi 2/)).toBeVisible()
 })
 
 test('serial mismatch goes to Perlu tinjauan and resolves', async () => {
