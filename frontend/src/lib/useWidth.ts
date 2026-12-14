@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
-/** Width of the chart's container, so text keeps its size on every screen. */
-export function useChartWidth() {
+/** Measured width of a drawing's container, so text keeps its size on every screen. */
+export function useWidth() {
   const wrap = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(640)
   useEffect(() => {

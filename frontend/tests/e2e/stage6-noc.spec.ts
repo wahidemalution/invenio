@@ -174,9 +174,11 @@ test('resolving needs a reason, and the still-critical DIMM opens a new alert', 
 })
 
 test('power history, rack power and the energy report with its Excel file', async () => {
-  test.setTimeout(480_000) // one finished 5-minute bucket and the next ledger run
-  await expect.poll(async () => (await call<{ buckets: unknown[] }>('GET', `/monitoring/power/history?range=1h&rack_id=${rackId}`)).buckets.length, { timeout: 420_000, intervals: [5_000] }).toBeGreaterThan(0)
-  await expect.poll(async () => (await call<{ rows: { kwh: number | null }[] }>('GET', `/reports/energy?group=rack&period=day&rack_id=${rackId}`)).rows.at(-1)?.kwh ?? 0, { timeout: 420_000, intervals: [5_000] }).toBeGreaterThan(0)
+  // Energy counts whole 5-minute buckets after the placement: up to 5 min until one
+  // starts, 5 min to fill, 4 min grace for late samples, then the next ledger run (5 min).
+  test.setTimeout(1_500_000)
+  await expect.poll(async () => (await call<{ buckets: unknown[] }>('GET', `/monitoring/power/history?range=1h&rack_id=${rackId}`)).buckets.length, { timeout: 1_320_000, intervals: [5_000] }).toBeGreaterThan(0)
+  await expect.poll(async () => (await call<{ rows: { kwh: number | null }[] }>('GET', `/reports/energy?group=rack&period=day&rack_id=${rackId}`)).rows.at(-1)?.kwh ?? 0, { timeout: 1_320_000, intervals: [5_000] }).toBeGreaterThan(0)
 
   await page.goto('/overview')
   await page.getByLabel('Site').selectOption(siteId)
@@ -187,7 +189,7 @@ test('power history, rack power and the energy report with its Excel file', asyn
   await expect(page.getByText(/212 W \(1 server terbaca\)/)).toBeVisible()
 
   await page.goto(`/infrastructure/racks/${rackId}`)
-  await expect(page.getByText('Daya terpantau').locator('+ dd')).toHaveText('212 W')
+  await expect(page.getByLabel('Ringkasan rack')).toContainText('212 W')
   await page.getByRole('tab', { name: 'Daya & energi' }).click()
   await expect(page.getByRole('table', { name: 'Rincian energi' })).toContainText('1 dari 1')
   await page.screenshot({ path: `${SHOTS}/m6-rack-power.png`, fullPage: true })
@@ -198,6 +200,7 @@ test('power history, rack power and the energy report with its Excel file', asyn
     await page.getByRole('tab', { name }).click()
     await expect(page.getByRole('table', { name: 'Rincian energi' })).toContainText(`N${run}`)
   }
+  await page.screenshot({ path: `${SHOTS}/m6-energy.png`, fullPage: true })
   const download = page.waitForEvent('download')
   await page.getByRole('link', { name: 'Unduh Excel' }).click()
   expect((await download).suggestedFilename()).toMatch(/^energi-rack-day_.*\.xlsx$/)

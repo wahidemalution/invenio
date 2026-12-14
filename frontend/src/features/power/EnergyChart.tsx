@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { kwhText, percentText, periodText, periodTick, type EnergyPeriod, type PeriodTotal } from './energy'
 import { niceTicks } from './power'
-import { useChartWidth } from './useChartWidth'
+import { useWidth } from '@/lib/useWidth'
 
 const HEIGHT = 190
 const PAD = { top: 10, right: 14, bottom: 24, left: 52 }
@@ -10,7 +10,7 @@ export const FULL_COVERAGE = 0.95
 
 /** Energy per period as bars from zero. A period without readings has no bar. */
 export function EnergyChart({ data, period }: { data: PeriodTotal[]; period: EnergyPeriod }) {
-  const { wrap, width } = useChartWidth()
+  const { wrap, width } = useWidth()
   const [active, setActive] = useState<number | null>(null)
   const ticks = niceTicks(0, Math.max(...data.map(d => d.kwh ?? 0)) || 1)
   const hi = ticks.at(-1) as number

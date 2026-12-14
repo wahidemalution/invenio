@@ -136,9 +136,7 @@ test('place a device and see it in the elevation', async () => {
   await expect(block).toBeVisible()
   await block.focus()
   await page.keyboard.press('Enter')
-  const drawer = page.getByRole('dialog', { name: DEV1 })
-  await expect(drawer.getByRole('link', { name: 'Buka detail perangkat' })).toBeVisible()
-  await page.keyboard.press('Escape')
+  await expect(page.getByRole('region', { name: DEV1 }).getByRole('link', { name: 'Buka detail perangkat' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Belakang', exact: true }).click()
   await expect(page.getByRole('button', { name: new RegExp(DEV1) }).first()).toBeVisible()
@@ -200,7 +198,7 @@ test('rack elevation has no horizontal overflow at 375px', async () => {
   await page.goto('/infrastructure/racks')
   await page.getByRole('link', { name: new RegExp(RACK) }).click()
   await expect(page.getByRole('heading', { level: 1, name: `Rack ${RACK}` })).toBeVisible()
-  await page.getByRole('button', { name: 'Berdampingan' }).click()
+  await page.getByRole('button', { name: 'Keduanya' }).click()
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
   for (const path of ['/infrastructure/racks', '/infrastructure/devices', '/infrastructure/sites', '/infrastructure/device-types']) {
     await page.goto(path)

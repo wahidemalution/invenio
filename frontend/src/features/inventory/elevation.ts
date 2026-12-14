@@ -5,6 +5,9 @@ export type Lane = 'front' | 'rear'
 export type FaceValue = 'front' | 'rear' | 'full'
 
 export const GEOMETRY = { width: 360, labelWidth: 38, rowHeight: 24, padding: 4 } as const
+/** Row heights on the rack page: 42 U in one screen, or larger for inspection. */
+export const ROW_COMPACT = 16
+export const ROW_EXPANDED = 26
 
 /** Row index from the top (0) of the drawing for a U number. */
 export function uToRow(u: number, heightU: number, numbering: Numbering): number {
@@ -23,8 +26,8 @@ export function spanRows(startU: number, size: number, heightU: number, numberin
   return { row: Math.min(first, last), rows: size }
 }
 
-export const rowY = (row: number) => GEOMETRY.padding + row * GEOMETRY.rowHeight
-export const drawingHeight = (heightU: number) => GEOMETRY.padding * 2 + heightU * GEOMETRY.rowHeight
+export const rowY = (row: number, rowHeight: number = GEOMETRY.rowHeight) => GEOMETRY.padding + row * rowHeight
+export const drawingHeight = (heightU: number, rowHeight: number = GEOMETRY.rowHeight) => GEOMETRY.padding * 2 + heightU * rowHeight
 
 /** A full-depth item sits on both lanes; a half-depth item only on its own lane. */
 export function onLane(face: FaceValue, lane: Lane): boolean {
@@ -67,20 +70,20 @@ export interface LaneLayout {
   ghosts: GhostBlock[]
 }
 
-export function layoutLane(rack: { height_u: number; numbering: Numbering }, placements: ElevationPlacement[], reservations: Reservation[], lane: Lane): LaneLayout {
+export function layoutLane(rack: { height_u: number; numbering: Numbering }, placements: ElevationPlacement[], reservations: Reservation[], lane: Lane, rowHeight: number = GEOMETRY.rowHeight): LaneLayout {
   const { height_u: h, numbering } = rack
   const slots = laneSlots(h, placements, reservations, lane)
-  const rows = uLabels(h, numbering).map((u, row) => ({ u, y: rowY(row), state: slots[u - 1] as SlotState }))
+  const rows = uLabels(h, numbering).map((u, row) => ({ u, y: rowY(row, rowHeight), state: slots[u - 1] as SlotState }))
   const block = (start: number, size: number) => {
     const span = spanRows(start, size, h, numbering)
-    return { y: rowY(span.row), height: span.rows * GEOMETRY.rowHeight }
+    return { y: rowY(span.row, rowHeight), height: span.rows * rowHeight }
   }
   const devices: DeviceBlock[] = placements.filter(p => onLane(p.face, lane))
     .map(item => ({ kind: 'device', item, fullDepth: item.face === 'full', ...block(item.start_u, item.height_u) }))
   const resv: ReservationBlock[] = reservations.filter(r => r.status === 'active' && onLane(r.face, lane))
     .map(item => ({ kind: 'reservation', item, ...block(item.start_u, item.height_u) }))
   const ghosts: GhostBlock[] = placements.filter(p => !onLane(p.face, lane)).map(item => ({ item, ...block(item.start_u, item.height_u) }))
-  return { lane, height: drawingHeight(h), rows, devices, reservations: resv, ghosts }
+  return { lane, height: drawingHeight(h, rowHeight), rows, devices, reservations: resv, ghosts }
 }
 
 export const lifecycleLabel: Record<string, string> = {

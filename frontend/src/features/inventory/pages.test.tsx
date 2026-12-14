@@ -92,13 +92,18 @@ describe('rack detail', () => {
     })
     renderAt('/infrastructure/racks/k1')
     expect(await screen.findByRole('heading', { level: 1, name: 'Rack A01' })).toBeInTheDocument()
-    const power = screen.getByRole('heading', { level: 2, name: 'Daya' }).closest('.section') as HTMLElement
-    expect(within(power).getByText('Daya terpantau').nextElementSibling).toHaveTextContent('—')
-    expect(within(power).getByText('Rating (manual)').nextElementSibling).toHaveTextContent('8000 W')
+    expect(within(screen.getByLabelText('Ringkasan rack')).getByText('Daya terpantau').nextElementSibling).toHaveTextContent('—')
     expect(screen.getByRole('list', { name: 'Perangkat non-rack' })).toHaveTextContent('Vertikal sisi kiri')
+    expect(screen.getByText('1 perangkat non-rack')).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: /srv-01/ }).length).toBeGreaterThan(0)
     expect(screen.queryByRole('button', { name: 'Ubah rack' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Pasang perangkat' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: 'Reservasi' }))
+    expect(screen.getByText('Tidak ada reservasi aktif.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Tambah reservasi' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: 'Daya & energi' }))
+    expect(screen.getByText('Rating (manual)').nextElementSibling).toHaveTextContent('8000 W')
+    expect(within(screen.getByRole('tabpanel', { name: 'Daya & energi' })).getByText(/tidak punya izin melihat pemantauan/)).toBeInTheDocument()
   })
   it('shows the monitored power of this rack with coverage, its history and its energy record', async () => {
     const group = { id: 'k1', name: 'A01', site_id: 's1', watts: 636, fresh: 2, monitored: 2, total: 3 }
@@ -110,8 +115,9 @@ describe('rack detail', () => {
     })
     renderAt('/infrastructure/racks/k1')
     await screen.findByRole('heading', { level: 1, name: 'Rack A01' })
-    expect(await screen.findByText(/2 dari 3 server terbaca · 1 tidak dipantau/)).toBeInTheDocument()
-    expect(screen.getByText('Daya terpantau').nextElementSibling).toHaveTextContent('636 W')
+    const strip = screen.getByLabelText('Ringkasan rack')
+    expect(await within(strip).findByText(/2 dari 3 server terbaca · 1 tidak dipantau/)).toBeInTheDocument()
+    expect(within(strip).getByText('Daya terpantau').nextElementSibling).toHaveTextContent('636 W')
     await userEvent.click(screen.getByRole('tab', { name: 'Daya & energi' }))
     expect(await screen.findByText('Belum ada pembacaan daya pada rentang ini.')).toBeInTheDocument()
     expect(await screen.findByText(/Belum ada catatan energi/)).toBeInTheDocument()
@@ -119,19 +125,83 @@ describe('rack detail', () => {
     expect(urls.some(u => u.includes('/power/history?') && u.includes('rack_id=k1'))).toBe(true)
     expect(urls.some(u => u.includes('/reports/energy?') && u.includes('rack_id=k1'))).toBe(true)
   })
-  it('opens a device summary with a link to its detail page', async () => {
-    mockApi(readOnly, {
-      '/api/v1/racks/k1/elevation': {
-        rack, free_u: 30, reservations: [], non_rack_devices: [],
-        placements: [{ placement_id: 'p1', device_id: 'd1', device_name: 'srv-01', lifecycle: 'active', asset_tag: null, manufacturer_name: 'Contoh', type_model: 'M1', category: 'server', start_u: 10, height_u: 2, face: 'full' }]
-      }
-    })
+  const item = (over: object) => ({ placement_id: 'p1', device_id: 'd1', device_name: 'srv-01', lifecycle: 'active', asset_tag: null, manufacturer_name: 'Contoh', type_model: 'M1', category: 'server', start_u: 10, height_u: 2, face: 'full', ...over })
+  const items = [item({}), item({ placement_id: 'p2', device_id: 'd2', device_name: 'sw-atas', category: 'switch', start_u: 42, height_u: 1 }), item({ placement_id: 'p3', device_id: 'd3', device_name: 'srv-belakang', lifecycle: 'maintenance', start_u: 20, height_u: 1, face: 'rear' })]
+  const open = async (permissions = readOnly, extra: Record<string, unknown> = {}) => {
+    mockApi(permissions, { '/api/v1/racks/k1/elevation': { rack, free_u: 27, reservations: [], non_rack_devices: [], placements: items }, ...extra })
     renderAt('/infrastructure/racks/k1')
-    await screen.findByRole('heading', { level: 1, name: 'Rack A01' })
-    await userEvent.click(screen.getByRole('button', { name: /^Lihat ringkasan srv-01/ }))
-    const dialog = await screen.findByRole('dialog', { name: 'srv-01' })
-    expect(within(dialog).getByRole('link', { name: 'Buka detail perangkat' })).toHaveAttribute('href', '/infrastructure/devices/d1')
-    expect(within(dialog).getByText('Kesehatan').nextElementSibling).toHaveTextContent('—')
+    return screen.findByRole('table', { name: 'Perangkat di rack' })
+  }
+  const rowOf = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement
+
+  it('summarises occupancy with the API numbers, not a sum of both faces', async () => {
+    await open()
+    const strip = screen.getByLabelText('Ringkasan rack')
+    expect(within(strip).getByText('23,8%')).toBeInTheDocument()
+    expect(strip).toHaveTextContent('10 dari 42 U terisi')
+    expect(strip).toHaveTextContent('27 U')
+    expect(strip).toHaveTextContent('4 U dipesan')
+    expect(strip).toHaveTextContent('2 aktif · 1 pemeliharaan')
+  })
+  it('lists devices top to bottom beside the elevation, without a second list', async () => {
+    const table = await open()
+    expect(within(table).getAllByRole('link').map(l => l.textContent)).toEqual(['sw-atas', 'srv-belakang', 'srv-01'])
+    expect(within(table).getByRole('link', { name: 'srv-01' })).toHaveAttribute('href', '/infrastructure/devices/d1')
+    expect(screen.queryByRole('list', { name: 'Penempatan perangkat' })).not.toBeInTheDocument()
+  })
+  it('selects both ways: block to row, row to block, switching face when needed', async () => {
+    await open()
+    await userEvent.click(screen.getByRole('button', { name: /^srv-01, Contoh/ }))
+    expect(rowOf('srv-01')).toHaveAttribute('data-selected', 'true')
+    const detail = screen.getByRole('region', { name: 'srv-01' })
+    expect(within(detail).getByRole('link', { name: 'Buka detail perangkat' })).toHaveAttribute('href', '/infrastructure/devices/d1')
+    expect(screen.queryByRole('button', { name: /^srv-belakang, Contoh/ })).not.toBeInTheDocument()
+    await userEvent.click(within(rowOf('srv-belakang')).getByRole('button', { name: 'Sorot srv-belakang di elevasi, U20' }))
+    expect(screen.getByRole('button', { name: 'Belakang' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: /^srv-belakang, Contoh/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('Elevasi dialihkan ke sisi belakang, tempat srv-belakang terpasang.')).toBeInTheDocument()
+    expect(rowOf('srv-01')).not.toHaveAttribute('data-selected')
+    await userEvent.click(screen.getByRole('button', { name: 'Tutup ringkasan' }))
+    expect(screen.queryByRole('region', { name: 'srv-belakang' })).not.toBeInTheDocument()
+  })
+  it('searches and filters, and clears both when a hidden device is picked in the elevation', async () => {
+    await open()
+    await userEvent.type(screen.getByLabelText('Cari perangkat'), 'sw')
+    expect(screen.getByText('1 dari 3 perangkat ditampilkan')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^srv-01, Contoh/ }))
+    expect(screen.getByLabelText('Cari perangkat')).toHaveValue('')
+    expect(rowOf('srv-01')).toHaveAttribute('data-selected', 'true')
+    expect(screen.getByText('Pencarian dan filter dihapus supaya srv-01 terlihat.')).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Status'), 'maintenance')
+    expect(screen.getByText('1 dari 3 perangkat ditampilkan')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Cari perangkat'), 'zzz')
+    expect(screen.getByText('Tidak ada perangkat yang cocok dengan pencarian atau filter ini.')).toBeInTheDocument()
+  })
+  it('enlarges the same elevation', async () => {
+    await open()
+    const h = () => Number(screen.getByRole('group', { name: /Elevasi rack A01/ }).getAttribute('viewBox')!.split(' ')[3])
+    const compact = h()
+    await userEvent.click(screen.getByRole('button', { name: 'Perbesar elevasi' }))
+    expect(h()).toBeGreaterThan(compact * 1.4)
+    expect(screen.getByRole('button', { name: 'Perkecil elevasi' })).toBeInTheDocument()
+  })
+  it('places an unplaced device of the site through the existing dialog, with this rack chosen', async () => {
+    const device = { id: 'd9', name: 'srv-baru', site_id: 's1', category: 'server', manufacturer_name: 'Contoh', type_model: 'M1', type_height_u: 1, type_depth: 'full', placement: null, mounting_note: null, row_version: 1, lifecycle: 'planned' }
+    await open(writer, { '/api/v1/devices': { items: [device], next_cursor: null }, '/api/v1/devices/d9': device, '/api/v1/racks': { items: [rack], next_cursor: null } })
+    await userEvent.click(screen.getByRole('button', { name: 'Pasang perangkat' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Pasang perangkat di rack A01' })
+    await within(dialog).findByRole('option', { name: /srv-baru/ })
+    await userEvent.selectOptions(within(dialog).getByLabelText('Perangkat'), 'd9')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Lanjutkan' }))
+    const place = await screen.findByRole('dialog', { name: 'Pasang srv-baru di rack' })
+    await within(place).findByRole('option', { name: /A01/ })
+    expect(within(place).getByLabelText('Rack tujuan')).toHaveValue('k1')
+  })
+  it('handles an empty rack', async () => {
+    mockApi(readOnly, { '/api/v1/racks/k1/elevation': { rack: { ...rack, used_u: 0, reserved_u: 0, device_count: 0 }, free_u: 42, reservations: [], non_rack_devices: [], placements: [] } })
+    renderAt('/infrastructure/racks/k1')
+    expect(await screen.findByText('Belum ada perangkat di rack ini.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Ringkasan rack')).toHaveTextContent('0%')
   })
 })
 

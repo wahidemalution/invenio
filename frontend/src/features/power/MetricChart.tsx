@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { MetricSeries } from '@/api/client'
 import { formatReading } from '@/features/monitoring/monitoring'
 import { gapMs, lineRuns, niceTicks, splitSegments, type Bucket } from './power'
-import { useChartWidth } from './useChartWidth'
+import { useWidth } from '@/lib/useWidth'
 
 const HEIGHT = 190
 const PAD = { top: 10, right: 14, bottom: 24, left: 44 }
@@ -16,7 +16,7 @@ type ChartData = Pick<MetricSeries, 'from' | 'to' | 'resolution' | 'bucket_secon
 export function MetricChart({ data, unit, label, timeZone, partial, describe }: {
   data: ChartData; unit: string; label: string; timeZone: string; partial?: (b: Bucket) => boolean; describe?: (b: Bucket) => string
 }) {
-  const { wrap, width } = useChartWidth()
+  const { wrap, width } = useWidth()
   const [active, setActive] = useState<number | null>(null)
 
   const points = data.buckets.filter((b): b is Bucket & { avg: number; min: number; max: number } => b.avg !== null && b.min !== null && b.max !== null)

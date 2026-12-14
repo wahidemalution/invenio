@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, useParams, useSearchParams } from 'react-router'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, type ElevationPlacement, type Rack, type RackElevation, type Reservation } from '@/api/client'
+import { api, type Rack, type RackElevation, type Reservation } from '@/api/client'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -12,54 +13,18 @@ import { Section } from '@/components/layout/Section'
 import { Status } from '@/components/status/Status'
 import { errorText } from '@/features/auth/messages'
 import { formatTime, useDisplayTimezone } from '@/lib/time'
-import { categoryLabel, faceLabel, lifecycleLabel, placementLabel, unitRange } from './elevation'
-import { Conflicts, MoveDialog } from './MoveDialog'
+import { faceLabel, lifecycleLabel, unitRange } from './elevation'
+import { Conflicts } from './MoveDialog'
 import { HistoryTable } from './HistoryTable'
 import { RackDialog } from './RackDialog'
-import { RackElevationSvg } from './RackElevationSvg'
+import { PlaceDeviceDialog } from './PlaceDeviceDialog'
+import { RackExplorer } from './RackExplorer'
 import { EnergyUsage } from '@/features/power/EnergyUsage'
 import { PowerHistory } from '@/features/power/PowerHistory'
 import { coverageText, wattsText } from '@/features/power/power'
 import { MONITOR_REFRESH_MS } from '@/features/monitoring/monitoring'
-import { LifecycleStatus, orNone, usePermission } from './shared'
+import { orNone, usePermission } from './shared'
 import { validateReservation, type FieldErrors, type ReservationFormValues } from './forms'
-
-type View = 'front' | 'rear' | 'both'
-const viewLabel: Record<View, string> = { front: 'Depan', rear: 'Belakang', both: 'Berdampingan' }
-
-function MoveLoader({ deviceId, onClose }: { deviceId: string; onClose: () => void }) {
-  const device = useQuery({ queryKey: ['device', deviceId], queryFn: () => api.device(deviceId) })
-  if (device.isError) return <Dialog open onOpenChange={open => { if (!open) onClose() }}><DialogContent className="overlay">
-    <DialogHeader><DialogTitle>Perangkat tidak dapat dimuat</DialogTitle><DialogDescription>{errorText(device.error)}</DialogDescription></DialogHeader>
-    <Button variant="outline" onClick={onClose}>Tutup</Button>
-  </DialogContent></Dialog>
-  if (!device.data) return null
-  return <MoveDialog device={device.data} onClose={onClose} />
-}
-
-function DeviceDrawer({ placement, canWrite, onMove, onClose }: { placement: ElevationPlacement; canWrite: boolean; onMove: () => void; onClose: () => void }) {
-  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-    <DialogContent className="overlay">
-      <DialogHeader>
-        <DialogTitle>{placement.device_name}</DialogTitle>
-        <DialogDescription>{placement.manufacturer_name} {placement.type_model}</DialogDescription>
-      </DialogHeader>
-      <dl className="facts">
-        <div><dt>Siklus hidup</dt><dd><LifecycleStatus value={placement.lifecycle} /></dd></div>
-        <div><dt>Kategori</dt><dd>{categoryLabel[placement.category] ?? placement.category}</dd></div>
-        <div><dt>Posisi</dt><dd>{unitRange(placement.start_u, placement.height_u)}</dd></div>
-        <div><dt>Sisi</dt><dd>{faceLabel[placement.face]}</dd></div>
-        <div><dt>Asset tag</dt><dd>{orNone(placement.asset_tag)}</dd></div>
-        <div><dt>Kesehatan</dt><dd>{orNone(null)}</dd></div>
-      </dl>
-      <div className="form-actions">
-        <Button asChild><Link to={`/infrastructure/devices/${placement.device_id}`}>Buka detail perangkat</Link></Button>
-        {canWrite && <Button variant="outline" onClick={onMove}>Pindahkan perangkat</Button>}
-        <Button variant="ghost" onClick={onClose}>Tutup</Button>
-      </div>
-    </DialogContent>
-  </Dialog>
-}
 
 function ReservationDialog({ rack, onClose }: { rack: Rack; onClose: () => void }) {
   const client = useQueryClient()
@@ -141,94 +106,57 @@ function useRackPower(rack: Pick<Rack, 'id' | 'site_id'> | undefined, enabled: b
     select: p => p.racks.find(r => r.id === rack?.id) ?? null })
 }
 
-function RackPowerFacts({ rack }: { rack: Rack }) {
-  const allowed = usePermission().can('monitoring.read', rack.site_id)
+/** Why the power value is what it is: coverage, or the reason there is none. */
+function powerNote(allowed: boolean, q: ReturnType<typeof useRackPower>): string {
+  if (!allowed) return 'Anda tidak punya izin melihat pemantauan di site ini.'
+  if (q.isPending) return 'Memuat daya…'
+  if (q.isError) return 'Daya tidak dapat dimuat.'
+  return q.data ? coverageText(q.data) : 'Belum ada server aktif di rack ini.'
+}
+
+function RackPowerTab({ rack, allowed }: { rack: Rack; allowed: boolean }) {
   const power = useRackPower(rack, allowed)
-  const group = power.data
-  const note = !allowed ? 'Anda tidak punya izin melihat pemantauan di site ini.' : power.isPending ? 'Memuat daya…' : power.isError ? 'Daya tidak dapat dimuat.'
-    : group ? `${coverageText(group)}. Hanya server; switch dan PDU tidak termasuk.` : 'Belum ada server aktif di rack ini.'
-  return <Section title="Daya">
-    <dl className="facts section-body">
-      <div><dt>Daya terpantau</dt><dd>{wattsText(group?.watts)}</dd></div>
-      <div><dt>Rating (manual)</dt><dd>{rack.rated_power_w === null ? orNone(null) : `${rack.rated_power_w} W`}</dd></div>
-    </dl>
-    <p className="field-hint section-body">{note} Rating diisi manual dan bukan hasil pengukuran.</p>
-  </Section>
-}
-
-function RackPowerTab({ rack }: { rack: Rack }) {
-  const power = useRackPower(rack, true)
   return <div className="stack">
-    <PowerHistory rackId={rack.id} current={power.data ?? undefined} title="Daya rack" link={false} />
-    <EnergyUsage rack={rack} />
+    <Section title="Daya" detail="Daya terpantau hanya menjumlahkan server; switch dan PDU tidak termasuk.">
+      <dl className="facts section-body">
+        <div><dt>Daya terpantau</dt><dd>{wattsText(power.data?.watts)}</dd></div>
+        <div><dt>Rating (manual)</dt><dd>{rack.rated_power_w === null ? orNone(null) : `${rack.rated_power_w} W`}</dd></div>
+      </dl>
+      <p className="field-hint section-body">{powerNote(allowed, power)}{allowed && power.isSuccess ? '.' : ''} Rating diisi manual dan bukan hasil pengukuran.</p>
+    </Section>
+    {allowed && <>
+      <PowerHistory rackId={rack.id} current={power.data ?? undefined} title="Riwayat daya rack" link={false} />
+      <EnergyUsage rack={rack} />
+    </>}
   </div>
 }
 
-function Elevation({ data, canWrite, onCreateReservation }: { data: RackElevation; canWrite: boolean; onCreateReservation: () => void }) {
-  const [view, setView] = useState<View>('front')
-  const [selected, setSelected] = useState<ElevationPlacement | null>(null)
-  const [moving, setMoving] = useState<string | null>(null)
-  const { rack, placements, reservations, non_rack_devices: nonRack, free_u } = data
-  const lanes = view === 'both' ? (['front', 'rear'] as const) : ([view] as const)
-  const sorted = [...placements].sort((a, b) => b.start_u - a.start_u)
-  return <div className="rack-layout">
-    <div className="stack">
-    <Section title="Elevasi rack" detail={`Nomor U dihitung ${rack.numbering === 'bottom_up' ? 'dari bawah' : 'dari atas'}. Pilih perangkat untuk melihat ringkasannya.`}>
-      <div className="section-body">
-        <div role="group" aria-label="Sisi rack" className="view-toggle">
-          {(Object.keys(viewLabel) as View[]).map(v => <Button key={v} size="sm" variant={view === v ? 'default' : 'outline'} aria-pressed={view === v} onClick={() => setView(v)}>{viewLabel[v]}</Button>)}
-        </div>
-        <ul className="elev-legend" aria-label="Keterangan elevasi">
-          <li><i className="sw sw-device" />Perangkat</li><li><i className="sw sw-reserved" />Dipesan</li><li><i className="sw sw-free" />Kosong</li><li><i className="sw sw-ghost" />Terisi di sisi lain</li>
-        </ul>
-        <div className={view === 'both' ? 'elev-grid elev-grid-both' : 'elev-grid'}>
-          {lanes.map(lane => <figure key={lane} className="elev-figure">
-            {view === 'both' && <figcaption>{lane === 'front' ? 'Depan' : 'Belakang'}</figcaption>}
-            <RackElevationSvg rack={rack} placements={placements} reservations={reservations} lane={lane} onSelect={setSelected} />
-          </figure>)}
-        </div>
-      </div>
-    </Section>
-    <Section title="Daftar penempatan" detail="Sama dengan gambar elevasi, dalam bentuk daftar untuk layar sempit dan pembaca layar.">
-      {!sorted.length ? <p className="empty">Belum ada perangkat di rack ini.</p> : <ul className="placement-list" aria-label="Penempatan perangkat">
-        {sorted.map(p => <li key={p.placement_id}><button type="button" onClick={() => setSelected(p)} aria-label={`Lihat ringkasan ${placementLabel(p)}`}>
-          <span><strong>{p.device_name}</strong><small className="block">{p.manufacturer_name} {p.type_model} · {lifecycleLabel[p.lifecycle] ?? p.lifecycle}</small></span>
-          <span className="nowrap">{unitRange(p.start_u, p.height_u)}<small className="block">{faceLabel[p.face]?.split(' ')[0]}</small></span>
-        </button></li>)}
-      </ul>}
-    </Section>
-    </div>
-    <div className="rack-side">
-      <Section title="Kapasitas">
-        <dl className="rack-metrics section-body">
-          <div><dt>Tinggi</dt><dd>{rack.height_u} U</dd></div>
-          <div><dt>Terpakai</dt><dd>{rack.used_u} U</dd></div>
-          <div><dt>Dipesan</dt><dd>{rack.reserved_u} U</dd></div>
-          <div><dt>Bebas di kedua sisi</dt><dd>{free_u} U</dd></div>
-        </dl>
-      </Section>
-      <RackPowerFacts rack={rack} />
-      <ReservationsPanel rackId={rack.id} items={reservations} canWrite={canWrite} onCreate={onCreateReservation} />
-      <Section title="Perangkat non-rack dan 0U" detail="Perangkat di site ini yang tidak memakai unit rack dan punya catatan pemasangan.">
-        {!nonRack.length ? <p className="empty">Tidak ada perangkat non-rack.</p> : <ul className="plain-list section-body" aria-label="Perangkat non-rack">
-          {nonRack.map(d => <li key={d.device_id}>
-            <Link className="row-link" to={`/infrastructure/devices/${d.device_id}`}><strong>{d.device_name}</strong>
-              <small>{d.manufacturer_name} {d.type_model} · {lifecycleLabel[d.lifecycle] ?? d.lifecycle}</small></Link>
-            <span className="muted">{orNone(d.mounting_note)}</span>
-          </li>)}
-        </ul>}
-      </Section>
-    </div>
-    {selected && !moving && <DeviceDrawer placement={selected} canWrite={canWrite} onClose={() => setSelected(null)} onMove={() => setMoving(selected.device_id)} />}
-    {moving && <MoveLoader deviceId={moving} onClose={() => { setMoving(null); setSelected(null) }} />}
-  </div>
+const percent = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 })
+
+function RackMetrics({ data, allowed }: { data: RackElevation; allowed: boolean }) {
+  const { rack, placements, free_u } = data
+  const power = useRackPower(rack, allowed)
+  const share = rack.used_u / rack.height_u * 100
+  const byState = Object.entries(lifecycleLabel).map(([k, label]) => [placements.filter(p => p.lifecycle === k).length, label.toLowerCase()] as const).filter(([n]) => n > 0)
+  return <Card className="stats" role="group" aria-label="Ringkasan rack">
+    <div className="stat"><span className="stat-label">Okupansi rack</span><strong>{percent.format(share)}%</strong>
+      <span className="rack-meter" aria-hidden="true"><i className={share >= 90 ? 'warning' : undefined} style={{ width: `${Math.min(100, share)}%` }} /></span>
+      <span className="stat-foot">{rack.used_u} dari {rack.height_u} U terisi</span></div>
+    <div className="stat"><span className="stat-label">Ruang tersedia</span><strong>{free_u} U</strong><span className="stat-foot">Bebas di kedua sisi</span><span className="stat-foot">{rack.reserved_u} U dipesan</span></div>
+    <div className="stat"><span className="stat-label">Perangkat</span><strong>{placements.length}</strong><span className="stat-foot">{byState.map(([n, l]) => `${n} ${l}`).join(' · ') || 'Belum ada perangkat'}</span></div>
+    <div className="stat"><span className="stat-label">Daya terpantau</span><strong>{wattsText(power.data?.watts)}</strong><span className="stat-foot">{powerNote(allowed, power)}</span></div>
+  </Card>
 }
+
+const tabs = ['overview', 'reservations', 'history', 'power']
 
 export function RackDetailPage() {
   const { rackId = '' } = useParams()
   const perm = usePermission()
-  const [tab, setTab] = useState('elevation')
+  const [params, setParams] = useSearchParams()
+  const tab = tabs.includes(params.get('tab') ?? '') ? params.get('tab')! : 'overview'
   const [editing, setEditing] = useState(false)
+  const [placing, setPlacing] = useState(false)
   const [reserving, setReserving] = useState(false)
   const elevation = useQuery({ queryKey: ['elevation', rackId], queryFn: () => api.elevation(rackId) })
   const history = useInfiniteQuery({
@@ -244,7 +172,9 @@ export function RackDetailPage() {
   const data = elevation.data
   const rack = data.rack
   const writable = perm.can('inventory.write', rack.site_id)
+  const usable = writable && rack.status === 'active'
   const monitor = perm.can('monitoring.read', rack.site_id)
+  const reserved = data.reservations.filter(r => r.status === 'active').length
 
   return <>
     <div className="page-header">
@@ -252,17 +182,28 @@ export function RackDetailPage() {
         <h1>Rack {rack.code}</h1>
         <p><span>{rack.name} · ruangan {rack.room_code} · {rack.height_u} U</span>{rack.status === 'archived' && <Status tone="unknown">Diarsipkan</Status>}</p>
       </div>
-      {writable && <div className="form-actions"><Button variant="outline" onClick={() => setEditing(true)}>Ubah rack</Button></div>}
+      {writable && <div className="form-actions">
+        <Button variant="outline" onClick={() => setEditing(true)}>Ubah rack</Button>
+        {usable && <Button onClick={() => setPlacing(true)}>Pasang perangkat</Button>}
+      </div>}
     </div>
-    <Tabs value={tab} onValueChange={setTab}>
-      <TabsList aria-label="Bagian rack"><TabsTrigger value="elevation">Elevasi</TabsTrigger>{monitor && <TabsTrigger value="power">Daya & energi</TabsTrigger>}<TabsTrigger value="history">Riwayat penempatan</TabsTrigger></TabsList>
-      <TabsContent value="elevation"><Elevation data={data} canWrite={writable && rack.status === 'active'} onCreateReservation={() => setReserving(true)} /></TabsContent>
-      {monitor && <TabsContent value="power"><RackPowerTab rack={rack} /></TabsContent>}
+    <RackMetrics data={data} allowed={monitor} />
+    <Tabs value={tab} onValueChange={v => setParams(v === 'overview' ? {} : { tab: v }, { replace: true })}>
+      <TabsList variant="line" className="tabs-line" aria-label="Bagian rack">
+        <TabsTrigger value="overview">Ringkasan</TabsTrigger>
+        <TabsTrigger value="reservations">Reservasi{reserved > 0 && ` (${reserved})`}</TabsTrigger>
+        <TabsTrigger value="history">Riwayat penempatan</TabsTrigger>
+        <TabsTrigger value="power">Daya & energi</TabsTrigger>
+      </TabsList>
+      <TabsContent value="overview"><RackExplorer key={rack.id} data={data} canWrite={usable} /></TabsContent>
+      <TabsContent value="reservations"><ReservationsPanel rackId={rack.id} items={data.reservations} canWrite={usable} onCreate={() => setReserving(true)} /></TabsContent>
       <TabsContent value="history"><Section title="Riwayat penempatan" detail="Pemasangan, pemindahan, dan pelepasan yang menyentuh rack ini, terbaru dulu.">
         <HistoryTable query={history} label="Riwayat penempatan rack" showDevice />
       </Section></TabsContent>
+      <TabsContent value="power"><RackPowerTab rack={rack} allowed={monitor} /></TabsContent>
     </Tabs>
     {editing && <RackDialog rack={rack} onClose={() => setEditing(false)} />}
+    {placing && <PlaceDeviceDialog rack={rack} onClose={() => setPlacing(false)} />}
     {reserving && <ReservationDialog rack={rack} onClose={() => setReserving(false)} />}
   </>
 }

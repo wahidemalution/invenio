@@ -37,11 +37,11 @@ function invalidateAll(client: ReturnType<typeof useQueryClient>) {
  * Place or move one device. Typing in the form runs a dry run (nothing is
  * saved); the move happens only when the user presses the confirm button.
  */
-export function MoveDialog({ device, onClose }: { device: Device; onClose: () => void }) {
+export function MoveDialog({ device, rackId = '', onClose }: { device: Device; rackId?: string; onClose: () => void }) {
   const client = useQueryClient()
   const moving = device.placement !== null
   const [form, setForm] = useState<PlacementFormValues>({
-    rack_id: device.placement?.rack_id ?? '', start_u: '', face: device.type_depth === 'full' ? 'full' : (device.placement?.face ?? 'full'), reason: ''
+    rack_id: device.placement?.rack_id ?? rackId, start_u: '', face: device.type_depth === 'full' ? 'full' : (device.placement?.face ?? 'full'), reason: ''
   })
   const [error, setError] = useState('')
   const racks = useQuery({
