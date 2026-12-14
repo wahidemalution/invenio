@@ -45,16 +45,21 @@ scripts/restore-drill.sh      # about one minute; the running stack is only read
 It restores the newest backup into the throwaway project `invenio-dcim-drill`,
 applies migrations, opens every secret with the keys, compares row counts,
 starts the API on it, and removes everything. Run it monthly and after every
-upgrade. If `backup_identity.txt` is no longer on the host, put the keys in a
-temporary directory and run it with `DRILL_KEYS=DIR`.
+upgrade. If `backup_identity.txt` is no longer on the host, put it and the three
+key files in a temporary directory and run it with `DRILL_KEYS=DIR`. The script
+removes its own copies, also when it fails; remove yours afterwards.
 
 ## Real restore
 
-Into an empty database only; the script refuses one that holds tables.
+Into an empty database only. The script refuses one that holds tables, before it
+stops anything.
 
 1. New machine or new volume: check out the same release, put the three key
    files in `.secrets/`, run `scripts/bootstrap.sh` (it keeps what is there).
 2. `scripts/restore.sh dcim-....dump.age backup_identity.txt`
+   It prints the SHA-256 of the file. A backup is encrypted but not signed, so
+   compare it with a value you kept elsewhere. If `FILE.sha256` lies beside the
+   file and differs, the script refuses.
 3. Read its report. `problems` must be empty and `secrets_failed` 0.
 4. Start the application as usual.
 

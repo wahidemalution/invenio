@@ -1,6 +1,6 @@
 # Permission matrix
 
-Generated from the database of schema 16 (`roles`, `role_permissions`).
+Read from the database of schema 18 (`roles`, `role_permissions`).
 A role is granted globally or per site. Everything not listed is denied, and a
 site outside the scope answers 404. Roles can be combined.
 

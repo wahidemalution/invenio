@@ -343,13 +343,20 @@ Corrective actions:
 | ID | Item | Status |
 |---|---|---|
 | W29 | Encrypted daily backup, restore into an empty database, restore drill, platform alerts, notifications by webhook and email (off until configured), page **Sistem**, runbooks (ADR-0013) | Done |
-| W30 | Load test with 500 and 1,000 mock BMCs, faults and failure injection: [load report](load-report.md) | @LOAD@ |
+| W30 | Load test with 500 and 1,000 mock BMCs, faults and failure injection: [load report](load-report.md) | Done: 500 and 1,000 mock BMCs polled on time; defaults fit about 150 servers |
 | W31 | [Security review](security-review.md), [permission matrix](permission-matrix.md), [compatibility matrix](compatibility-matrix.md) | Done; no hardware verified |
 | W32 | [Release and canary checklist](release-checklist.md), [deployment runbook](runbooks/deployment.md) | Written; the canary needs the owner |
 
 ## M8 test results (2026-12-14, actual)
 
-@RESULTS@
+| Command | Result |
+|---|---|
+| `scripts/test.sh` | pass: 171 top-level Go tests (0 skipped), 237 frontend tests, `govulncheck` and `npm audit` without findings |
+| `scripts/test-e2e.sh` | 67 of 67 passed in 18 min. Its images were built just before migration 00018; the changed query is covered by the integration tests, the load test and the demo |
+| `scripts/test-prod.sh` | 12 of 12 checks |
+| `scripts/restore-drill.sh` | passed in 32 s, also with the keys from a separate directory. Refused as intended: missing key, wrong SHA-256, live stack (left untouched) |
+| `scripts/load-test.sh` | [load report](load-report.md) |
+| Demo | rebuilt; 20 pages opened without console errors or overflow at 390 px |
 
 ## Next
 

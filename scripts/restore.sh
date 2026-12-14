@@ -24,7 +24,7 @@ export RESTORE_DIR="$work" HOST_UID="$(id -u)" HOST_GID="$(id -g)"
 export COMPOSE_FILE="${COMPOSE_FILE:-compose.yaml}:compose.restore.yaml"
 
 docker compose build -q backup migrate
-docker compose up -d --wait postgres
+docker compose up -d --wait --no-recreate postgres
 # Checked before anything stops, so a mistake on a live stack changes nothing.
 tables="$(docker compose exec -T postgres psql -U postgres -d dcim -XqAt -c "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")"
 [[ "$tables" == 0 ]] || { echo "refused: this database already holds $tables tables; restore only into an empty one" >&2; exit 1; }

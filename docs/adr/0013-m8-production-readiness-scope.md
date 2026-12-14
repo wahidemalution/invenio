@@ -49,6 +49,14 @@ must be able to check the result in the browser.
 8. **Load test** uses one mock container that answers for many addresses of
    198.18.0.0/15 (RFC 2544 benchmark range) on an internal Docker network.
 
+9. **A BMC password does not follow an address.** Changing the host or port
+   needs the username and password again; otherwise a credential manager could
+   have the stored password sent to a host of their choice. A new TLS setting on
+   the same address does not need it: abusing that takes a hostile device at the
+   BMC's own address, and the change is in the audit log.
+10. **Runtime roles cannot write** `goose_db_version` and `schema_identity`
+    (migration 00017).
+
 ## Deviations and gaps
 
 - No WAL archiving or point-in-time recovery; RPO is 24 h until the owner
