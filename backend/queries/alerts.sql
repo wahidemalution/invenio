@@ -196,7 +196,8 @@ SELECT count(*)::integer FROM devices WHERE site_id = sqlc.arg(site_id) AND id =
 -- name: DevicePowerRows :many
 SELECT d.id AS device_id, d.site_id, s.name AS site_name, COALESCE(rp.rack_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS rack_id, COALESCE(rk.name, '')::text AS rack_name,
   (e.id IS NOT NULL AND e.status = 'ready' AND e.monitoring_enabled AND e.archived_at IS NULL)::boolean AS monitored,
-  lp.value, COALESCE(lp.sample_at, 'epoch'::timestamptz)::timestamptz AS sample_at
+  lp.value, COALESCE(lp.sample_at, 'epoch'::timestamptz)::timestamptz AS sample_at,
+  la.value AS amps, COALESCE(la.sample_at, 'epoch'::timestamptz)::timestamptz AS amps_at
 FROM devices d
 JOIN sites s ON s.id = d.site_id
 JOIN device_types dt ON dt.id = d.type_id
@@ -209,7 +210,14 @@ LEFT JOIN LATERAL (
     AND m.sample_at > now() - interval '1 hour'
   ORDER BY m.sample_at DESC LIMIT 1
 ) lp ON true
+LEFT JOIN LATERAL (
+  SELECT m.value, m.sample_at FROM metric_samples m
+  WHERE m.endpoint_id = e.id AND m.metric_key = 'current_a' AND m.scope = '' AND m.quality = 'ok'
+    AND m.sample_at > now() - interval '1 hour'
+  ORDER BY m.sample_at DESC LIMIT 1
+) la ON true
 WHERE d.archived_at IS NULL AND dt.category = 'server'
+  AND (sqlc.narg(rack_id)::uuid IS NULL OR rp.rack_id = sqlc.narg(rack_id))
   AND (sqlc.arg(all_sites)::boolean OR d.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
   AND (sqlc.narg(site_id)::uuid IS NULL OR d.site_id = sqlc.narg(site_id))
 ORDER BY s.name, rk.name NULLS LAST, d.id;
@@ -237,7 +245,7 @@ FROM (
   SELECT m.metric_key, m.scope, m.role, m.unit FROM metric_samples m
   WHERE m.endpoint_id = $1 AND m.sample_at > now() - interval '24 hours'
   UNION
-  SELECT r.metric_key, r.scope, NULL::text, CASE r.metric_key WHEN 'power_consumed_w' THEN 'W' WHEN 'temperature_c' THEN 'Cel' WHEN 'fan_rpm' THEN 'RPM' ELSE '%' END
+  SELECT r.metric_key, r.scope, NULL::text, CASE r.metric_key WHEN 'power_consumed_w' THEN 'W' WHEN 'current_a' THEN 'A' WHEN 'temperature_c' THEN 'Cel' WHEN 'fan_rpm' THEN 'RPM' ELSE '%' END
   FROM metric_rollups r WHERE r.endpoint_id = $1 AND r.resolution = '1h' AND r.bucket_start > now() - interval '30 days'
 ) x
 ORDER BY x.metric_key, x.scope, x.role NULLS LAST;

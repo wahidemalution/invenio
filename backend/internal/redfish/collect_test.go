@@ -292,3 +292,68 @@ func TestEventsNewestKeptWhenLogNewestFirst(t *testing.T) {
 		t.Fatalf("kept %d events; newest present=%v oldest present=%v", len(o.Events), ids["250"], ids["1"])
 	}
 }
+
+// ADR-0011: per-supply input current and the server total, from the Dell
+// sensor (iDRAC9) or the standard metrics; nothing is derived from watts.
+func TestInputCurrent(t *testing.T) {
+	for _, c := range []struct {
+		fixture, sys, ps1, ps2 string
+		one, two, total        float64
+	}{
+		{"dell-idrac9", dellSys, "PS1 Current 1", "PS2 Current 2", 0.5, 0.4, 0.9},
+		{"generic", genericSys, "PSU 1", "PSU 2", 0.46, 0.46, 0.92},
+	} {
+		o := collect(t, newMock(t, c.fixture), c.sys, redfish.GroupTelemetry)
+		for scope, want := range map[string]float64{c.ps1: c.one, c.ps2: c.two, "": c.total} {
+			if s := sample(o, "current_a", scope); s == nil || s.Value == nil || *s.Value != want || s.Unit != "A" || s.Quality != "ok" {
+				t.Errorf("%s %q: %+v, want %v A", c.fixture, scope, s, want)
+			}
+		}
+		if p := sample(o, "power_consumed_w", ""); p == nil || *p.Value != 212 || o.Completeness != "complete" {
+			t.Errorf("%s: watts %+v, %s", c.fixture, p, o.Completeness)
+		}
+	}
+	o := collect(t, newMock(t, "dell-idrac8"), dellSys, redfish.GroupTelemetry)
+	for _, s := range o.Samples {
+		if s.Key == "current_a" || (s.Value != nil && *s.Value == 900) {
+			t.Errorf("iDRAC8 reports no current and 900 W is a rating: %+v", s)
+		}
+	}
+	if o.Completeness != "complete" {
+		t.Errorf("a BMC without current sensors is complete, got %s", o.Completeness)
+	}
+}
+
+func TestInputCurrentPartial(t *testing.T) {
+	const ps2 = "/redfish/v1/Systems/System.Embedded.1/Oem/Dell/DellPSNumericSensors/iDRAC.Embedded.1_0x23_PS2Current2"
+	for name, change := range map[string]func(m map[string]any){
+		"no reading": func(m map[string]any) { m["CurrentReading"] = nil },
+		"no scale":   func(m map[string]any) { delete(m, "UnitModifier") },
+		"not ampere": func(m map[string]any) { m["ReadingUnits"] = "Watts" },
+		"impossible": func(m map[string]any) { m["CurrentReading"] = -3 },
+	} {
+		s := newMock(t, "dell-idrac9")
+		r := s.Resource(ps2)
+		change(r)
+		s.Set(ps2, r)
+		o := collect(t, s, dellSys, redfish.GroupTelemetry)
+		if one := sample(o, "current_a", "PS1 Current 1"); one == nil || *one.Value != 0.5 {
+			t.Errorf("%s: the other supply is lost: %+v", name, one)
+		}
+		if two := sample(o, "current_a", "PS2 Current 2"); two != nil && two.Quality == "ok" {
+			t.Errorf("%s: stored %+v", name, two)
+		}
+		if tot := sample(o, "current_a", ""); tot != nil {
+			t.Errorf("%s: a partial sum looks like the server total: %+v", name, tot)
+		}
+	}
+	// An empty bay is not a missing reading.
+	s := newMock(t, "dell-idrac9")
+	const power = "/redfish/v1/Chassis/System.Embedded.1/Power"
+	p := s.Resource(power)
+	p["PowerSupplies"].([]any)[1].(map[string]any)["Status"] = map[string]any{"State": "Absent"}
+	s.Set(power, p)
+	if tot := sample(collect(t, s, dellSys, redfish.GroupTelemetry), "current_a", ""); tot == nil || *tot.Value != 0.5 {
+		t.Errorf("one installed supply: %+v", tot)
+	}
+}

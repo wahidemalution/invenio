@@ -72,9 +72,11 @@
    "PowerSupplies": [
     {
      "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Power#/PowerSupplies/0",
+     "LineInputVoltage": 230,
      "MemberId": "0",
      "Name": "PSU 1",
      "PowerCapacityWatts": 750,
+     "PowerInputWatts": 900,
      "SerialNumber": "SYNTH-PSU-0",
      "Status": {
       "Health": "OK",
@@ -83,9 +85,11 @@
     },
     {
      "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Power#/PowerSupplies/1",
+     "LineInputVoltage": 230,
      "MemberId": "1",
      "Name": "PSU 2",
      "PowerCapacityWatts": 750,
+     "PowerInputWatts": 900,
      "SerialNumber": "SYNTH-PSU-1",
      "Status": {
       "Health": "OK",

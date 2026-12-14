@@ -59,7 +59,19 @@ def system(base, sid, serial, sku, model, manuf, uuid, logs=True, storage="Stora
                             for i, c, sev, mid, msg in entries]}
     return r
 
-def chassis(base, cid, legacy):
+def dell_supplies(base, c):
+    """iDRAC9 shape: each supply links to an OEM current sensor (tenths of an ampere)."""
+    r, psus = {}, []
+    for i, tenths in enumerate((5, 4)):
+        sensor = f"{base}/Systems/System.Embedded.1/Oem/Dell/DellPSNumericSensors/iDRAC.Embedded.1_0x23_PS{i+1}Current{i+1}"
+        psus.append({"@odata.id": c+"/Power#/PowerSupplies/%d" % i, "MemberId": str(i), "Name": "PS%d Status" % (i + 1), "SerialNumber": "SYNTH-PSU-%d" % i,
+                     "LineInputVoltage": 230, "Status": {"State": "Enabled", "Health": "OK"},
+                     "Oem": {"Dell": {"DellPowerSupply": {"Links": {"DellPSNumericSensorCollection": [ref(sensor)]}}}}})
+        r[sensor] = {"@odata.id": sensor, "ElementName": "PS%d Current %d" % (i + 1, i + 1), "CurrentReading": tenths, "UnitModifier": -1, "ReadingUnits": "Amps", "EnabledState": "Enabled"}
+    r[c+"/Power"] = {"@odata.id": c+"/Power", "PowerControl": [{"PowerConsumedWatts": 212}], "PowerSupplies": psus}
+    return r
+
+def chassis(base, cid, legacy, amps=None):
     c = f"{base}/Chassis/{cid}"
     d = {"@odata.id": c, "Id": cid, "Name": "Chassis", "ChassisType": "RackMount", "Status": {"State": "Enabled", "Health": "OK"}}
     r = {}
@@ -67,7 +79,9 @@ def chassis(base, cid, legacy):
         d["Power"] = ref(c+"/Power"); d["Thermal"] = ref(c+"/Thermal")
         r[c+"/Power"] = {"@odata.id": c+"/Power",
                          "PowerSupplies": [{"@odata.id": c+"/Power#/PowerSupplies/%d" % i, "MemberId": str(i), "Name": "PSU %d" % (i + 1),
-                                            "SerialNumber": "SYNTH-PSU-%d" % i, "PowerCapacityWatts": 750, "Status": {"State": "Enabled", "Health": "OK"}} for i in range(2)],
+                                            "SerialNumber": "SYNTH-PSU-%d" % i, "PowerCapacityWatts": 750, "LineInputVoltage": 230,
+                                            "PowerInputWatts": 900,  # a rating on real iDRAC8, not a measurement (ADR-0011)
+                                            "Status": {"State": "Enabled", "Health": "OK"}} for i in range(2)],
                          "PowerControl": [{"@odata.id": c+"/Power#/PowerControl/0", "PowerConsumedWatts": 212}]}
         r[c+"/Thermal"] = {"@odata.id": c+"/Thermal",
                            "Temperatures": [{"@odata.id": c+"/Thermal#/Temperatures/0", "MemberId": "0", "Name": "System Board Inlet Temp", "PhysicalContext": "Intake", "ReadingCelsius": 23},
@@ -84,6 +98,12 @@ def chassis(base, cid, legacy):
         for i, u in enumerate(psus):
             r[u] = {"@odata.id": u, "Id": str(i), "Name": "PSU %d" % (i + 1), "SerialNumber": "SYNTH-PSU-%d" % i, "PowerCapacityWatts": 750,
                     "Status": {"State": "Enabled", "Health": "OK"}}
+            if amps == "standard":
+                r[u]["Metrics"] = ref(u+"/Metrics")
+                r[u+"/Metrics"] = {"@odata.id": u+"/Metrics", "InputCurrentAmps": {"Reading": 0.46}, "InputVoltage": {"Reading": 230}}
+        if amps == "dell":
+            d["Power"] = ref(c+"/Power")
+            r.update(dell_supplies(base, c))
         fans = [c+"/ThermalSubsystem/Fans/%d" % i for i in range(2)]
         r[c+"/ThermalSubsystem"] = {"@odata.id": c+"/ThermalSubsystem", "Fans": ref(c+"/ThermalSubsystem/Fans"), "ThermalMetrics": ref(c+"/ThermalSubsystem/ThermalMetrics")}
         r[c+"/ThermalSubsystem/Fans"] = coll(c+"/ThermalSubsystem/Fans", fans, "Fans")
@@ -100,7 +120,7 @@ def manager(base, mid, fw):
     m = f"{base}/Managers/{mid}"
     return {m: {"@odata.id": m, "Id": mid, "Name": "Manager", "ManagerType": "BMC", "FirmwareVersion": fw, "Status": {"State": "Enabled", "Health": "OK"}}}
 
-def tree(name, root_extra, systems, chassis_ids, legacy, mgr_id, fw, sys_res, update=True):
+def tree(name, root_extra, systems, chassis_ids, legacy, mgr_id, fw, sys_res, update=True, amps=None):
     b = "/redfish/v1"
     r = {}
     root = {"@odata.id": b, "@odata.type": "#ServiceRoot.v1_5_0.ServiceRoot", "Id": "RootService", "Name": "Root Service", "RedfishVersion": "1.6.0",
@@ -113,7 +133,7 @@ def tree(name, root_extra, systems, chassis_ids, legacy, mgr_id, fw, sys_res, up
     r[b+"/Systems"] = coll(b+"/Systems", [f"{b}/Systems/{s}" for s in systems], "Systems")
     r[b+"/Chassis"] = coll(b+"/Chassis", [f"{b}/Chassis/{c}" for c in chassis_ids], "Chassis")
     r[b+"/Managers"] = coll(b+"/Managers", [f"{b}/Managers/{mgr_id}"], "Managers")
-    for c in chassis_ids: r.update(chassis(b, c, legacy))
+    for c in chassis_ids: r.update(chassis(b, c, legacy, amps))
     r.update(manager(b, mgr_id, fw))
     r.update(sys_res)
     if update:
@@ -124,13 +144,13 @@ def tree(name, root_extra, systems, chassis_ids, legacy, mgr_id, fw, sys_res, up
 
 b = "/redfish/v1"
 tree("generic", {"Vendor": "Synthetic"}, ["1"], ["1"], False, "1", "1.00.00",
-     system(b, "1", "SYNTH-0001", None, "Generic Server", "Synthetic", "00000000-0000-4000-8000-000000000001", logs=False))
+     system(b, "1", "SYNTH-0001", None, "Generic Server", "Synthetic", "00000000-0000-4000-8000-000000000001", logs=False), amps="standard")
 tree("dell-idrac8", {"Oem": {"Dell": {"@odata.type": "#DellServiceRoot.v1_0_0.ServiceRootSummary", "ServiceTag": "SYNTH8A"}}},
      ["System.Embedded.1"], ["System.Embedded.1"], True, "iDRAC.Embedded.1", "2.70.70.70",
      system(b, "System.Embedded.1", "SYNTH-0008", "SYNTH8A", "PowerEdge R630", "Dell Inc.", "00000000-0000-4000-8000-000000000008", storage="SimpleStorage"), update=True)
 tree("dell-idrac9", {"Vendor": "Dell", "Oem": {"Dell": {"@odata.type": "#DellServiceRoot.v1_0_0.DellServiceRoot", "ServiceTag": "SYNTH9A"}}},
      ["System.Embedded.1"], ["System.Embedded.1"], False, "iDRAC.Embedded.1", "7.00.00.00",
-     system(b, "System.Embedded.1", "SYNTH-0009", "SYNTH9A", "PowerEdge R750", "Dell Inc.", "00000000-0000-4000-8000-000000000009"))
+     system(b, "System.Embedded.1", "SYNTH-0009", "SYNTH9A", "PowerEdge R750", "Dell Inc.", "00000000-0000-4000-8000-000000000009"), amps="dell")
 ms = {}
 ms.update(system(b, "sys-a", "SYNTH-000A", None, "Blade A", "Synthetic", "00000000-0000-4000-8000-00000000000a", chassis_id="enclosure"))
 ms.update(system(b, "sys-b", "SYNTH-000B", None, "Blade B", "Synthetic", "00000000-0000-4000-8000-00000000000b", chassis_id="enclosure"))

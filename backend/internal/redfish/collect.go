@@ -47,7 +47,7 @@ type HostState struct {
 }
 
 type Sample struct {
-	Key     string // power_consumed_w, temperature_c, fan_rpm, fan_percent
+	Key     string // power_consumed_w, current_a, temperature_c, fan_rpm, fan_percent
 	Scope   string // "" for the device aggregate, else sensor or fan name
 	Role    *string
 	Value   *float64
@@ -317,6 +317,9 @@ func (k *collector) telemetry(ctx context.Context, chassis []chassisRes, missing
 			}
 		}
 	}
+	if err := k.inputCurrent(ctx, chassis); err != nil {
+		return err
+	}
 	// "Unsupported" only when every chassis was read and none offers a
 	// source; an unreadable chassis leaves the result to the error count.
 	if !sawSource && missing == 0 {
@@ -423,6 +426,8 @@ func plausible(unit string, v float64) bool {
 		return v > -60 && v < 200
 	case "RPM":
 		return v >= 0 && v < 100000
+	case "A":
+		return v >= 0 && v < 1000
 	case "%":
 		return v >= 0 && v <= 100
 	}

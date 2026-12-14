@@ -2955,14 +2955,14 @@ export interface components {
         };
         Reading: {
             /** @enum {string} */
-            key: "power_consumed_w" | "temperature_c" | "fan_rpm" | "fan_percent";
+            key: "power_consumed_w" | "current_a" | "temperature_c" | "fan_rpm" | "fan_percent";
             scope: string;
             /** @enum {string|null} */
             role: "inlet" | "exhaust" | "cpu" | "other" | null;
             /** @description null when the BMC gave an unusable value. */
             value: number | null;
             /** @enum {string} */
-            unit: "W" | "Cel" | "RPM" | "%";
+            unit: "W" | "A" | "Cel" | "RPM" | "%";
             /** @enum {string} */
             quality: "ok" | "invalid";
             /** Format: date-time */
@@ -3167,7 +3167,7 @@ export interface components {
             reason: string;
         };
         /** @enum {string} */
-        MetricKey: "power_consumed_w" | "temperature_c" | "fan_rpm" | "fan_percent";
+        MetricKey: "power_consumed_w" | "current_a" | "temperature_c" | "fan_rpm" | "fan_percent";
         /**
          * @default 24h
          * @enum {string}
@@ -3223,6 +3223,10 @@ export interface components {
             monitored: number;
             /** @description Active servers in scope. */
             total: number;
+            /** @description Sum of fresh measured input current in ampere; null when no server reports it. Never derived from watts. */
+            amps: number | null;
+            /** @description Servers included in amps. */
+            amps_fresh: number;
         };
         PowerSummary: {
             total: components["schemas"]["PowerGroup"];
@@ -3231,6 +3235,13 @@ export interface components {
                 /** Format: uuid */
                 site_id: string;
             })[];
+            /** @description Servers of the requested rack; null without rack_id. */
+            devices: {
+                /** Format: uuid */
+                device_id: string;
+                watts: number | null;
+                amps: number | null;
+            }[] | null;
         };
         PowerHistory: {
             /** @enum {string} */
@@ -6107,6 +6118,8 @@ export interface operations {
         parameters: {
             query?: {
                 site_id?: string;
+                /** @description Only the servers of one rack; also fills devices. */
+                rack_id?: string;
             };
             header?: never;
             path?: never;

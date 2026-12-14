@@ -485,7 +485,8 @@ func (q *Queries) CountSiteDevices(ctx context.Context, arg CountSiteDevicesPara
 const devicePowerRows = `-- name: DevicePowerRows :many
 SELECT d.id AS device_id, d.site_id, s.name AS site_name, COALESCE(rp.rack_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS rack_id, COALESCE(rk.name, '')::text AS rack_name,
   (e.id IS NOT NULL AND e.status = 'ready' AND e.monitoring_enabled AND e.archived_at IS NULL)::boolean AS monitored,
-  lp.value, COALESCE(lp.sample_at, 'epoch'::timestamptz)::timestamptz AS sample_at
+  lp.value, COALESCE(lp.sample_at, 'epoch'::timestamptz)::timestamptz AS sample_at,
+  la.value AS amps, COALESCE(la.sample_at, 'epoch'::timestamptz)::timestamptz AS amps_at
 FROM devices d
 JOIN sites s ON s.id = d.site_id
 JOIN device_types dt ON dt.id = d.type_id
@@ -498,13 +499,21 @@ LEFT JOIN LATERAL (
     AND m.sample_at > now() - interval '1 hour'
   ORDER BY m.sample_at DESC LIMIT 1
 ) lp ON true
+LEFT JOIN LATERAL (
+  SELECT m.value, m.sample_at FROM metric_samples m
+  WHERE m.endpoint_id = e.id AND m.metric_key = 'current_a' AND m.scope = '' AND m.quality = 'ok'
+    AND m.sample_at > now() - interval '1 hour'
+  ORDER BY m.sample_at DESC LIMIT 1
+) la ON true
 WHERE d.archived_at IS NULL AND dt.category = 'server'
-  AND ($1::boolean OR d.site_id = ANY($2::uuid[]))
-  AND ($3::uuid IS NULL OR d.site_id = $3)
+  AND ($1::uuid IS NULL OR rp.rack_id = $1)
+  AND ($2::boolean OR d.site_id = ANY($3::uuid[]))
+  AND ($4::uuid IS NULL OR d.site_id = $4)
 ORDER BY s.name, rk.name NULLS LAST, d.id
 `
 
 type DevicePowerRowsParams struct {
+	RackID   *uuid.UUID  `json:"rack_id"`
 	AllSites bool        `json:"all_sites"`
 	SiteIds  []uuid.UUID `json:"site_ids"`
 	SiteID   *uuid.UUID  `json:"site_id"`
@@ -519,13 +528,20 @@ type DevicePowerRowsRow struct {
 	Monitored bool      `json:"monitored"`
 	Value     *float64  `json:"value"`
 	SampleAt  time.Time `json:"sample_at"`
+	Amps      *float64  `json:"amps"`
+	AmpsAt    time.Time `json:"amps_at"`
 }
 
 // Latest device-aggregate power reading of every server in scope, one per
 // device, with whether it is monitored (T36). No rack: nil uuid; no
 // reading: value NULL (sample_at is then meaningless).
 func (q *Queries) DevicePowerRows(ctx context.Context, arg DevicePowerRowsParams) ([]DevicePowerRowsRow, error) {
-	rows, err := q.db.Query(ctx, devicePowerRows, arg.AllSites, arg.SiteIds, arg.SiteID)
+	rows, err := q.db.Query(ctx, devicePowerRows,
+		arg.RackID,
+		arg.AllSites,
+		arg.SiteIds,
+		arg.SiteID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -542,6 +558,8 @@ func (q *Queries) DevicePowerRows(ctx context.Context, arg DevicePowerRowsParams
 			&i.Monitored,
 			&i.Value,
 			&i.SampleAt,
+			&i.Amps,
+			&i.AmpsAt,
 		); err != nil {
 			return nil, err
 		}
@@ -559,7 +577,7 @@ FROM (
   SELECT m.metric_key, m.scope, m.role, m.unit FROM metric_samples m
   WHERE m.endpoint_id = $1 AND m.sample_at > now() - interval '24 hours'
   UNION
-  SELECT r.metric_key, r.scope, NULL::text, CASE r.metric_key WHEN 'power_consumed_w' THEN 'W' WHEN 'temperature_c' THEN 'Cel' WHEN 'fan_rpm' THEN 'RPM' ELSE '%' END
+  SELECT r.metric_key, r.scope, NULL::text, CASE r.metric_key WHEN 'power_consumed_w' THEN 'W' WHEN 'current_a' THEN 'A' WHEN 'temperature_c' THEN 'Cel' WHEN 'fan_rpm' THEN 'RPM' ELSE '%' END
   FROM metric_rollups r WHERE r.endpoint_id = $1 AND r.resolution = '1h' AND r.bucket_start > now() - interval '30 days'
 ) x
 ORDER BY x.metric_key, x.scope, x.role NULLS LAST

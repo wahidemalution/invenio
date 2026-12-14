@@ -1716,6 +1716,7 @@ paths:
       summary: Monitored server power per site and rack, from fresh device readings only, with coverage.
       parameters:
         - { name: site_id, in: query, schema: { type: string, format: uuid } }
+        - { name: rack_id, in: query, schema: { type: string, format: uuid }, description: Only the servers of one rack; also fills devices. }
       responses:
         '200':
           description: OK.
@@ -3224,11 +3225,11 @@ components:
       type: object
       required: [key, scope, role, value, unit, quality, sample_at, freshness]
       properties:
-        key: { type: string, enum: [power_consumed_w, temperature_c, fan_rpm, fan_percent] }
+        key: { type: string, enum: [power_consumed_w, current_a, temperature_c, fan_rpm, fan_percent] }
         scope: { type: string }
         role: { type: [string, 'null'], enum: [inlet, exhaust, cpu, other, null] }
         value: { type: [number, 'null'], description: null when the BMC gave an unusable value. }
-        unit: { type: string, enum: [W, Cel, RPM, '%'] }
+        unit: { type: string, enum: [W, A, Cel, RPM, '%'] }
         quality: { type: string, enum: [ok, invalid] }
         sample_at: { type: string, format: date-time }
         freshness: { $ref: '#/components/schemas/Freshness' }
@@ -3414,7 +3415,7 @@ components:
         starts_at: { type: string, format: date-time }
         ends_at: { type: string, format: date-time, description: After starts_at, at most 14 days later, in the future. }
         reason: { type: string, minLength: 3, maxLength: 500 }
-    MetricKey: { type: string, enum: [power_consumed_w, temperature_c, fan_rpm, fan_percent] }
+    MetricKey: { type: string, enum: [power_consumed_w, current_a, temperature_c, fan_rpm, fan_percent] }
     MetricRange: { type: string, enum: ['1h', '6h', '24h', '7d', '30d'], default: '24h' }
     MetricBucket:
       type: object
@@ -3459,7 +3460,7 @@ components:
         series: { type: array, items: { $ref: '#/components/schemas/SeriesInfo' } }
     PowerGroup:
       type: object
-      required: [id, name, watts, fresh, monitored, total]
+      required: [id, name, watts, fresh, monitored, total, amps, amps_fresh]
       properties:
         id: { type: [string, 'null'], format: uuid }
         name: { type: string }
@@ -3467,13 +3468,25 @@ components:
         fresh: { type: integer }
         monitored: { type: integer }
         total: { type: integer, description: Active servers in scope. }
+        amps: { type: [number, 'null'], description: Sum of fresh measured input current in ampere; null when no server reports it. Never derived from watts. }
+        amps_fresh: { type: integer, description: Servers included in amps. }
     PowerSummary:
       type: object
-      required: [total, sites, racks]
+      required: [total, sites, racks, devices]
       properties:
         total: { $ref: '#/components/schemas/PowerGroup' }
         sites: { type: array, items: { $ref: '#/components/schemas/PowerGroup' } }
         racks: { type: array, items: { allOf: [{ $ref: '#/components/schemas/PowerGroup' }, { type: object, required: [site_id], properties: { site_id: { type: string, format: uuid } } }] } }
+        devices:
+          type: [array, 'null']
+          description: Servers of the requested rack; null without rack_id.
+          items:
+            type: object
+            required: [device_id, watts, amps]
+            properties:
+              device_id: { type: string, format: uuid }
+              watts: { type: [number, 'null'] }
+              amps: { type: [number, 'null'] }
     PowerHistory:
       type: object
       required: [range, resolution, bucket_seconds, from, to, buckets, kwh]

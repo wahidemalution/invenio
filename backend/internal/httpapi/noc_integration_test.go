@@ -211,19 +211,40 @@ func TestSitePowerCoverage(t *testing.T) {
 	e := setup(t)
 	admin := e.bootstrap()
 	l := e.bmcLab(admin, "PWR1")
-	_, ep1 := e.monitoredDevice(admin, l, "srv-pw1", "192.0.2.75")
+	dev1, ep1 := e.monitoredDevice(admin, l, "srv-pw1", "192.0.2.75")
 	_, ep2 := e.monitoredDevice(admin, l, "srv-pw2", "192.0.2.76")
 	admin.device(l.lab, l.server, "srv-pw3") // not monitored
 	admin.device(l.lab, l.server, "srv-pw4")
 	e.exec(`INSERT INTO metric_samples (endpoint_id, site_id, metric_key, scope, value, unit, quality, source_path, sample_at, generation) VALUES
 		($1, $3, 'power_consumed_w', '', 300, 'W', 'ok', '/p', now() - interval '30 seconds', 1),
 		($1, $3, 'power_consumed_w', 'PSU1', 150, 'W', 'ok', '/p', now() - interval '30 seconds', 1),
+		($1, $3, 'current_a', '', 1.2, 'A', 'ok', '/p', now() - interval '30 seconds', 1),
+		($1, $3, 'current_a', 'PS1', 0.6, 'A', 'ok', '/p', now() - interval '30 seconds', 1),
+		($2, $3, 'current_a', '', 2, 'A', 'ok', '/p', now() - interval '50 minutes', 1),
 		($2, $3, 'power_consumed_w', '', 500, 'W', 'ok', '/p', now() - interval '50 minutes', 1)`, ep1, ep2, l.site)
 	r := admin.do("GET", "/monitoring/power", nil)
 	expect(t, r, 200, "")
 	tot := r.body["total"].(map[string]any)
 	if tot["watts"].(float64) != 300 || tot["fresh"].(float64) != 1 || tot["monitored"].(float64) != 2 || tot["total"].(float64) != 4 {
 		t.Fatalf("total %v", tot)
+	}
+	if tot["amps"].(float64) != 1.2 || tot["amps_fresh"].(float64) != 1 {
+		t.Fatalf("current: one fresh server aggregate, got %v", tot)
+	}
+	if d := r.body["devices"]; d != nil {
+		t.Fatalf("devices only for one rack: %v", d)
+	}
+	row := admin.do("GET", "/devices/"+dev1, nil)
+	expect(t, row, 200, "")
+	expect(t, admin.do("POST", "/devices/"+dev1+"/placements", map[string]any{"rack_id": l.rack, "start_u": 1, "row_version": row.body["row_version"], "reason": "uji"}), 200, "")
+	r = admin.do("GET", "/monitoring/power?rack_id="+l.rack, nil)
+	expect(t, r, 200, "")
+	devs := r.body["devices"].([]any)
+	if d := devs[0].(map[string]any); len(devs) != 1 || d["device_id"] != dev1 || d["watts"].(float64) != 300 || d["amps"].(float64) != 1.2 || r.body["total"].(map[string]any)["total"].(float64) != 1 {
+		t.Fatalf("rack power %s", r.raw)
+	}
+	if m := admin.do("GET", "/devices/"+dev1+"/metrics?key=current_a&range=1h", nil); m.body["unit"] != "A" || len(m.body["buckets"].([]any)) != 1 {
+		t.Fatalf("current history %s", m.raw)
 	}
 	r = admin.do("GET", "/overview?site_id="+l.site, nil)
 	if p := r.body["power"].(map[string]any); p["watts"].(float64) != 300 || p["fresh"].(float64) != 1 {
@@ -233,6 +254,9 @@ func TestSitePowerCoverage(t *testing.T) {
 	r = admin.do("GET", "/monitoring/power", nil)
 	if tot := r.body["total"].(map[string]any); tot["watts"] != nil || tot["fresh"].(float64) != 0 {
 		t.Fatalf("no fresh reading must be null: %v", tot)
+	}
+	if tot := r.body["total"].(map[string]any); tot["amps"] != nil || tot["amps_fresh"].(float64) != 0 {
+		t.Fatalf("no fresh current must be null: %v", tot)
 	}
 }
 

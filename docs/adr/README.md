@@ -17,5 +17,6 @@ here **before** it is implemented.
 | [0008](0008-m5-monitoring-engine-scope.md) | M5 monitoring engine: schedules, snapshots, components, samples | Accepted (deviation) |
 | [0009](0009-m6-noc-operations-scope.md) | M6 NOC operations: alerts, maintenance, charts, live updates | Accepted (deviation) |
 | [0010](0010-energy-ledger-and-reports.md) | Permanent energy ledger, usage reports, fleet power history | Accepted |
+| [0011](0011-measured-input-current.md) | Measured input current (ampere) per power supply | Accepted |
 
 Template: Context, Options, Decision, Consequences.

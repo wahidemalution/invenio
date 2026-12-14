@@ -54,6 +54,9 @@
    },
    "Id": "System.Embedded.1",
    "Name": "Chassis",
+   "Power": {
+    "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Power"
+   },
    "PowerSubsystem": {
     "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem"
    },
@@ -71,6 +74,64 @@
     "DataSourceUri": "/redfish/v1/Chassis/System.Embedded.1/Sensors/PowerConsumption",
     "Reading": 212
    }
+  },
+  "/redfish/v1/Chassis/System.Embedded.1/Power": {
+   "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Power",
+   "PowerControl": [
+    {
+     "PowerConsumedWatts": 212
+    }
+   ],
+   "PowerSupplies": [
+    {
+     "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Power#/PowerSupplies/0",
+     "LineInputVoltage": 230,
+     "MemberId": "0",
+     "Name": "PS1 Status",
+     "Oem": {
+      "Dell": {
+       "DellPowerSupply": {
+        "Links": {
+         "DellPSNumericSensorCollection": [
+          {
+           "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Oem/Dell/DellPSNumericSensors/iDRAC.Embedded.1_0x23_PS1Current1"
+          }
+         ]
+        }
+       }
+      }
+     },
+     "SerialNumber": "SYNTH-PSU-0",
+     "Status": {
+      "Health": "OK",
+      "State": "Enabled"
+     }
+    },
+    {
+     "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Power#/PowerSupplies/1",
+     "LineInputVoltage": 230,
+     "MemberId": "1",
+     "Name": "PS2 Status",
+     "Oem": {
+      "Dell": {
+       "DellPowerSupply": {
+        "Links": {
+         "DellPSNumericSensorCollection": [
+          {
+           "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Oem/Dell/DellPSNumericSensors/iDRAC.Embedded.1_0x23_PS2Current2"
+          }
+         ]
+        }
+       }
+      }
+     },
+     "SerialNumber": "SYNTH-PSU-1",
+     "Status": {
+      "Health": "OK",
+      "State": "Enabled"
+     }
+    }
+   ]
   },
   "/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem": {
    "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/PowerSubsystem",
@@ -367,6 +428,22 @@
     "Health": "OK",
     "State": "Enabled"
    }
+  },
+  "/redfish/v1/Systems/System.Embedded.1/Oem/Dell/DellPSNumericSensors/iDRAC.Embedded.1_0x23_PS1Current1": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Oem/Dell/DellPSNumericSensors/iDRAC.Embedded.1_0x23_PS1Current1",
+   "CurrentReading": 5,
+   "ElementName": "PS1 Current 1",
+   "EnabledState": "Enabled",
+   "ReadingUnits": "Amps",
+   "UnitModifier": -1
+  },
+  "/redfish/v1/Systems/System.Embedded.1/Oem/Dell/DellPSNumericSensors/iDRAC.Embedded.1_0x23_PS2Current2": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Oem/Dell/DellPSNumericSensors/iDRAC.Embedded.1_0x23_PS2Current2",
+   "CurrentReading": 4,
+   "ElementName": "PS2 Current 2",
+   "EnabledState": "Enabled",
+   "ReadingUnits": "Amps",
+   "UnitModifier": -1
   },
   "/redfish/v1/Systems/System.Embedded.1/Processors": {
    "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Processors",

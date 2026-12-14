@@ -88,6 +88,9 @@
   "/redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies/0": {
    "@odata.id": "/redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies/0",
    "Id": "0",
+   "Metrics": {
+    "@odata.id": "/redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies/0/Metrics"
+   },
    "Name": "PSU 1",
    "PowerCapacityWatts": 750,
    "SerialNumber": "SYNTH-PSU-0",
@@ -96,15 +99,36 @@
     "State": "Enabled"
    }
   },
+  "/redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies/0/Metrics": {
+   "@odata.id": "/redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies/0/Metrics",
+   "InputCurrentAmps": {
+    "Reading": 0.46
+   },
+   "InputVoltage": {
+    "Reading": 230
+   }
+  },
   "/redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies/1": {
    "@odata.id": "/redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies/1",
    "Id": "1",
+   "Metrics": {
+    "@odata.id": "/redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies/1/Metrics"
+   },
    "Name": "PSU 2",
    "PowerCapacityWatts": 750,
    "SerialNumber": "SYNTH-PSU-1",
    "Status": {
     "Health": "OK",
     "State": "Enabled"
+   }
+  },
+  "/redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies/1/Metrics": {
+   "@odata.id": "/redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies/1/Metrics",
+   "InputCurrentAmps": {
+    "Reading": 0.46
+   },
+   "InputVoltage": {
+    "Reading": 230
    }
   },
   "/redfish/v1/Chassis/1/ThermalSubsystem": {

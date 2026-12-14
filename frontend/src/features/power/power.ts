@@ -77,6 +77,15 @@ export function wattsText(w: number | null | undefined): string {
   return w < 10_000 ? num(0).format(w) + ' W' : num(2).format(w / 1000) + ' kW'
 }
 
+/** Measured input current. Never derived from watts (ADR-0011). */
+export function ampsText(a: number | null | undefined): string {
+  return a === null || a === undefined ? NONE : num(2).format(a) + ' A'
+}
+
+export function ampsCoverage(g: Pick<PowerGroup, 'amps_fresh' | 'total'>): string {
+  return g.amps_fresh === 0 ? 'Arus tidak dilaporkan server' : `Arus terbaca di ${g.amps_fresh} dari ${g.total} server`
+}
+
 export function coverageText(g: Pick<PowerGroup, 'fresh' | 'monitored' | 'total'>): string {
   if (g.total === 0) return 'Belum ada server'
   const rest = g.total - g.monitored

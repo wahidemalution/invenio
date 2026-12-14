@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MetricSeries } from '@/api/client'
-import { coverageText, energyText, niceTicks, splitSegments, summarize, wattsText } from './power'
+import { coverageText, energyText, niceTicks, splitSegments, summarize, wattsText, ampsText, ampsCoverage } from './power'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 12, 3, min)).toISOString()
 const b = (min: number, v: number, count = 1) => ({ start: at(min), count, min: v - 1, max: v + 1, avg: v, covered_seconds: 60 })
@@ -50,6 +50,11 @@ describe('power totals', () => {
     expect(coverageText({ fresh: 2, monitored: 3, total: 4 })).toBe('2 dari 4 server terbaca · 1 tidak dipantau')
     expect(coverageText({ fresh: 4, monitored: 4, total: 4 })).toBe('4 dari 4 server terbaca')
     expect(coverageText({ fresh: 0, monitored: 0, total: 0 })).toBe('Belum ada server')
+    expect(ampsText(null)).toBe('—')
+    expect(ampsText(0.9)).toBe('0,9 A')
+    expect(ampsText(0)).toBe('0 A')
+    expect(ampsCoverage({ amps_fresh: 2, total: 5 })).toBe('Arus terbaca di 2 dari 5 server')
+    expect(ampsCoverage({ amps_fresh: 0, total: 5 })).toBe('Arus tidak dilaporkan server')
   })
 })
 

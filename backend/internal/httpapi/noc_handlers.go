@@ -52,7 +52,7 @@ type metricSeriesDTO struct {
 	Series        []seriesInfoDTO `json:"series"`
 }
 
-var metricUnits = map[string]string{"power_consumed_w": "W", "temperature_c": "Cel", "fan_rpm": "RPM", "fan_percent": "%"}
+var metricUnits = map[string]string{"power_consumed_w": "W", "current_a": "A", "temperature_c": "Cel", "fan_rpm": "RPM", "fan_percent": "%"}
 
 var metricRanges = map[string]struct {
 	span       time.Duration
@@ -83,7 +83,7 @@ func (a *api) getDeviceMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	unit, known := metricUnits[key]
 	if key != "" && !known {
-		invalid(w, r, "key", "Must be power_consumed_w, temperature_c, fan_rpm or fan_percent.")
+		invalid(w, r, "key", "Must be power_consumed_w, current_a, temperature_c, fan_rpm or fan_percent.")
 		return
 	}
 	if len(scope) > 256 {
@@ -210,6 +210,15 @@ type powerGroupDTO struct {
 	Fresh     int        `json:"fresh"`
 	Monitored int        `json:"monitored"`
 	Total     int        `json:"total"`
+	// Amps is the measured input current of AmpsFresh servers (ADR-0011).
+	Amps      *float64 `json:"amps"`
+	AmpsFresh int      `json:"amps_fresh"`
+}
+
+type devicePowerDTO struct {
+	DeviceID uuid.UUID `json:"device_id"`
+	Watts    *float64  `json:"watts"`
+	Amps     *float64  `json:"amps"`
 }
 
 type rackPowerDTO struct {
@@ -221,6 +230,8 @@ type powerSummaryDTO struct {
 	Total powerGroupDTO    `json:"total"`
 	Sites []*powerGroupDTO `json:"sites"`
 	Racks []*rackPowerDTO  `json:"racks"`
+	// Devices is filled only for a request about one rack.
+	Devices []devicePowerDTO `json:"devices"`
 }
 
 // add counts one server. Only a fresh reading adds watts; everything else
@@ -231,24 +242,47 @@ func (g *powerGroupDTO) add(row store.DevicePowerRowsRow, now time.Time) {
 		return
 	}
 	g.Monitored++
-	if row.Value == nil || monitoring.Freshness(&row.SampleAt, "telemetry", now) != monitoring.Fresh {
-		return
+	if w := freshValue(row.Value, row.SampleAt, now); w != nil {
+		g.Fresh++
+		g.Watts = plus(g.Watts, *w)
 	}
-	g.Fresh++
-	w := *row.Value
-	if g.Watts != nil {
-		w += *g.Watts
+	if a := freshValue(row.Amps, row.AmpsAt, now); a != nil {
+		g.AmpsFresh++
+		g.Amps = plus(g.Amps, *a)
 	}
-	g.Watts = &w
 }
 
-func (a *api) powerSummary(r *http.Request, sc auth.Scope, site *uuid.UUID) (powerSummaryDTO, error) {
+func freshValue(v *float64, at, now time.Time) *float64 {
+	if v == nil || monitoring.Freshness(&at, "telemetry", now) != monitoring.Fresh {
+		return nil
+	}
+	return v
+}
+
+func plus(sum *float64, v float64) *float64 {
+	if sum != nil {
+		v += *sum
+	}
+	return &v
+}
+
+func (a *api) powerSummary(r *http.Request, sc auth.Scope, site, rack *uuid.UUID) (powerSummaryDTO, error) {
 	out := powerSummaryDTO{Sites: []*powerGroupDTO{}, Racks: []*rackPowerDTO{}}
-	rows, err := a.d.Auth.Queries().DevicePowerRows(r.Context(), store.DevicePowerRowsParams{AllSites: sc.All, SiteIds: nonNil(sc.Sites), SiteID: site})
+	rows, err := a.d.Auth.Queries().DevicePowerRows(r.Context(), store.DevicePowerRowsParams{AllSites: sc.All, SiteIds: nonNil(sc.Sites), SiteID: site, RackID: rack})
 	if err != nil {
 		return out, err
 	}
 	now := time.Now()
+	if rack != nil {
+		out.Devices = make([]devicePowerDTO, 0, len(rows))
+		for _, row := range rows {
+			d := devicePowerDTO{DeviceID: row.DeviceID}
+			if row.Monitored {
+				d.Watts, d.Amps = freshValue(row.Value, row.SampleAt, now), freshValue(row.Amps, row.AmpsAt, now)
+			}
+			out.Devices = append(out.Devices, d)
+		}
+	}
 	sites, racks := map[uuid.UUID]*powerGroupDTO{}, map[uuid.UUID]*rackPowerDTO{}
 	for _, row := range rows {
 		out.Total.add(row, now)
@@ -284,7 +318,11 @@ func (a *api) getMonitoringPower(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out, err := a.powerSummary(r, sc, site)
+	rack, ok := a.siteFilter(w, r, "rack_id")
+	if !ok {
+		return
+	}
+	out, err := a.powerSummary(r, sc, site, rack)
 	if err != nil {
 		a.internal(w, r, err)
 		return
@@ -337,7 +375,7 @@ func (a *api) getOverview(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, r, err)
 		return
 	}
-	pw, err := a.powerSummary(r, sc, site)
+	pw, err := a.powerSummary(r, sc, site, nil)
 	if err != nil {
 		a.internal(w, r, err)
 		return

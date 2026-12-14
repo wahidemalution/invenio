@@ -84,6 +84,7 @@ test('Kesehatan tab shows host state, readings, DIMMs and the critical SEL event
   await expect(facts.getByText('Terbaru')).toBeVisible()
   const readings = page.getByRole('table', { name: 'Pembacaan sensor' })
   await expect(readings.getByText('212 W')).toBeVisible({ timeout: 45_000 })
+  for (const amps of ['0,5 A', '0,4 A', '0,9 A']) await expect(readings.getByText(amps, { exact: true })).toBeVisible()
   const ram = page.getByRole('table', { name: 'RAM' })
   await expect(ram.getByText('DIMM_A1')).toBeVisible({ timeout: 45_000 })
   await expect(ram.getByText('DIMM_A2')).toBeVisible()

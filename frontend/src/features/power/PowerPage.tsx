@@ -9,15 +9,16 @@ import { fetchAll, QueryState, usePermission, useSites } from '@/features/invent
 import { MONITOR_REFRESH_MS } from '@/features/monitoring/monitoring'
 import { MetricHistory } from './MetricHistory'
 import { PowerHistory } from './PowerHistory'
-import { coverageText, wattsText } from './power'
+import { ampsCoverage, ampsText, coverageText, wattsText } from './power'
 
 export function PowerTable({ label, head, rows, link }: { label: string; head: string; rows: PowerGroup[]; link?: (id: string) => string }) {
   return <div className="table-scroll"><Table aria-label={label}>
-    <TableHeader><TableRow><TableHead>{head}</TableHead><TableHead>Daya terbaca</TableHead><TableHead>Cakupan</TableHead></TableRow></TableHeader>
+    <TableHeader><TableRow><TableHead>{head}</TableHead><TableHead>Daya terbaca</TableHead><TableHead>Arus input</TableHead><TableHead>Cakupan</TableHead></TableRow></TableHeader>
     <TableBody>{rows.map(g => <TableRow key={g.id}>
       <TableCell>{link && g.id ? <Link className="device-link" to={link(g.id)}>{g.name}</Link> : <strong>{g.name}</strong>}</TableCell>
       <TableCell className="mono">{wattsText(g.watts)}</TableCell>
-      <TableCell className="wrap">{coverageText(g)}</TableCell>
+      <TableCell className="mono">{ampsText(g.amps)}</TableCell>
+      <TableCell className="wrap">{coverageText(g)}{g.amps_fresh > 0 && <small className="block muted">{ampsCoverage(g)}</small>}</TableCell>
     </TableRow>)}</TableBody>
   </Table></div>
 }

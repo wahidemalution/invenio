@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { freshnessView, healthView, MONITOR_REFRESH_MS } from '@/features/monitoring/monitoring'
+import { ampsText, wattsText } from '@/features/power/power'
+import { useRackPower } from '@/features/power/useRackPower'
 import { useWidth } from '@/lib/useWidth'
 import { categoryLabel, faceLabel, lifecycleLabel, onLane, ROW_COMPACT, ROW_EXPANDED, unitRange, type Lane } from './elevation'
 import { MoveLoader } from './PlaceDeviceDialog'
@@ -71,6 +73,8 @@ export function RackExplorer({ data, canWrite }: { data: RackElevation; canWrite
   const rows = useRef<HTMLTableSectionElement>(null)
   const monitored = usePermission().can('monitoring.read', rack.site_id)
   const health = useQuery({ queryKey: ['monitoring-health', 'all', rack.site_id], queryFn: () => fetchAll(c => api.monitoringHealth({ site_id: rack.site_id }, c)), enabled: monitored, refetchInterval: MONITOR_REFRESH_MS })
+  const power = useRackPower(rack, monitored)
+  const powerOf = (id: string) => power.data?.devices.find(d => d.device_id === id)
   const healthOf = (id: string) => health.data?.find(h => h.device_id === id)
 
   // Top of the rack first, whichever way its units are numbered.
@@ -131,7 +135,7 @@ export function RackExplorer({ data, canWrite }: { data: RackElevation; canWrite
               options={Object.entries(lifecycleLabel).filter(([v]) => states.includes(v as ElevationPlacement['lifecycle'])).map(([value, label]) => ({ value, label }))} />
           </form>
           <div className="table-scroll"><Table aria-label="Perangkat di rack" className="rack-devices">
-            <TableHeader><TableRow><TableHead>Perangkat</TableHead><TableHead>Posisi</TableHead><TableHead>Status</TableHead>{monitored && <TableHead>Kesehatan</TableHead>}</TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>Perangkat</TableHead><TableHead>Posisi</TableHead><TableHead>Status</TableHead>{monitored && <><TableHead>Beban</TableHead><TableHead>Kesehatan</TableHead></>}</TableRow></TableHeader>
             <TableBody ref={rows}>{visible.map(p => <TableRow key={p.placement_id} data-selected={p.device_id === selectedId ? true : undefined} onClick={() => pickRow(p)}>
               <TableCell><Link className="device-link" to={`/infrastructure/devices/${p.device_id}`} onClick={e => e.stopPropagation()}>{p.device_name}</Link>
                 <small className="block muted">{categoryLabel[p.category] ?? p.category} · {p.manufacturer_name} {p.type_model}</small></TableCell>
@@ -139,6 +143,7 @@ export function RackExplorer({ data, canWrite }: { data: RackElevation; canWrite
                 onClick={e => { e.stopPropagation(); pickRow(p) }}>{unitRange(p.start_u, p.height_u)}</button>
                 {p.face !== 'full' && <small className="block muted">{faceLabel[p.face]}</small>}</TableCell>
               <TableCell><LifecycleStatus value={p.lifecycle} /></TableCell>
+              {monitored && <TableCell className="nowrap">{ampsText(powerOf(p.device_id)?.amps)}<small className="block muted">{wattsText(powerOf(p.device_id)?.watts)}</small></TableCell>}
               {monitored && <TableCell>{health.isPending ? <span className="muted">Memuat…</span> : health.isError ? <span className="muted">Tidak dapat dimuat</span> : <Health row={healthOf(p.device_id)} />}</TableCell>}
             </TableRow>)}</TableBody>
           </Table></div>

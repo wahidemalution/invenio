@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryRouter, RouterProvider } from 'react-router'
@@ -106,10 +106,10 @@ describe('rack detail', () => {
     expect(within(screen.getByRole('tabpanel', { name: 'Daya & energi' })).getByText(/tidak punya izin melihat pemantauan/)).toBeInTheDocument()
   })
   it('shows the monitored power of this rack with coverage, its history and its energy record', async () => {
-    const group = { id: 'k1', name: 'A01', site_id: 's1', watts: 636, fresh: 2, monitored: 2, total: 3 }
+    const group = { id: 'k1', name: 'A01', site_id: 's1', watts: 636, fresh: 2, monitored: 2, total: 3, amps: null, amps_fresh: 0 }
     mockApi(perms(...readOnly, { permission: 'monitoring.read', all_sites: true, site_ids: [] }), {
       '/api/v1/racks/k1/elevation': { rack, free_u: 30, reservations: [], non_rack_devices: [], placements: [] },
-      '/api/v1/monitoring/power': { total: { ...group, id: null }, sites: [], racks: [{ ...group, id: 'k2', watts: 99 }, group] },
+      '/api/v1/monitoring/power': { total: { ...group, id: null }, sites: [], racks: [{ ...group, id: 'k2', watts: 99 }, group], devices: [] },
       '/api/v1/monitoring/power/history': { range: '24h', resolution: '5m', bucket_seconds: 300, from: '2026-12-11T03:00:00Z', to: '2026-12-12T03:00:00Z', kwh: null, buckets: [] },
       '/api/v1/reports/energy': { group: 'rack', period: 'day', from: '2026-11-13', to: '2026-12-12', rows: [] }
     })
@@ -118,10 +118,12 @@ describe('rack detail', () => {
     const strip = screen.getByLabelText('Ringkasan rack')
     expect(await within(strip).findByText(/2 dari 3 server terbaca · 1 tidak dipantau/)).toBeInTheDocument()
     expect(within(strip).getByText('Daya terpantau').nextElementSibling).toHaveTextContent('636 W')
+    expect(within(strip).getByText('Arus tidak dilaporkan server')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('tab', { name: 'Daya & energi' }))
     expect(await screen.findByText('Belum ada pembacaan daya pada rentang ini.')).toBeInTheDocument()
     expect(await screen.findByText(/Belum ada catatan energi/)).toBeInTheDocument()
     const urls = vi.mocked(fetch).mock.calls.map(c => String(c[0]))
+    expect(urls.some(u => u.includes('/monitoring/power?') && u.includes('rack_id=k1'))).toBe(true)
     expect(urls.some(u => u.includes('/power/history?') && u.includes('rack_id=k1'))).toBe(true)
     expect(urls.some(u => u.includes('/reports/energy?') && u.includes('rack_id=k1'))).toBe(true)
   })
@@ -163,6 +165,20 @@ describe('rack detail', () => {
     expect(rowOf('srv-01')).not.toHaveAttribute('data-selected')
     await userEvent.click(screen.getByRole('button', { name: 'Tutup ringkasan' }))
     expect(screen.queryByRole('region', { name: 'srv-belakang' })).not.toBeInTheDocument()
+  })
+  it('leads with measured ampere, states its coverage and lists each server', async () => {
+    const group = { id: 'k1', name: 'A01', site_id: 's1', watts: 525, fresh: 2, monitored: 2, total: 2, amps: 1.2, amps_fresh: 1 }
+    await open(perms(...readOnly, { permission: 'monitoring.read', all_sites: true, site_ids: [] }), {
+      '/api/v1/monitoring/health': { items: [], next_cursor: null },
+      '/api/v1/monitoring/power': { total: group, sites: [], racks: [group], devices: [{ device_id: 'd1', watts: 322, amps: 1.2 }, { device_id: 'd3', watts: 203, amps: null }] }
+    })
+    const strip = screen.getByLabelText('Ringkasan rack')
+    await waitFor(() => expect(within(strip).getByText('Arus terpantau').nextElementSibling).toHaveTextContent('1,2 A'))
+    expect(strip).toHaveTextContent('525 W · 2 dari 2 server terbaca')
+    expect(strip).toHaveTextContent('Arus terbaca di 1 dari 2 server')
+    expect(rowOf('srv-01')).toHaveTextContent('1,2 A322 W')
+    expect(rowOf('srv-belakang')).toHaveTextContent('—203 W')
+    expect(rowOf('sw-atas')).not.toHaveTextContent(/ [AW]$/)
   })
   it('searches and filters, and clears both when a hidden device is picked in the elevation', async () => {
     await open()

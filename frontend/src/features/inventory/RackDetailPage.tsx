@@ -21,8 +21,8 @@ import { PlaceDeviceDialog } from './PlaceDeviceDialog'
 import { RackExplorer } from './RackExplorer'
 import { EnergyUsage } from '@/features/power/EnergyUsage'
 import { PowerHistory } from '@/features/power/PowerHistory'
-import { coverageText, wattsText } from '@/features/power/power'
-import { MONITOR_REFRESH_MS } from '@/features/monitoring/monitoring'
+import { ampsCoverage, ampsText, coverageText, wattsText } from '@/features/power/power'
+import { useRackPower } from '@/features/power/useRackPower'
 import { orNone, usePermission } from './shared'
 import { validateReservation, type FieldErrors, type ReservationFormValues } from './forms'
 
@@ -100,32 +100,28 @@ function ReservationsPanel({ rackId, items, canWrite, onCreate }: { rackId: stri
   </Section>
 }
 
-/** Live power of one rack, from the same readings as the Daya & Termal page. */
-function useRackPower(rack: Pick<Rack, 'id' | 'site_id'> | undefined, enabled: boolean) {
-  return useQuery({ queryKey: ['power', rack?.site_id ?? ''], queryFn: () => api.monitoringPower({ site_id: rack!.site_id }), enabled: enabled && !!rack, refetchInterval: MONITOR_REFRESH_MS,
-    select: p => p.racks.find(r => r.id === rack?.id) ?? null })
-}
-
 /** Why the power value is what it is: coverage, or the reason there is none. */
 function powerNote(allowed: boolean, q: ReturnType<typeof useRackPower>): string {
   if (!allowed) return 'Anda tidak punya izin melihat pemantauan di site ini.'
   if (q.isPending) return 'Memuat daya…'
   if (q.isError) return 'Daya tidak dapat dimuat.'
-  return q.data ? coverageText(q.data) : 'Belum ada server aktif di rack ini.'
+  return q.data.group ? coverageText(q.data.group) : 'Belum ada server aktif di rack ini.'
 }
 
 function RackPowerTab({ rack, allowed }: { rack: Rack; allowed: boolean }) {
   const power = useRackPower(rack, allowed)
+  const group = power.data?.group ?? undefined
   return <div className="stack">
     <Section title="Daya" detail="Daya terpantau hanya menjumlahkan server; switch dan PDU tidak termasuk.">
       <dl className="facts section-body">
-        <div><dt>Daya terpantau</dt><dd>{wattsText(power.data?.watts)}</dd></div>
+        <div><dt>Arus terpantau</dt><dd>{ampsText(group?.amps)}</dd></div>
+        <div><dt>Daya terpantau</dt><dd>{wattsText(group?.watts)}</dd></div>
         <div><dt>Rating (manual)</dt><dd>{rack.rated_power_w === null ? orNone(null) : `${rack.rated_power_w} W`}</dd></div>
       </dl>
-      <p className="field-hint section-body">{powerNote(allowed, power)}{allowed && power.isSuccess ? '.' : ''} Rating diisi manual dan bukan hasil pengukuran.</p>
+      <p className="field-hint section-body">{powerNote(allowed, power)}{allowed && power.isSuccess ? '.' : ''} {group && `${ampsCoverage(group)}.`} Arus adalah hasil pengukuran BMC, bukan hitungan dari watt. Rating diisi manual dan bukan hasil pengukuran.</p>
     </Section>
     {allowed && <>
-      <PowerHistory rackId={rack.id} current={power.data ?? undefined} title="Riwayat daya rack" link={false} />
+      <PowerHistory rackId={rack.id} current={group} title="Riwayat daya rack" link={false} />
       <EnergyUsage rack={rack} />
     </>}
   </div>
@@ -136,6 +132,8 @@ const percent = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 })
 function RackMetrics({ data, allowed }: { data: RackElevation; allowed: boolean }) {
   const { rack, placements, free_u } = data
   const power = useRackPower(rack, allowed)
+  const group = power.data?.group
+  const measured = group != null && group.amps !== null
   const share = rack.used_u / rack.height_u * 100
   const byState = Object.entries(lifecycleLabel).map(([k, label]) => [placements.filter(p => p.lifecycle === k).length, label.toLowerCase()] as const).filter(([n]) => n > 0)
   return <Card className="stats" role="group" aria-label="Ringkasan rack">
@@ -144,7 +142,8 @@ function RackMetrics({ data, allowed }: { data: RackElevation; allowed: boolean 
       <span className="stat-foot">{rack.used_u} dari {rack.height_u} U terisi</span></div>
     <div className="stat"><span className="stat-label">Ruang tersedia</span><strong>{free_u} U</strong><span className="stat-foot">Bebas di kedua sisi</span><span className="stat-foot">{rack.reserved_u} U dipesan</span></div>
     <div className="stat"><span className="stat-label">Perangkat</span><strong>{placements.length}</strong><span className="stat-foot">{byState.map(([n, l]) => `${n} ${l}`).join(' · ') || 'Belum ada perangkat'}</span></div>
-    <div className="stat"><span className="stat-label">Daya terpantau</span><strong>{wattsText(power.data?.watts)}</strong><span className="stat-foot">{powerNote(allowed, power)}</span></div>
+    <div className="stat"><span className="stat-label">{measured ? 'Arus terpantau' : 'Daya terpantau'}</span><strong>{measured ? ampsText(group.amps) : wattsText(group?.watts)}</strong>
+      <span className="stat-foot">{measured && `${wattsText(group.watts)} · `}{powerNote(allowed, power)}</span>{group && group.fresh > 0 && <span className="stat-foot">{ampsCoverage(group)}</span>}</div>
   </Card>
 }
 

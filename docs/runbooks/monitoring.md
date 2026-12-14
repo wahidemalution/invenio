@@ -11,7 +11,7 @@ polled. Each endpoint has four independent groups:
 | Group | Interval | Contents |
 |---|---|---|
 | Status host (`state`) | 30 s | host power and host health |
-| Telemetri (`telemetry`) | 60 s | power draw (W), temperatures, fans |
+| Telemetri (`telemetry`) | 60 s | power draw (W), input current (A) where the BMC measures it, temperatures, fans |
 | Komponen (`components`) | 5 min | RAM, CPU, PSU, fans, disks, RAID volumes |
 | Log event (`events`) | 60 s | system event log, last 200 entries |
 
@@ -19,6 +19,19 @@ Intervals have ±10 % jitter. A failed group backs off (interval × 2ⁿ, at mos
 10 min). A rejected password pauses **all** groups of that endpoint for 15
 minutes after exactly one login attempt, so the BMC account is never locked
 by retries. One Redfish session per endpoint is reused across polls.
+
+### Ampere (ADR-0011)
+
+| Server | BMC | Ampere over Redfish |
+|---|---|---|
+| R640 | iDRAC9 | Yes, per power supply, in steps of 0.1 A (seen in output from a real server) |
+| R630 | iDRAC8 | Not in the Power resource (seen in output from a real server) |
+| R730 | iDRAC8 | Not checked; expected to match R630 |
+| R620, R720 | iDRAC7 | Not checked |
+
+A server without a current reading shows "—". Ampere is never calculated from
+watts. The server total appears only when every installed power supply was
+read. A rack total adds the servers that report current and says how many.
 
 ## Reading the Kesehatan tab
 
