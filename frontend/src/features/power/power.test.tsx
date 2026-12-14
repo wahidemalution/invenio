@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest'
+import type { MetricSeries } from '@/api/client'
+import { coverageText, energyText, niceTicks, splitSegments, summarize, wattsText } from './power'
+
+const at = (min: number) => new Date(Date.UTC(2026, 11, 12, 3, min)).toISOString()
+const b = (min: number, v: number, count = 1) => ({ start: at(min), count, min: v - 1, max: v + 1, avg: v, covered_seconds: 60 })
+
+describe('splitSegments', () => {
+  it('breaks the line where samples are missing and never bridges it', () => {
+    const segments = splitSegments([b(0, 400), b(1, 410), b(10, 420), b(11, 430)], 60, 'raw')
+    expect(segments.map(s => s.map(x => x.avg))).toEqual([[400, 410], [420, 430]])
+  })
+  it('tolerates sampling jitter in raw data but not a missing aggregated bucket', () => {
+    expect(splitSegments([b(0, 1), b(2, 2)], 60, 'raw')).toHaveLength(1)
+    expect(splitSegments([b(0, 1), b(5, 2), b(15, 3)], 300, '5m')).toHaveLength(2)
+  })
+  it('returns nothing for no data', () => expect(splitSegments([], 60, 'raw')).toEqual([]))
+})
+
+describe('summarize', () => {
+  it('weights the average by sample count', () => {
+    expect(summarize([b(0, 100, 1), b(5, 200, 3)])).toEqual({ last: 200, min: 99, max: 201, avg: 175 })
+  })
+  it('is null without data, never zero', () => expect(summarize([])).toBeNull())
+})
+
+describe('energyText', () => {
+  const e = (over: Partial<NonNullable<MetricSeries['energy']>>) => ({ kwh: 9.6, covered_seconds: 75_168, expected_seconds: 86_400, coverage: 0.87, ...over })
+  it('always says it is an estimate and how much of the time it covers', () => {
+    expect(energyText(e({}))).toBe('Perkiraan energi 9,6 kWh dari 87% waktu')
+  })
+  it('does not round partial coverage up to 100%', () => {
+    expect(energyText(e({ coverage: 0.998 }))).toContain('99%')
+  })
+  it('says so when nothing was covered', () => {
+    expect(energyText(e({ kwh: null, coverage: 0 }))).toBe('Energi belum dapat diperkirakan')
+  })
+})
+
+describe('power totals', () => {
+  it('shows missing watts as a dash and large totals in kW', () => {
+    expect(wattsText(null)).toBe('—')
+    expect(wattsText(812)).toBe('812 W')
+    expect(wattsText(12_340)).toBe('12,34 kW')
+  })
+  it('names fresh, monitored and total devices', () => {
+    expect(coverageText({ fresh: 2, monitored: 3, total: 4 })).toBe('2 dari 4 server terbaca · 1 tidak dipantau')
+    expect(coverageText({ fresh: 4, monitored: 4, total: 4 })).toBe('4 dari 4 server terbaca')
+    expect(coverageText({ fresh: 0, monitored: 0, total: 0 })).toBe('Belum ada server')
+  })
+})
+
+describe('niceTicks', () => {
+  it('surrounds the data with round values', () => {
+    const t = niceTicks(412, 468)
+    expect(t[0]).toBeLessThanOrEqual(412)
+    expect(t.at(-1)).toBeGreaterThanOrEqual(468)
+    expect(t.length).toBeLessThanOrEqual(7)
+  })
+  it('handles a flat line', () => expect(niceTicks(400, 400).length).toBeGreaterThan(1))
+})

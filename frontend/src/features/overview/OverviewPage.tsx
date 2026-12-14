@@ -1,41 +1,24 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { Bell, PanelsTopLeft, RefreshCw, Server, Zap, type LucideIcon } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { Table, TableBody, TableCell, TableRow } from '@/components/ui/table'
-import { PendingData, Section } from '@/components/layout/Section'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Section } from '@/components/layout/Section'
 import { Status } from '@/components/status/Status'
-import { api, ApiError, type ReadyResponse } from '@/api/client'
-
-interface Stat {
-  label: string
-  icon: LucideIcon
-  to: string
-  milestone: string
-}
-
-// Values stay empty until the milestone that produces real data ships.
-// Missing data is shown as "—", never as 0 (plan ADR-012).
-const stats: Stat[] = [
-  { label: 'Perangkat', icon: Server, to: '/infrastructure/devices', milestone: 'M2' },
-  { label: 'Alert aktif', icon: Bell, to: '/monitoring/alerts', milestone: 'M6' },
-  { label: 'Okupansi rack', icon: PanelsTopLeft, to: '/infrastructure/racks', milestone: 'M2' },
-  { label: 'Daya terpantau', icon: Zap, to: '/monitoring/power', milestone: 'M6' }
-]
+import { api, ApiError, type Overview, type ReadyResponse } from '@/api/client'
+import { AlertTable } from '@/features/alerts/AlertTable'
+import { fetchAll, QueryState, usePermission } from '@/features/inventory/shared'
+import { MONITOR_REFRESH_MS, NONE } from '@/features/monitoring/monitoring'
+import { PowerTable } from '@/features/power/PowerPage'
+import { coverageText, wattsText } from '@/features/power/power'
+import { formatTime } from '@/lib/time'
 
 const readinessLabel: Record<ReadyResponse['database'], string> = {
   ok: 'Terhubung',
   unavailable: 'Tidak terhubung',
   schema_unknown: 'Skema tidak terbaca',
   schema_outdated: 'Skema perlu migrasi'
-}
-
-function formatTime(iso: string, timeZone: string) {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return '—'
-  return new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone, timeZoneName: 'short' }).format(date)
 }
 
 function SystemStatus() {
@@ -69,38 +52,95 @@ function SystemStatus() {
   return <Section title="Status sistem" detail="Dibaca langsung dari /health/ready dan /api/v1/meta">{body}</Section>
 }
 
+function Stat({ label, icon: Icon, to, value, foot }: { label: string; icon: LucideIcon; to: string; value: string; foot: string }) {
+  return <Link className="stat" to={to}>
+    <span className="stat-label"><Icon />{label}</span>
+    <strong>{value}</strong>
+    <span className="stat-foot">{foot}</span>
+  </Link>
+}
+
+const healthRows: { key: keyof Overview['health']; tone: string; label: string }[] = [
+  { key: 'ok', tone: 'healthy', label: 'Sehat' }, { key: 'warning', tone: 'warning', label: 'Peringatan' }, { key: 'critical', tone: 'critical', label: 'Kritis' },
+  { key: 'stale', tone: 'unknown', label: 'Basi' }, { key: 'unknown', tone: 'unknown', label: 'Tidak diketahui' }
+]
+
+function HealthPanel({ health }: { health: Overview['health'] }) {
+  const total = healthRows.reduce((n, r) => n + health[r.key], 0)
+  if (total === 0) return <p className="empty">Belum ada perangkat yang dipantau.</p>
+  return <CardContent className="health-content">
+    <div className="health-meter" aria-hidden="true">{healthRows.filter(r => health[r.key] > 0).map(r => <span key={r.key} className={r.tone} style={{ flexGrow: health[r.key] }} />)}</div>
+    <ul className="health-rows">{healthRows.map(r => <li key={r.key}><span><i className={r.tone} />{r.label}</span><strong>{health[r.key]}</strong></li>)}</ul>
+    <p className="health-note">{total} perangkat dipantau</p>
+  </CardContent>
+}
+
+/** First page after login: what needs attention now, across the sites this user can see. */
 export function OverviewPage() {
+  const perm = usePermission()
+  const navigate = useNavigate()
+  const monitor = perm.can('monitoring.read')
+  const inventory = perm.can('inventory.read')
+  const overview = useQuery({ queryKey: ['overview'], queryFn: () => api.overview(), enabled: monitor, refetchInterval: MONITOR_REFRESH_MS })
+  const alerts = useQuery({ queryKey: ['alerts', 'overview'], queryFn: () => api.alerts({ status: 'active', limit: '5' }), enabled: monitor, refetchInterval: MONITOR_REFRESH_MS })
+  const power = useQuery({ queryKey: ['power', ''], queryFn: () => api.monitoringPower({}), enabled: monitor, refetchInterval: MONITOR_REFRESH_MS })
+  const racks = useQuery({ queryKey: ['racks', 'overview'], queryFn: () => fetchAll(c => api.racks({}, c)), enabled: inventory })
+  const prefixes = useQuery({ queryKey: ['prefixes', 'overview'], queryFn: () => api.prefixes({}), enabled: inventory })
+  const o = overview.data
+  const used = racks.data?.reduce((n, r) => n + r.used_u, 0) ?? 0
+  const height = racks.data?.reduce((n, r) => n + r.height_u, 0) ?? 0
+  const fullest = (racks.data ?? []).toSorted((a, b) => b.used_u / b.height_u - a.used_u / a.height_u).slice(0, 4)
+  const waiting = (q: { isError: boolean }, allowed: boolean) => !allowed ? 'Tidak ada izin' : q.isError ? 'Tidak dapat dimuat' : 'Memuat…'
   return <>
     <div className="page-header">
-      <div>
-        <h1>Ikhtisar infrastruktur</h1>
-        <p><Badge variant="secondary">M0</Badge><span>Kerangka aplikasi. Data inventaris dan monitoring belum tersedia.</span></p>
-      </div>
+      <div><h1>Ikhtisar infrastruktur</h1><p><span>Kondisi terbaru dari semua site yang dapat Anda akses.</span></p></div>
     </div>
     <Card className="stats" aria-label="Ringkasan metrik">
-      {stats.map(({ label, icon: Icon, to, milestone }) => <Link key={label} className="stat" to={to}>
-        <span className="stat-label"><Icon />{label}</span>
-        <strong aria-label={`${label}: belum ada data`}>—</strong>
-        <span className="stat-foot">Tersedia di {milestone}</span>
-      </Link>)}
+      <Stat label="Server aktif" icon={Server} to="/infrastructure/devices" value={o ? String(o.power.total) : NONE} foot={o ? `${o.power.monitored} dipantau` : waiting(overview, monitor)} />
+      <Stat label="Alert aktif" icon={Bell} to="/monitoring/alerts" value={o ? String(o.alerts.critical + o.alerts.warning) : NONE}
+        foot={o ? `${o.alerts.critical} kritis · ${o.alerts.warning} peringatan` : waiting(overview, monitor)} />
+      <Stat label="Okupansi rack" icon={PanelsTopLeft} to="/infrastructure/racks" value={height > 0 ? `${Math.round(used / height * 100)}%` : NONE}
+        foot={racks.data ? (height > 0 ? `${used} / ${height} U · ${racks.data.length} rack` : 'Belum ada rack') : waiting(racks, inventory)} />
+      <Stat label="Daya terpantau" icon={Zap} to="/monitoring/power" value={o ? wattsText(o.power.watts) : NONE} foot={o ? coverageText(o.power) : waiting(overview, monitor)} />
     </Card>
     <div className="dashboard-grid">
       <div className="dashboard-stack">
-        <Section title="Alert aktif" detail="Insiden terbuka dan yang sudah diakui" to="/monitoring/alerts" action="Semua alert">
-          <PendingData>Belum ada sumber alert. Mesin alert dibangun di M6.</PendingData>
-        </Section>
-        <Section title="Daya server" detail="Riwayat pembacaan Redfish">
-          <PendingData>Belum ada pembacaan daya. Data hanya ditampilkan bila BMC melaporkannya (M5–M6).</PendingData>
-        </Section>
+        {monitor && <Section title="Alert aktif" detail="Insiden terbuka dan yang sudah diakui" to="/monitoring/alerts" action="Semua alert">
+          <QueryState query={alerts} what="alert" isEmpty={alerts.data?.items.length === 0} emptyText="Tidak ada alert aktif.">
+            {alerts.data && <AlertTable items={alerts.data.items} onOpen={id => void navigate(`/monitoring/alerts?alert=${id}`)} />}
+          </QueryState>
+        </Section>}
+        {monitor && <Section title="Daya server" detail="Jumlah pembacaan BMC yang masih terbaru" to="/monitoring/power" action="Riwayat daya">
+          <QueryState query={power} what="daya" isEmpty={power.data?.sites.length === 0} emptyText="Belum ada server aktif.">
+            {power.data && <PowerTable label="Daya per site" head="Site" rows={power.data.sites} />}
+          </QueryState>
+        </Section>}
       </div>
       <div className="dashboard-stack">
+        {monitor && <Section title="Kesehatan perangkat" to="/monitoring/health" action="Detail">
+          <QueryState query={overview} what="kesehatan" isEmpty={false} emptyText="">{o && <HealthPanel health={o.health} />}</QueryState>
+        </Section>}
+        {inventory && <Section title="Kapasitas rack" detail="Rack paling terisi" to="/infrastructure/racks" action="Semua rack">
+          <QueryState query={racks} what="rack" isEmpty={racks.data?.length === 0} emptyText="Belum ada rack.">
+            <CardContent className="rack-content">{fullest.map(r => <Link className="rack-row" key={r.id} to={`/infrastructure/racks/${r.id}`}>
+              <span className="rack-name"><strong className="mono">{r.code}</strong><small>{r.room_name}</small></span>
+              <span className="rack-usage"><span className="mono">{r.used_u} / {r.height_u} U</span><span className="rack-meter" aria-hidden="true">
+                <i className={r.used_u / r.height_u >= 0.9 ? 'warning' : undefined} style={{ width: `${r.used_u / r.height_u * 100}%` }} />
+              </span></span>
+            </Link>)}</CardContent>
+          </QueryState>
+        </Section>}
+        {inventory && <Section title="Prefix IP" to="/ipam/prefixes" action="Lihat prefix">
+          <QueryState query={prefixes} what="prefix" isEmpty={prefixes.data?.items.length === 0} emptyText="Belum ada prefix.">
+            <div className="table-scroll"><Table aria-label="Prefix IP">
+              <TableHeader><TableRow><TableHead>Prefix</TableHead><TableHead>Site</TableHead><TableHead>Alamat tercatat</TableHead></TableRow></TableHeader>
+              <TableBody>{prefixes.data?.items.filter(p => p.parent_id === null).slice(0, 5).map(p => <TableRow key={p.id}>
+                <TableCell className="mono">{p.network}</TableCell><TableCell className="mono">{p.site_code ?? 'Global'}</TableCell><TableCell className="mono">{p.address_count}</TableCell>
+              </TableRow>)}</TableBody>
+            </Table></div>
+          </QueryState>
+        </Section>}
         <SystemStatus />
-        <Section title="Kapasitas rack" to="/infrastructure/racks" action="Semua rack">
-          <CardContent><PendingData>Belum ada rack. Inventaris rack dibangun di M2.</PendingData></CardContent>
-        </Section>
-        <Section title="Utilisasi IPAM" detail="Alokasi pada prefix utama" to="/ipam/prefixes" action="Lihat prefix">
-          <PendingData>Belum ada prefix. IPAM dibangun di M3.</PendingData>
-        </Section>
       </div>
     </div>
   </>

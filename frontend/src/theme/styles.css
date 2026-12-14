@@ -230,6 +230,36 @@ table[aria-label="Daftar alert"] td { padding-block: 5px; }
   position: absolute; top: 4px; transform: translateX(-50%); padding: 3px 7px; pointer-events: none;
   border: 1px solid var(--border); border-radius: 5px; background: var(--popover); color: var(--popover-foreground); font-size: 10.5px; white-space: nowrap;
 }
+/* Metric history (M6). One series per chart, so colour carries no identity. */
+.metric-controls { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 14px; margin-bottom: 12px; }
+.metric-controls .field { flex: 0 1 280px; min-width: 0; }
+.metric-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 10px; }
+.metric-summary dt { font-size: 11px; color: var(--muted-foreground); }
+.metric-summary dd { margin: 0; font-size: 16px; font-weight: 640; }
+.metric-chart { min-width: 0; overflow: hidden; }
+.metric-chart svg { display: block; touch-action: pan-y; }
+.metric-chart svg:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; border-radius: 4px; }
+.metric-stale { opacity: .55; }
+.chart-grid { stroke: var(--border); stroke-width: 1; }
+.chart-text { fill: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart-band { fill: var(--chart-1); opacity: .14; }
+.chart-line { fill: none; stroke: var(--chart-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart-dot { fill: var(--chart-1); }
+.chart-marker { fill: var(--chart-1); stroke: var(--card); stroke-width: 2; }
+.chart-cross { stroke: var(--muted-foreground); stroke-width: 1; }
+.chart-readout { min-height: 20px; margin-top: 4px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.metric-energy { margin-top: 6px; font-size: 13px; font-weight: 600; }
+.metric-table { margin-top: 10px; font-size: 12.5px; }
+.metric-table summary { cursor: pointer; padding: 6px 0; }
+.metric-table .table-scroll { max-height: 320px; overflow-y: auto; }
+.power-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.power-total strong { font-size: 28px; font-weight: 660; letter-spacing: -.6px; }
+.power-total span { font-size: 12.5px; color: var(--muted-foreground); }
+.dialog-section { display: grid; gap: 8px; }
+.dialog-section h3 { font-size: 13px; font-weight: 650; }
+.device-picker { border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; display: grid; gap: 8px; min-width: 0; }
+.device-picker legend { font-size: 12.5px; font-weight: 600; padding-inline: 4px; }
+.device-picker-list { max-height: 180px; overflow-y: auto; display: grid; gap: 6px; }
 .chart-coverage { color: var(--muted-foreground); display: flex; align-items: center; gap: 6px; font-size: 11px; padding: 5px 0 0; }
 .chart-coverage svg { width: 14px; height: 14px; }
 .empty { padding: 20px 14px; text-align: center; color: var(--muted-foreground); }

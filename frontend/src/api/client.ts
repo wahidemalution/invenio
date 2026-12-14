@@ -55,6 +55,14 @@ export type HardwareEvent = S['HardwareEvent']
 export type PowerTransition = S['PowerTransition']
 export type HealthRow = S['HealthRow']
 export type CollectorStatus = S['CollectorStatus']
+export type Alert = S['Alert']
+export type AlertDetail = S['AlertDetail']
+export type MaintenanceWindow = S['MaintenanceWindow']
+export type MetricSeries = S['MetricSeries']
+export type SeriesInfo = S['SeriesInfo']
+export type PowerGroup = S['PowerGroup']
+export type PowerSummary = S['PowerSummary']
+export type Overview = S['Overview']
 export type Page<T> = { items: T[]; next_cursor: string | null }
 
 /** Error carrying the stable API error code, never raw server text. */
@@ -250,7 +258,17 @@ export const api = {
   powerTransitions: (deviceId: string, cursor?: string) => getJSON<Page<PowerTransition>>(`/api/v1/devices/${enc(deviceId)}/power-transitions` + q({ limit: '20', cursor })),
   monitoringHealth: (f: { site_id?: string }, cursor?: string) => getJSON<Page<HealthRow>>('/api/v1/monitoring/health' + q({ limit: '100', ...f, cursor })),
   monitoringEvents: (f: { site_id?: string; severity?: string }, cursor?: string) => getJSON<Page<HardwareEvent>>('/api/v1/monitoring/events' + q({ limit: '50', ...f, cursor })),
-  collectorStatus: () => getJSON<CollectorStatus>('/api/v1/monitoring/collector')
+  collectorStatus: () => getJSON<CollectorStatus>('/api/v1/monitoring/collector'),
+  alerts: (f: { status?: string; severity?: string; site_id?: string; limit?: string }, cursor?: string) => getJSON<Page<Alert>>('/api/v1/alerts' + q({ limit: '50', ...f, cursor })),
+  alert: (id: string) => getJSON<AlertDetail>(`/api/v1/alerts/${enc(id)}`),
+  ackAlert: (id: string) => post<AlertDetail>(`/api/v1/alerts/${enc(id)}/ack`, {}),
+  resolveAlert: (id: string, reason: string) => post<AlertDetail>(`/api/v1/alerts/${enc(id)}/resolve`, { reason }),
+  maintenanceWindows: (f: { include_past?: boolean }, cursor?: string) => getJSON<Page<MaintenanceWindow>>('/api/v1/maintenance-windows' + q({ limit: '50', cursor, include_past: f.include_past ? 'true' : undefined })),
+  createMaintenanceWindow: (body: S['MaintenanceWindowCreate']) => post<MaintenanceWindow>('/api/v1/maintenance-windows', body),
+  endMaintenanceWindow: (id: string) => post<void>(`/api/v1/maintenance-windows/${enc(id)}/end`),
+  deviceMetrics: (deviceId: string, f: { key?: string; scope?: string; range?: string }) => getJSON<MetricSeries>(`/api/v1/devices/${enc(deviceId)}/metrics` + q(f)),
+  monitoringPower: (f: { site_id?: string }) => getJSON<PowerSummary>('/api/v1/monitoring/power' + q(f)),
+  overview: () => getJSON<Overview>('/api/v1/overview')
 }
 
 export interface DeviceFilters {

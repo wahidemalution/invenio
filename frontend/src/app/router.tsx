@@ -22,11 +22,15 @@ import { ManagementCidrsPage } from '@/features/bmc/ManagementCidrsPage'
 import { BmcImportPage } from '@/features/bmc/BmcImportPage'
 import { HealthPage } from '@/features/monitoring/HealthPage'
 import { EventsPage } from '@/features/monitoring/EventsPage'
+import { AlertsPage } from '@/features/alerts/AlertsPage'
+import { MaintenancePage } from '@/features/maintenance/MaintenancePage'
+import { PowerPage } from '@/features/power/PowerPage'
 
 export const built = new Set([
   '/overview', '/settings/account', '/settings/users', '/settings/audit', '/settings/collectors',
   '/infrastructure/sites', '/infrastructure/racks', '/infrastructure/devices', '/infrastructure/device-types', '/infrastructure/connections',
-  '/ipam/prefixes', '/ipam/addresses', '/ipam/vlans', '/monitoring/health', '/monitoring/events'
+  '/ipam/prefixes', '/ipam/addresses', '/ipam/vlans', '/monitoring/health', '/monitoring/events',
+  '/monitoring/alerts', '/monitoring/power', '/operations/maintenance'
 ])
 
 /** Friendly 403 view; the API enforces the same permission. */
@@ -59,7 +63,10 @@ export const routes: RouteObject[] = [
         ] },
         { element: <RequirePermission anyOf={['monitoring.read']} />, children: [
           { path: 'monitoring/health', element: <HealthPage /> },
-          { path: 'monitoring/events', element: <EventsPage /> }
+          { path: 'monitoring/events', element: <EventsPage /> },
+          { path: 'monitoring/alerts', element: <AlertsPage /> },
+          { path: 'monitoring/power', element: <PowerPage /> },
+          { path: 'operations/maintenance', element: <MaintenancePage /> }
         ] },
         { element: <RequirePermission anyOf={['inventory.read']} />, children: [
           { path: 'infrastructure/sites', element: <SitesPage /> },

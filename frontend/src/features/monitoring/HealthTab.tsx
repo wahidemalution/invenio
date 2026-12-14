@@ -9,6 +9,7 @@ import { Status } from '@/components/status/Status'
 import { errorText } from '@/features/auth/messages'
 import { connectivityView } from '@/features/bmc/bmc'
 import { QueryState, usePermission } from '@/features/inventory/shared'
+import { MetricHistory } from '@/features/power/MetricHistory'
 import { formatTime, useDisplayTimezone } from '@/lib/time'
 import {
   categoryLabel, changeLabel, completenessLabel, formatCapacity, formatReading, freshnessView, groupLabel, healthView,
@@ -215,6 +216,7 @@ export function HealthTab({ device }: { device: Device }) {
     {m && m.host.freshness === 'stale' && <p className="device-notice" role="status">Data basi. Nilai di bawah berasal dari pembacaan terakhir pada {formatTime(m.host.observed_at, tz)}.</p>}
     {m && m.endpoint_id && <>
       <Section title="Pembacaan sensor" detail="Nilai yang tidak dilaporkan BMC ditampilkan sebagai —, bukan 0."><div className="section-body"><Readings m={m} tz={tz} /></div></Section>
+      <MetricHistory deviceId={device.id} />
       <Section title="Grup pemantauan"><div className="section-body"><Groups m={m} tz={tz} /></div></Section>
       <QueryState query={comps} what="komponen" isEmpty={!comps.data?.groups.length} emptyText="Belum ada inventaris komponen dari BMC.">
         {comps.data && <Components data={comps.data} tz={tz} />}

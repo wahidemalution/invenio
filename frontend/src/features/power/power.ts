@@ -1,0 +1,84 @@
+import type { MetricSeries, PowerGroup, SeriesInfo } from '@/api/client'
+import { NONE, readingLabel, roleLabel } from '@/features/monitoring/monitoring'
+
+export type Bucket = MetricSeries['buckets'][number]
+export type MetricRange = MetricSeries['range']
+
+export const ranges: { value: MetricRange; short: string; label: string }[] = [
+  { value: '1h', short: '1j', label: '1 jam' }, { value: '6h', short: '6j', label: '6 jam' }, { value: '24h', short: '24j', label: '24 jam' },
+  { value: '7d', short: '7h', label: '7 hari' }, { value: '30d', short: '30h', label: '30 hari' }
+]
+
+// Raw polls jitter, so they use the same 2.5 intervals as the server's
+// energy estimate. Aggregated buckets are exact: one missing is a gap.
+export function gapMs(bucketSeconds: number, resolution: MetricSeries['resolution']): number {
+  return bucketSeconds * 1000 * (resolution === 'raw' ? 2.5 : 1.5)
+}
+
+/** Groups buckets into drawable runs. Missing time always starts a new run. */
+export function splitSegments(buckets: Bucket[], bucketSeconds: number, resolution: MetricSeries['resolution']): Bucket[][] {
+  const limit = gapMs(bucketSeconds, resolution)
+  const out: Bucket[][] = []
+  let prev = -Infinity
+  for (const b of buckets) {
+    if (b.avg === null) continue
+    const t = Date.parse(b.start)
+    const run = out.at(-1)
+    if (run && t - prev <= limit) run.push(b)
+    else out.push([b])
+    prev = t
+  }
+  return out
+}
+
+export interface Summary { last: number; min: number; max: number; avg: number }
+
+export function summarize(buckets: Bucket[]): Summary | null {
+  const out = { last: 0, min: Infinity, max: -Infinity, avg: 0 }
+  let sum = 0
+  let count = 0
+  for (const b of buckets) {
+    if (b.avg === null || b.min === null || b.max === null) continue
+    sum += b.avg * b.count
+    count += b.count
+    out.last = b.avg
+    out.min = Math.min(out.min, b.min)
+    out.max = Math.max(out.max, b.max)
+  }
+  return count === 0 ? null : { ...out, avg: sum / count }
+}
+
+const num = (digits: number) => new Intl.NumberFormat('id-ID', { maximumFractionDigits: digits })
+
+export function energyText(e: NonNullable<MetricSeries['energy']>): string {
+  if (e.kwh === null) return 'Energi belum dapat diperkirakan'
+  return `Perkiraan energi ${num(2).format(e.kwh)} kWh dari ${Math.floor(e.coverage * 100)}% waktu`
+}
+
+/** Watts below 10 kW, then kilowatts. No reading is "—", never 0. */
+export function wattsText(w: number | null | undefined): string {
+  if (w === null || w === undefined) return NONE
+  return w < 10_000 ? num(0).format(w) + ' W' : num(2).format(w / 1000) + ' kW'
+}
+
+export function coverageText(g: Pick<PowerGroup, 'fresh' | 'monitored' | 'total'>): string {
+  if (g.total === 0) return 'Belum ada server'
+  const rest = g.total - g.monitored
+  return `${g.fresh} dari ${g.total} server terbaca` + (rest > 0 ? ` · ${rest} tidak dipantau` : '')
+}
+
+export function niceTicks(min: number, max: number, target = 4): number[] {
+  const span = max - min || Math.max(Math.abs(max) * 0.1, 1)
+  const rough = span / target
+  const mag = 10 ** Math.floor(Math.log10(rough))
+  const step = ([1, 2, 5, 10].find(m => m * mag >= rough) ?? 10) * mag
+  const first = Math.floor(min / step)
+  const last = Math.max(Math.ceil(max / step), first + 1)
+  return Array.from({ length: last - first + 1 }, (_, i) => Number(((first + i) * step).toPrecision(12)))
+}
+
+export const seriesId = (s: Pick<SeriesInfo, 'key' | 'scope'>) => `${s.key}/${s.scope}`
+export function seriesLabel(s: SeriesInfo): string {
+  const role = s.role ? roleLabel[s.role] ?? s.role : ''
+  return [readingLabel[s.key] ?? s.key, s.scope && (role && role !== s.scope ? `${s.scope} (${role})` : s.scope)].filter(Boolean).join(' · ')
+}

@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Input } from '@/components/ui/input'
 import { useTheme } from '@/theme/useTheme'
 import mark from '@/assets/mark.svg'
+import { useLiveEvents } from './useLiveEvents'
 import { findNavItem, navigation, type NavItem } from './navigation'
 
 function visible(me: MeResponse | null | undefined) {
@@ -97,6 +98,8 @@ function MobileNavDialog({ onClose }: { onClose: () => void }) {
 export function AppShell() {
   const { theme, toggle } = useTheme()
   const { pathname } = useLocation()
+  const { data: me } = useSession()
+  useLiveEvents(can(me, 'monitoring.read'))
   const [overlay, setOverlay] = useState<null | 'search' | 'navigation'>(null)
   const current = findNavItem(pathname)
   const title = current?.label ?? 'Halaman tidak tersedia'

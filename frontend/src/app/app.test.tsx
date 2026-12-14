@@ -125,7 +125,7 @@ describe('overview system status', () => {
   it('shows an error state with retry when the API is unreachable', async () => {
     mockFetch({ '/health/ready': 'network', '/api/v1/meta': 'network' })
     renderAt('/overview')
-    const alert = await screen.findByRole('alert')
+    const alert = (await screen.findByText(/^Status sistem tidak dapat dimuat/)).closest<HTMLElement>('[role="alert"]')!
     expect(alert).toHaveTextContent('Server tidak dapat dihubungi.')
     expect(within(alert).getByRole('button', { name: 'Coba lagi' })).toBeInTheDocument()
   })
