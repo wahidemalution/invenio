@@ -180,7 +180,7 @@ describe('maintenance page', () => {
   })
 })
 
-const group = (over = {}) => ({ id: 's1', name: 'Jakarta', watts: null, fresh: 0, monitored: 1, total: 2, ...over })
+const group = (over = {}) => ({ id: 's1', name: 'Jakarta', watts: null, fresh: 0, monitored: 1, total: 2, amps: null, amps_fresh: 0, open_alerts: 0, ...over })
 const power = { total: group({ id: null, name: '', watts: 812, fresh: 2, monitored: 3, total: 4 }), sites: [group()], racks: [{ ...group({ id: 'r1', name: 'R-01', watts: 812, fresh: 2, monitored: 2, total: 2 }), site_id: 's1' }] }
 const series = [{ key: 'power_consumed_w', scope: '', role: null, unit: 'W' }, { key: 'temperature_c', scope: 'Inlet Temp', role: 'inlet', unit: 'Cel' }]
 const metrics = (u: string) => {
@@ -230,7 +230,8 @@ describe('overview', () => {
     mockApi(viewer, handlers)
     renderAt('/overview')
     const stats = await screen.findByLabelText('Ringkasan metrik')
-    expect(await within(stats).findByText('812 W')).toBeInTheDocument()
+    // ADR-0014: measured current is the headline; watts stay as the foot.
+    expect(await within(stats).findByText(/812 W/)).toBeInTheDocument()
     expect(within(stats).getByText('1 kritis · 2 peringatan')).toBeInTheDocument()
     expect(within(stats).getByText('50%')).toBeInTheDocument()
     expect(await screen.findByRole('table', { name: 'Daftar alert' })).toBeInTheDocument()
