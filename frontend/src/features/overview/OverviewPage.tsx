@@ -13,8 +13,8 @@ import { EvaluatorNotice } from '@/features/alerts/EvaluatorNotice'
 import { SelectField } from '@/components/form/Controls'
 import { fetchAll, QueryState, usePermission, useSites } from '@/features/inventory/shared'
 import { healthView, MONITOR_REFRESH_MS, NONE } from '@/features/monitoring/monitoring'
-import { PowerHistory } from '@/features/power/PowerHistory'
-import { coverageText, wattsText } from '@/features/power/power'
+import { ampsText, readText, wattsText } from '@/features/power/power'
+import { RackAmps } from './RackAmps'
 import { formatTime, useDisplayTimezone } from '@/lib/time'
 
 const readinessLabel: Record<ReadyResponse['database'], string> = {
@@ -129,16 +129,16 @@ export function OverviewPage() {
         foot={o ? `${o.alerts.critical} kritis · ${o.alerts.warning} peringatan` : waiting(overview, monitor)} />
       <Stat label="Okupansi rack" icon={PanelsTopLeft} to="/infrastructure/racks" value={height > 0 ? `${Math.round(used / height * 100)}%` : NONE}
         foot={racks.data ? (height > 0 ? `${used} / ${height} U · ${racks.data.length} rack` : 'Belum ada rack') : waiting(racks, inventory)} />
-      <Stat label="Daya terpantau" icon={Zap} to="/monitoring/power" value={o ? wattsText(o.power.watts) : NONE} foot={o ? coverageText(o.power) : waiting(overview, monitor)} />
+      <Stat label="Arus terpantau" icon={Zap} to="/infrastructure/racks" value={o ? ampsText(o.power.amps) : NONE} foot={o ? `${readText(o.power)} · ${wattsText(o.power.watts)}` : waiting(overview, monitor)} />
     </Card>
     <div className="dashboard-grid">
       <div className="dashboard-stack">
+        {monitor && <RackAmps siteId={site} />}
         {monitor && <Section title="Alert aktif" detail="Insiden terbuka dan yang sudah diakui" to="/monitoring/alerts" action="Semua alert">
           <QueryState query={alerts} what="alert" isEmpty={alerts.data?.items.length === 0} emptyText="Tidak ada alert aktif.">
             {alerts.data && <AlertTable items={alerts.data.items} onOpen={id => void navigate(`/monitoring/alerts?alert=${id}`)} />}
           </QueryState>
         </Section>}
-        {monitor && <PowerHistory siteId={site} current={o?.power} />}
         {monitor && <ActivityPanel siteId={site} />}
       </div>
       <div className="dashboard-stack">

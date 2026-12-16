@@ -122,8 +122,9 @@ describe('overview power history', () => {
     '/api/v1/monitoring/events': page({ id: 'e1', device_id: 'd1', device_name: 'srv-01', severity: 'warning', message: 'Fan lambat', occurred_at: '2026-12-12T02:00:00Z', received_at: '2026-12-12T02:00:00Z', message_id: null }),
     '/health/ready': { status: 'ready', database: 'ok', schema_version: 14, expected_schema_version: 14 }
   }
+  // ADR-0014: the chart left the overview; the Daya & Termal page still draws it.
   it('draws the chart, keeps gaps open and marks buckets with fewer servers', async () => {
-    const { container } = renderAt('/overview', handlers)
+    const { container } = renderAt('/monitoring/power', handlers)
     const chart = await screen.findByRole('img', { name: /Grafik daya server/ })
     expect(container.querySelectorAll('[data-segment]')).toHaveLength(2)
     expect(container.querySelector('.chart-line-partial')).toBeInTheDocument()
@@ -138,7 +139,7 @@ describe('overview power history', () => {
     renderAt('/overview', handlers)
     expect(await screen.findByText('Fan lambat')).toBeInTheDocument()
     await userEvent.selectOptions(await screen.findByLabelText('Site'), 's1')
-    for (const p of ['overview', 'alerts', 'monitoring/power/history', 'monitoring/events', 'racks', 'ipam/prefixes']) {
+    for (const p of ['overview', 'alerts', 'monitoring/power', 'monitoring/events', 'racks', 'ipam/prefixes']) {
       await waitFor(() => expect(calls.some(c => c.startsWith(`/api/v1/${p}?`) && c.includes('site_id=s1')), p).toBe(true))
     }
   })

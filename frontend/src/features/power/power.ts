@@ -1,4 +1,4 @@
-import type { MetricSeries, PowerGroup, SeriesInfo } from '@/api/client'
+import type { MetricSeries, PowerGroup, PowerSummary, SeriesInfo } from '@/api/client'
 import { NONE, readingLabel, roleLabel } from '@/features/monitoring/monitoring'
 
 export type Bucket = MetricSeries['buckets'][number]
@@ -84,6 +84,19 @@ export function ampsText(a: number | null | undefined): string {
 
 export function ampsCoverage(g: Pick<PowerGroup, 'amps_fresh' | 'total'>): string {
   return g.amps_fresh === 0 ? 'Arus tidak dilaporkan server' : `Arus terbaca di ${g.amps_fresh} dari ${g.total} server`
+}
+
+/** How many servers the measured current covers. */
+export function readText(g: Pick<PowerGroup, 'amps_fresh' | 'total'>): string {
+  return `${g.amps_fresh} dari ${g.total} server terbaca`
+}
+
+/** Highest measured current first; racks without a reading go last, by name. */
+export function sortRacksByAmps(racks: PowerSummary['racks']): PowerSummary['racks'] {
+  return racks.toSorted((a, b) => {
+    if (a.amps === null || b.amps === null) return a.amps === b.amps ? a.name.localeCompare(b.name) : a.amps === null ? 1 : -1
+    return b.amps - a.amps || a.name.localeCompare(b.name)
+  })
 }
 
 export function coverageText(g: Pick<PowerGroup, 'fresh' | 'monitored' | 'total'>): string {
