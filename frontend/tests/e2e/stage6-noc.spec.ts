@@ -182,7 +182,7 @@ test('power history, rack power and the energy report with its Excel file', asyn
 
   // ADR-0014: the fleet power chart moved from the overview to Daya & Termal.
   await page.goto('/monitoring/power')
-  await page.getByLabel('Site').selectOption(siteId)
+  await page.getByLabel('Site', { exact: true }).selectOption(siteId)
   await page.getByRole('tab', { name: '1 jam' }).click()
   const chart = page.getByRole('img', { name: /Grafik daya server/ })
   await chart.focus()
