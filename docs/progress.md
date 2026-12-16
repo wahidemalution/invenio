@@ -367,6 +367,25 @@ Status strip on every tab (power, hardware health, BMC, measured current), compa
 | `scripts/test.sh web-unit` | pass: 253 tests, lint, types, build, `npm audit` |
 | `scripts/test-e2e.sh` | first run 63 passed, 1 failed, 3 not run: the test looked for a renamed link. After correcting the test, smoke, stage 2 and stage 3 passed 37 of 37, so each of the 67 tests passed once, not in one run |
 
+## Simple records, ampere first (2026-12-16, ADR-0014)
+
+The owner wants a simple record: devices per rack, issues and measured ampere per device, total ampere per rack, and IPAM as IPMI/Internet/Lokal networks with the IPs each device uses. Plan: `docs/superpowers/plans/2026-12-16-simple-ampere-first.md`.
+
+| Work | Result |
+|---|---|
+| Menu | Ikhtisar, Rack, Perangkat, Jaringan IP, Alert, Pengaturan. Ten screens hidden, still reachable by URL |
+| Power summary | `open_alerts` per rack, site, total and server |
+| Ikhtisar | "Ampere per rack" table first (A, "x dari y server terbaca", issues); headline stat is measured current, watts as foot; the power chart stays on Daya & Termal |
+| IPAM | migration 00019: `ip_addresses.device_id`, kept in step with the interface and site by a trigger; API `device_id` on create/update; prefix "Jenis jaringan"; "Lihat IP" shows the used IPs with their device, add and edit there |
+
+| Command | Result |
+|---|---|
+| `scripts/test.sh go-unit` + `go-integration` | pass (new: open alerts, address device constraints, address bound to device) |
+| `scripts/test.sh web-unit` | pass |
+| `scripts/test-e2e.sh` | see below |
+
+Known limit: R630/R620/R720/R730 report no current over Redfish, so rack totals count only servers that do, and say how many.
+
 ## Next
 
 The owner allowed reading one R640 (2026-12-14) and adds it with `scripts/canary-add-server.py`. The stack for it is up and empty: `scripts/canary.sh`, https://localhost:9445. The R640 is being read since 2026-12-14 09:43 UTC; comparing its values with the iDRAC page and the 24 hours are open.

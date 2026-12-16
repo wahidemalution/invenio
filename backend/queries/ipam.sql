@@ -74,9 +74,9 @@ WHERE vrf_id = sqlc.arg(vrf_id)::uuid AND network << sqlc.arg(network)::cidr
   AND parent_id IS NOT DISTINCT FROM sqlc.narg(old_parent)::uuid;
 
 -- name: ReparentAddresses :execrows
--- Unassigned addresses take the site of their new prefix; assigned ones keep the interface site (the trigger checks the match).
+-- Unassigned addresses take the site of their new prefix; assigned ones keep the device site (the trigger checks the match).
 UPDATE ip_addresses SET prefix_id = sqlc.arg(new_prefix)::uuid,
-  site_id = CASE WHEN interface_id IS NULL THEN (SELECT site_id FROM prefixes WHERE id = sqlc.arg(new_prefix)::uuid) ELSE site_id END
+  site_id = CASE WHEN device_id IS NULL THEN (SELECT site_id FROM prefixes WHERE id = sqlc.arg(new_prefix)::uuid) ELSE site_id END
 WHERE vrf_id = sqlc.arg(vrf_id)::uuid AND prefix_id = sqlc.arg(old_prefix)::uuid AND address <<= sqlc.arg(network)::cidr;
 
 -- name: FindPrefixForAddress :one

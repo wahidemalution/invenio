@@ -1026,3 +1026,40 @@ func TestIPAMAddressBoundToDevice(t *testing.T) {
 		t.Fatalf("unbind: %s", r.raw)
 	}
 }
+
+// Review of ADR-0014: a device-only address keeps its device's site when a new
+// prefix takes it over, and interface_id alone still moves an address to
+// another device's interface.
+func TestIPAMDeviceAddressReparentAndRebind(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	l := e.lab(admin, "RPB")
+	serverType, _ := e.types(admin)
+	devA, _ := admin.device(l, serverType, "srv-rpb-a")
+	devB, _ := admin.device(l, serverType, "srv-rpb-b")
+	ifsA, ifsB := ifaceIDs(t, admin, devA), ifaceIDs(t, admin, devB)
+	admin.prefix(t, "192.0.2.0/24", nil)
+
+	only := admin.addr("192.0.2.30", map[string]any{"device_id": devA})
+	expect(t, only, 201, "")
+	expect(t, admin.do("POST", "/ipam/prefixes", map[string]any{"network": "192.0.2.0/25"}), 201, "")
+	if r := admin.do("GET", "/ipam/addresses/"+str(t, only, "id"), nil); r.body["site_id"] != l.site || r.body["device_id"] != devA || r.body["prefix"] != "192.0.2.0/25" {
+		t.Fatalf("reparented device address: %s", r.raw)
+	}
+
+	bound := admin.addr("192.0.2.31", map[string]any{"interface_id": ifsA["idrac"]})
+	expect(t, bound, 201, "")
+	r := admin.do("PATCH", "/ipam/addresses/"+str(t, bound, "id"), map[string]any{"row_version": bound.body["row_version"], "interface_id": ifsB["idrac"]})
+	expect(t, r, 200, "")
+	if r.body["device_id"] != devB || r.body["interface_id"] != ifsB["idrac"] {
+		t.Fatalf("rebind by interface: %s", r.raw)
+	}
+}
+
+// Review of ADR-0014: the per-server open alert count reads an index, not all alert history.
+func TestOpenAlertsByDeviceIndexed(t *testing.T) {
+	e := setup(t)
+	if n := e.count(`SELECT count(*) FROM pg_indexes WHERE tablename = 'alerts' AND indexdef LIKE '%(device_id)%' AND indexdef LIKE '%resolved%'`); n != 1 {
+		t.Fatalf("partial index on alerts(device_id) for open alerts: %d", n)
+	}
+}

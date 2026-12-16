@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { api, type Device, type DeviceMonitoring } from '@/api/client'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Fact, Facts } from '@/components/layout/Facts'
 import { Section } from '@/components/layout/Section'
 import { Status } from '@/components/status/Status'
@@ -65,6 +66,24 @@ function InterfacePanel({ deviceId }: { deviceId: string }) {
   </Section>
 }
 
+/** IPs recorded for the device, with or without an interface (ADR-0014). */
+function AddressPanel({ deviceId }: { deviceId: string }) {
+  const list = useQuery({ queryKey: ['addresses', { device_id: deviceId }], queryFn: () => api.addresses({ device_id: deviceId }) })
+  const items = list.data?.items ?? []
+  return <Section title="Alamat IP" to={`/ipam/addresses?device_id=${deviceId}`} action="Semua alamat">
+    <QueryState query={list} what="alamat IP" isEmpty={items.length === 0} emptyText="Belum ada IP yang dicatat untuk perangkat ini.">
+      <div className="table-scroll"><Table aria-label="Alamat IP perangkat">
+        <TableHeader><TableRow><TableHead>IP</TableHead><TableHead>Jaringan</TableHead><TableHead>Antarmuka</TableHead></TableRow></TableHeader>
+        <TableBody>{items.map(a => <TableRow key={a.id}>
+          <TableCell className="mono">{a.address}{a.description && <small className="block muted">{a.description}</small>}</TableCell>
+          <TableCell className="mono">{a.prefix}</TableCell>
+          <TableCell>{orNone(a.interface_name)}</TableCell>
+        </TableRow>)}</TableBody>
+      </Table></div>
+    </QueryState>
+  </Section>
+}
+
 export function DeviceOverview({ device: d, mon, monitored }: { device: Device; mon: UseQueryResult<DeviceMonitoring>; monitored: boolean }) {
   const tz = useDisplayTimezone()
   return <div className="device-grid">
@@ -94,6 +113,7 @@ export function DeviceOverview({ device: d, mon, monitored }: { device: Device; 
     <div className="device-stack">
       <Section title="Lokasi fisik" to="?tab=location" action="Lihat riwayat"><div className="section-body"><PlacementFacts device={d} /></div></Section>
       {monitored && <MonitoringPanel mon={mon} />}
+      <AddressPanel deviceId={d.id} />
       <InterfacePanel deviceId={d.id} />
     </div>
   </div>

@@ -392,7 +392,8 @@ func (a *api) updateAddress(w http.ResponseWriter, r *http.Request) {
 		if !req.InterfaceID.Set && (newDevice == nil || cur.DeviceID == nil || *newDevice != *cur.DeviceID) {
 			newIface = nil // the old interface belongs to the old device
 		}
-	} else if req.InterfaceID.Set && newIface == nil {
+	} else if req.InterfaceID.Set {
+		// The device follows the interface: its device when set, none when released.
 		newDevice = nil
 	}
 	var out store.AddressViewRow

@@ -123,6 +123,15 @@ describe('overview and placement', () => {
     expect(await screen.findByRole('img', { name: 'U5 sampai U6 dari 42 U di rack A01' })).toBeInTheDocument()
     expect(within(screen.getByLabelText('Data perangkat')).getByText('SYNTH-0001 (terverifikasi)')).toBeInTheDocument()
   })
+  it('lists the IPs bound to the device, also without an interface (ADR-0014)', async () => {
+    open('', viewer, { '/api/v1/ipam/addresses': page([
+      { id: 'x1', vrf_id: 'v1', vrf_name: 'Global', prefix_id: 'p1', prefix: '192.168.30.0/24', address: '192.168.30.15', family: 4, status: 'active', description: 'iDRAC', site_id: 's1', site_code: 'LAB',
+        interface_id: null, interface_name: null, device_id: 'd1', device_name: 'srv-01', row_version: 1, created_at: at }]) })
+    const table = await screen.findByRole('table', { name: 'Alamat IP perangkat' })
+    expect(table).toHaveTextContent('192.168.30.15')
+    expect(table).toHaveTextContent('192.168.30.0/24')
+    expect(urls.some(u => u.startsWith('GET /api/v1/ipam/addresses?') && u.includes('device_id=d1'))).toBe(true)
+  })
   it('location tab keeps move, release and the rack link', async () => {
     open('?tab=location', operator)
     expect(await screen.findByRole('button', { name: 'Pindahkan perangkat' })).toBeInTheDocument()

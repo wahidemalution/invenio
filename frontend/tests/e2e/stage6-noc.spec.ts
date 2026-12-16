@@ -180,7 +180,8 @@ test('power history, rack power and the energy report with its Excel file', asyn
   await expect.poll(async () => (await call<{ buckets: unknown[] }>('GET', `/monitoring/power/history?range=1h&rack_id=${rackId}`)).buckets.length, { timeout: 1_320_000, intervals: [5_000] }).toBeGreaterThan(0)
   await expect.poll(async () => (await call<{ rows: { kwh: number | null }[] }>('GET', `/reports/energy?group=rack&period=day&rack_id=${rackId}`)).rows.at(-1)?.kwh ?? 0, { timeout: 1_320_000, intervals: [5_000] }).toBeGreaterThan(0)
 
-  await page.goto('/overview')
+  // ADR-0014: the fleet power chart moved from the overview to Daya & Termal.
+  await page.goto('/monitoring/power')
   await page.getByLabel('Site').selectOption(siteId)
   await page.getByRole('tab', { name: '1 jam' }).click()
   const chart = page.getByRole('img', { name: /Grafik daya server/ })

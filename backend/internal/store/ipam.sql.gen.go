@@ -1305,7 +1305,7 @@ func (q *Queries) PrefixView(ctx context.Context, id uuid.UUID) (PrefixViewRow, 
 
 const reparentAddresses = `-- name: ReparentAddresses :execrows
 UPDATE ip_addresses SET prefix_id = $1::uuid,
-  site_id = CASE WHEN interface_id IS NULL THEN (SELECT site_id FROM prefixes WHERE id = $1::uuid) ELSE site_id END
+  site_id = CASE WHEN device_id IS NULL THEN (SELECT site_id FROM prefixes WHERE id = $1::uuid) ELSE site_id END
 WHERE vrf_id = $2::uuid AND prefix_id = $3::uuid AND address <<= $4::cidr
 `
 
@@ -1316,7 +1316,7 @@ type ReparentAddressesParams struct {
 	Network   netip.Prefix `json:"network"`
 }
 
-// Unassigned addresses take the site of their new prefix; assigned ones keep the interface site (the trigger checks the match).
+// Unassigned addresses take the site of their new prefix; assigned ones keep the device site (the trigger checks the match).
 func (q *Queries) ReparentAddresses(ctx context.Context, arg ReparentAddressesParams) (int64, error) {
 	result, err := q.db.Exec(ctx, reparentAddresses,
 		arg.NewPrefix,
