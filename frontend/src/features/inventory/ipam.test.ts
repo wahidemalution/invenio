@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ApiError, type Prefix } from '@/api/client'
 import { errorText } from '@/features/auth/messages'
 import {
-  buildTree, formatBig, formatPercent, groupByVrf, membershipPayload, validateAddress, validateMembership, validatePrefix, validateVlan, validateVrf
+  buildTree, formatBig, formatPercent, groupByVrf, membershipPayload, networkTypeLabel, validateAddress, validateMembership, validatePrefix, validateVlan, validateVrf
 } from './ipam'
 
 const prefix = (id: string, network: string, parent: string | null, over: Partial<Prefix> = {}): Prefix => ({
@@ -97,5 +97,15 @@ describe('IPAM error codes', () => {
   it('maps validation field errors', () => {
     expect(errorText(new ApiError(422, 'validation_failed', 'x', 'r', 'network'))).toMatch(/CIDR/)
     expect(errorText(new ApiError(422, 'validation_failed', 'x', 'r', 'vid'))).toMatch(/4094/)
+  })
+})
+
+describe('networkTypeLabel (ADR-0014)', () => {
+  it('names the three known network types and keeps older free text', () => {
+    expect(networkTypeLabel('ipmi')).toBe('IPMI')
+    expect(networkTypeLabel('internet')).toBe('Internet')
+    expect(networkTypeLabel('local')).toBe('Lokal')
+    expect(networkTypeLabel('produksi')).toBe('produksi')
+    expect(networkTypeLabel(null)).toBe('—')
   })
 })

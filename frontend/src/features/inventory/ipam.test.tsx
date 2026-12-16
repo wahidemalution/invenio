@@ -78,7 +78,7 @@ describe('prefixes page', () => {
     mockApi(read, { ...data, '/api/v1/ipam/prefixes': page([pfx('a', '10.0.0.0/24', null)]),
       '/api/v1/ipam/prefixes/a/utilization': { prefix_id: 'a', network: '10.0.0.0/24', family: 4, size: '256', excluded: '2', usable: '254', used: '10', reserved: '4', available: '240', child_covered: '0', child_count: 0, leaf: true, used_percent: 5.51 } })
     renderAt('/ipam/prefixes')
-    await userEvent.click(await screen.findByRole('button', { name: 'Utilisasi 10.0.0.0/24' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Lihat IP 10.0.0.0/24' }))
     expect(await screen.findByText(/5,51%/)).toBeInTheDocument()
     const calls = (fetch as unknown as { mock: { calls: string[][] } }).mock.calls.map(c => c[0])
     expect(calls.filter(c => c?.includes('/utilization'))).toHaveLength(1)
@@ -157,5 +157,62 @@ describe('interface VLAN editor', () => {
     }
     expect(within(dialog).getByRole('alert')).toHaveTextContent('satu VLAN untagged')
     expect(within(dialog).getByRole('button', { name: 'Simpan VLAN' })).toBeDisabled()
+  })
+})
+
+const addr = (id: string, address: string, over = {}) => ({
+  id, vrf_id: 'v1', vrf_name: 'Global', prefix_id: 'a', prefix: '192.0.2.0/24', address, family: 4, status: 'active', description: null, site_id: 's1', site_code: 'TVI',
+  interface_id: null, interface_name: null, device_id: null, device_name: null, row_version: 1, created_at: '2026-12-01T00:00:00Z', ...over
+})
+const sentBodies = (method: string, path: string) => (fetch as unknown as { mock: { calls: [string, RequestInit?][] } }).mock.calls
+  .filter(([u, init]) => u.split('?')[0] === path && init?.method === method).map(([, init]) => JSON.parse(String(init?.body)))
+
+describe('Jaringan IP (ADR-0014)', () => {
+  const data = { '/api/v1/ipam/vrfs': vrfs, '/api/v1/sites': page([{ id: 's1', code: 'TVI', name: 'TVI Bogor', timezone: 'Asia/Jakarta' }]) }
+  it('shows the network type of each prefix', async () => {
+    mockApi(read, { ...data, '/api/v1/ipam/prefixes': page([pfx('a', '192.168.30.0/24', null, { role: 'ipmi' })]) })
+    renderAt('/ipam/prefixes')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Jaringan IP' })).toBeInTheDocument()
+    const table = await screen.findByRole('table', { name: 'Prefix di VRF Global' })
+    expect(within(table).getByRole('columnheader', { name: 'Jenis' })).toBeInTheDocument()
+    expect(within(table).getByText('IPMI')).toBeInTheDocument()
+  })
+  it('saves the network type chosen in the form', async () => {
+    mockApi(write, { ...data, '/api/v1/ipam/prefixes': page([]) })
+    renderAt('/ipam/prefixes')
+    await userEvent.click(await screen.findByRole('button', { name: 'Tambah prefix' }))
+    await userEvent.type(screen.getByLabelText('Prefix (CIDR)'), '192.168.30.0/24')
+    await userEvent.selectOptions(screen.getByLabelText('Jenis jaringan'), 'ipmi')
+    await userEvent.click(screen.getByRole('button', { name: 'Buat prefix' }))
+    await vi.waitFor(() => expect(sentBodies('POST', '/api/v1/ipam/prefixes')[0]).toMatchObject({ network: '192.168.30.0/24', role: 'ipmi' }))
+  })
+  it('lists the IPs used in a network with their device', async () => {
+    mockApi(read, { ...data, '/api/v1/ipam/prefixes': page([pfx('a', '192.0.2.0/24', null, { role: 'ipmi' })]),
+      '/api/v1/ipam/prefixes/a/utilization': { prefix_id: 'a', network: '192.0.2.0/24', family: 4, size: '256', excluded: '2', usable: '254', used: '2', reserved: '0', available: '252', child_covered: '0', child_count: 0, leaf: true, used_percent: 0.79 },
+      '/api/v1/ipam/addresses': page([addr('x1', '192.0.2.10', { device_id: 'd1', device_name: 'srv-r640' }), addr('x2', '192.0.2.11')]) })
+    renderAt('/ipam/prefixes')
+    await userEvent.click(await screen.findByRole('button', { name: 'Lihat IP 192.0.2.0/24' }))
+    const used = await screen.findByRole('table', { name: 'IP terpakai di 192.0.2.0/24' })
+    expect(within(used).getByRole('link', { name: 'srv-r640' })).toHaveAttribute('href', '/infrastructure/devices/d1')
+    expect(within(used).getByText('Belum dipakai perangkat')).toBeInTheDocument()
+    const calls = (fetch as unknown as { mock: { calls: string[][] } }).mock.calls.map(c => c[0])
+    expect(calls.some(c => c?.startsWith('/api/v1/ipam/addresses?') && c.includes('prefix_id=a'))).toBe(true)
+  })
+  it('binds a new address to a device, with the interface optional', async () => {
+    mockApi(write, { ...data, '/api/v1/ipam/prefixes': page([pfx('a', '192.0.2.0/24', null)]), '/api/v1/ipam/addresses': page([]),
+      '/api/v1/ipam/prefixes/a/utilization': { prefix_id: 'a', network: '192.0.2.0/24', family: 4, size: '256', excluded: '2', usable: '254', used: '0', reserved: '0', available: '254', child_covered: '0', child_count: 0, leaf: true, used_percent: 0 },
+      '/api/v1/devices': page([{ id: 'd1', name: 'srv-r640', site_code: 'TVI' }]),
+      '/api/v1/devices/d1/interfaces': page([{ id: 'i1', name: 'idrac', kind: 'bmc' }]) })
+    renderAt('/ipam/prefixes')
+    await userEvent.click(await screen.findByRole('button', { name: 'Lihat IP 192.0.2.0/24' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Tambah IP ke 192.0.2.0/24' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Tambah alamat IP' })
+    await userEvent.type(within(dialog).getByLabelText('Alamat IP'), '192.0.2.10')
+    expect(within(dialog).getByLabelText('Antarmuka')).toBeDisabled()
+    await within(dialog).findByRole('option', { name: 'srv-r640 (TVI)' })
+    await userEvent.selectOptions(within(dialog).getByLabelText('Perangkat'), 'd1')
+    await within(dialog).findByRole('option', { name: /idrac/ })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Buat alamat' }))
+    await vi.waitFor(() => expect(sentBodies('POST', '/api/v1/ipam/addresses')[0]).toMatchObject({ address: '192.0.2.10', device_id: 'd1', interface_id: null }))
   })
 })

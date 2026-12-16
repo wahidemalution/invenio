@@ -10,9 +10,10 @@ import { Section } from '@/components/layout/Section'
 import { Status } from '@/components/status/Status'
 import { errorText } from '@/features/auth/messages'
 import { InterfaceBinder } from './InterfaceBinder'
-import { formatBig, formatPercent, groupByVrf, ipamStatusLabel, ipamStatusOptions, ipamStatusTone, validatePrefix, type PrefixFormValues } from './ipam'
+import { formatBig, formatPercent, groupByVrf, ipamStatusLabel, ipamStatusOptions, ipamStatusTone, networkTypeLabel, networkTypes, validatePrefix, type PrefixFormValues } from './ipam'
+import { PrefixAddresses } from './PrefixAddresses'
 import type { FieldErrors } from './forms'
-import { fetchAll, orNone, QueryState, usePermission, useSites } from './shared'
+import { fetchAll, QueryState, usePermission, useSites } from './shared'
 import { useVrfs } from './VlansPage'
 
 function Big({ value }: { value: string }) {
@@ -96,7 +97,8 @@ function PrefixDialog({ prefix, onClose }: { prefix?: Prefix; onClose: () => voi
               placeholder={perm.global('inventory.write') ? 'Global (tanpa site)' : 'Pilih site'} options={siteOptions} />
           </>}
         <SelectField label="Status" value={form.status} onChange={e => setForm({ ...form, status: e.target.value as PrefixFormValues['status'] })} options={ipamStatusOptions} />
-        <Field label="Peran" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })} error={errors.role} maxLength={64} hint="Opsional, misalnya manajemen atau produksi." />
+        <SelectField label="Jenis jaringan" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })} error={errors.role} placeholder="Tidak ditentukan"
+          options={networkTypes.some(t => t.value === form.role) || !form.role ? networkTypes : [...networkTypes, { value: form.role, label: form.role }]} />
         <Field label="Deskripsi" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} error={errors.description} maxLength={200} />
         <FormError>{error}</FormError>
         <div className="form-actions">
@@ -180,7 +182,7 @@ export function PrefixesPage() {
 
   return <>
     <div className="page-header">
-      <div><h1>Prefix IP</h1><p><span>Prefix hierarkis IPv4/IPv6 dengan utilisasi yang presisi.</span></p></div>
+      <div><h1>Jaringan IP</h1><p><span>Jaringan IPMI, Internet dan Lokal per site, dengan IP yang dipakai tiap perangkat.</span></p></div>
       {perm.can('inventory.write') && <Button onClick={() => setDialog({ kind: 'create' })}>Tambah prefix</Button>}
     </div>
     <Section title="Semua prefix" detail="Dikelompokkan per VRF. Prefix anak menjorok di bawah induknya.">
@@ -196,8 +198,8 @@ export function PrefixesPage() {
           <h3 className="vrf-title">VRF {g.vrfName}</h3>
           <Table aria-label={`Prefix di VRF ${g.vrfName}`}>
             <TableHeader><TableRow>
-              <TableHead>Prefix</TableHead><TableHead>VRF</TableHead><TableHead>Site</TableHead><TableHead>Status</TableHead><TableHead>Peran</TableHead>
-              <TableHead>Alamat</TableHead><TableHead>Utilisasi</TableHead><TableHead className="cell-action">Aksi</TableHead>
+              <TableHead>Prefix</TableHead><TableHead>VRF</TableHead><TableHead>Site</TableHead><TableHead>Status</TableHead><TableHead>Jenis</TableHead>
+              <TableHead>Alamat</TableHead><TableHead>IP</TableHead><TableHead className="cell-action">Aksi</TableHead>
             </TableRow></TableHeader>
             <TableBody>{g.rows.map(({ prefix: p, depth }) => <Fragment key={p.id}>
               <TableRow>
@@ -206,17 +208,17 @@ export function PrefixesPage() {
                 <TableCell>{p.vrf_name}</TableCell>
                 <TableCell>{p.site_code ?? 'Global'}</TableCell>
                 <TableCell><Status tone={ipamStatusTone[p.status]}>{ipamStatusLabel[p.status]}</Status></TableCell>
-                <TableCell>{orNone(p.role)}</TableCell>
+                <TableCell>{networkTypeLabel(p.role)}</TableCell>
                 <TableCell>{p.address_count}</TableCell>
-                <TableCell><Button size="sm" variant="ghost" aria-expanded={open === p.id} aria-label={`Utilisasi ${p.network}`} onClick={() => setOpen(open === p.id ? null : p.id)}>
-                  {open === p.id ? 'Sembunyikan' : 'Lihat utilisasi'}</Button></TableCell>
+                <TableCell><Button size="sm" variant="ghost" aria-expanded={open === p.id} aria-label={`Lihat IP ${p.network}`} onClick={() => setOpen(open === p.id ? null : p.id)}>
+                  {open === p.id ? 'Sembunyikan' : 'Lihat IP'}</Button></TableCell>
                 <TableCell className="cell-action nowrap">{writable(p) && <>
                   {p.child_count === 0 && p.status === 'active' && <Button size="sm" variant="outline" aria-label={`Alokasikan alamat dari ${p.network}`} onClick={() => setDialog({ kind: 'allocate', prefix: p })}>Alokasikan alamat</Button>}
                   <Button size="sm" variant="ghost" aria-label={`Ubah prefix ${p.network}`} onClick={() => setDialog({ kind: 'edit', prefix: p })}>Ubah</Button>
                   <Button size="sm" variant="ghost" aria-label={`Hapus prefix ${p.network}`} onClick={() => setDialog({ kind: 'delete', prefix: p })}>Hapus</Button>
                 </>}</TableCell>
               </TableRow>
-              {open === p.id && <TableRow><TableCell colSpan={8} className="wrap util-cell"><Utilization prefix={p} /></TableCell></TableRow>}
+              {open === p.id && <TableRow><TableCell colSpan={8} className="wrap util-cell"><Utilization prefix={p} /><PrefixAddresses prefix={p} writable={writable(p)} /></TableCell></TableRow>}
             </Fragment>)}</TableBody>
           </Table>
         </div>)}

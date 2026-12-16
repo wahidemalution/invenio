@@ -16,25 +16,31 @@ import { ipamStatusLabel, ipamStatusOptions, ipamStatusTone, validateAddress, ty
 import { fetchAll, orNone, usePermission, useSites } from './shared'
 import { useVrfs } from './VlansPage'
 
+/** Device name, with the interface when one is bound. */
+export function boundText(a: Pick<IpAddress, 'device_name' | 'interface_name'>): string {
+  return a.interface_name ? `${a.device_name}:${a.interface_name}` : a.device_name ?? ''
+}
+
 function refresh(client: ReturnType<typeof useQueryClient>) {
   for (const k of ['addresses', 'prefix-util', 'prefixes', 'interfaces']) void client.invalidateQueries({ queryKey: [k] })
 }
 
-function AddressDialog({ address, onClose }: { address?: IpAddress; onClose: () => void }) {
+export function AddressDialog({ address, siteId, onClose }: { address?: IpAddress; siteId?: string; onClose: () => void }) {
   const client = useQueryClient()
   const vrfs = useVrfs()
   const [form, setForm] = useState<AddressFormValues>({ vrf_id: address?.vrf_id ?? '', address: address?.address ?? '', status: address?.status ?? 'active', description: address?.description ?? '' })
   const [interfaceId, setInterfaceId] = useState('')
+  const [deviceId, setDeviceId] = useState('')
   const [unbind, setUnbind] = useState(false)
   const [errors, setErrors] = useState<FieldErrors>({})
   const [error, setError] = useState('')
   const save = useMutation({
     mutationFn: (v: NonNullable<ReturnType<typeof read>>) => {
       if (address) {
-        const binding = unbind ? { interface_id: null } : interfaceId ? { interface_id: interfaceId } : {}
+        const binding = unbind ? { device_id: null } : deviceId ? { device_id: deviceId, interface_id: interfaceId || null } : {}
         return api.updateAddress(address.id, { row_version: address.row_version, status: v.status, description: v.description, ...binding })
       }
-      return api.createAddress({ vrf_id: v.vrf_id, address: v.address, status: v.status, description: v.description, interface_id: interfaceId || null })
+      return api.createAddress({ vrf_id: v.vrf_id, address: v.address, status: v.status, description: v.description, device_id: deviceId || null, interface_id: interfaceId || null })
     },
     onSuccess: () => { refresh(client); onClose() },
     onError: err => setError(errorText(err))
@@ -59,7 +65,7 @@ function AddressDialog({ address, onClose }: { address?: IpAddress; onClose: () 
       <form className="auth-form" onSubmit={submit} noValidate>
         {address
           ? <dl className="facts"><div><dt>Alamat</dt><dd className="mono">{address.address}</dd></div><div><dt>VRF</dt><dd>{address.vrf_name}</dd></div><div><dt>Prefix</dt><dd className="mono">{address.prefix}</dd></div>
-            <div><dt>Terikat ke</dt><dd>{address.device_name ? `${address.device_name}:${address.interface_name}` : 'Tidak terikat'}</dd></div></dl>
+            <div><dt>Dipakai oleh</dt><dd>{address.device_name ? boundText(address) : 'Belum dipakai perangkat'}</dd></div></dl>
           : <>
             <SelectField label="VRF" value={form.vrf_id} onChange={e => setForm({ ...form, vrf_id: e.target.value })}
               placeholder={defaultVrf ? `${defaultVrf.name} (bawaan)` : 'VRF bawaan'} options={(vrfs.data ?? []).filter(v => !v.is_default).map(v => ({ value: v.id, label: v.name }))} />
@@ -67,8 +73,8 @@ function AddressDialog({ address, onClose }: { address?: IpAddress; onClose: () 
           </>}
         <SelectField label="Status" value={form.status} onChange={e => setForm({ ...form, status: e.target.value as AddressFormValues['status'] })} options={ipamStatusOptions} />
         <Field label="Deskripsi" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} error={errors.description} maxLength={200} />
-        {address?.interface_id && <CheckField label="Lepaskan dari antarmuka sekarang" checked={unbind} onChange={e => setUnbind(e.target.checked)} />}
-        {!unbind && <InterfaceBinder siteId={address?.site_id ?? undefined} interfaceId={interfaceId} onChange={setInterfaceId} idPrefix="addr" />}
+        {address?.device_id && <CheckField label="Lepaskan dari perangkat sekarang" checked={unbind} onChange={e => setUnbind(e.target.checked)} />}
+        {!unbind && <InterfaceBinder siteId={address?.site_id ?? siteId} interfaceId={interfaceId} onChange={setInterfaceId} onDeviceChange={setDeviceId} idPrefix="addr" />}
         <FormError>{error}</FormError>
         <div className="form-actions">
           <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Menyimpan…' : address ? 'Simpan perubahan' : 'Buat alamat'}</Button>
@@ -106,7 +112,7 @@ export function AddressesPage() {
   const vrfs = useVrfs()
   const [params, setParams] = useSearchParams()
   const deviceId = params.get('device_id') ?? ''
-  const [f, setF] = useState({ vrf_id: '', prefix_id: '', site_id: '', status: '', unassigned: false })
+  const [f, setF] = useState({ vrf_id: '', prefix_id: params.get('prefix_id') ?? '', site_id: '', status: '', unassigned: false })
   const [text, setText] = useState('')
   const [dialog, setDialog] = useState<Dlg | null>(null)
   const prefixes = useQuery({ queryKey: ['prefixes', 'options', f.vrf_id], queryFn: () => fetchAll(c => api.prefixes({ vrf_id: f.vrf_id || undefined }, c)) })
@@ -135,7 +141,7 @@ export function AddressesPage() {
         <TableCell>{a.vrf_name}</TableCell>
         <TableCell className="mono">{a.prefix}</TableCell>
         <TableCell><Status tone={ipamStatusTone[a.status]}>{ipamStatusLabel[a.status]}</Status></TableCell>
-        <TableCell>{a.device_id ? <Link className="device-link" to={`/infrastructure/devices/${a.device_id}`}>{a.device_name}:{a.interface_name}</Link> : orNone(null)}</TableCell>
+        <TableCell>{a.device_id ? <Link className="device-link" to={`/infrastructure/devices/${a.device_id}`}>{boundText(a)}</Link> : orNone(null)}</TableCell>
         <TableCell>{a.site_code ?? 'Global'}</TableCell>
         <TableCell className="cell-action nowrap">{writable(a) && <>
           <Button size="sm" variant="ghost" aria-label={`Ubah alamat ${a.address}`} onClick={() => setDialog({ kind: 'edit', address: a })}>Ubah</Button>
@@ -162,7 +168,7 @@ export function AddressesPage() {
         {deviceId && <div className="field"><span className="field-label">Perangkat</span>
           <span>{filterDevice.data?.name ?? 'Memuat…'} <Button type="button" size="sm" variant="outline" onClick={() => setParams({})}>Hapus filter perangkat</Button></span></div>}
         <div className="filter-toggles">
-          <CheckField label="Belum terikat ke antarmuka" checked={f.unassigned} onChange={e => setF({ ...f, unassigned: e.target.checked })} />
+          <CheckField label="Belum dipakai perangkat" checked={f.unassigned} onChange={e => setF({ ...f, unassigned: e.target.checked })} />
         </div>
       </form>
       {body}

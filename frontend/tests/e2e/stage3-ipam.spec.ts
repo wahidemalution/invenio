@@ -91,7 +91,7 @@ test('create a parent and a child prefix; the child is indented', async () => {
   await expect(table.getByRole('button', { name: `Alokasikan alamat dari ${PARENT}` })).toHaveCount(0)
   await expect(table.getByRole('button', { name: `Alokasikan alamat dari ${CHILD}` })).toBeVisible()
 
-  await table.getByRole('button', { name: `Utilisasi ${CHILD}` }).click()
+  await table.getByRole('button', { name: `Lihat IP ${CHILD}` }).click()
   await expect(page.getByText(/dari .* alamat yang dapat dipakai/)).toBeVisible()
 })
 
@@ -191,6 +191,30 @@ test('an address allocated to the interface shows on the device and in the addre
   await page.getByRole('link', { name: 'Lihat alamat IP' }).click()
   await expect(page).toHaveURL(/\/ipam\/addresses\?device_id=/)
   await expect(page.getByRole('table', { name: 'Daftar alamat IP' }).getByRole('link', { name: `${DEVICE}:eth0` })).toBeVisible()
+})
+
+// ADR-0014: a network has a type, and an IP is recorded against a device without an interface.
+test('an IPMI network lists the device that uses an address', async () => {
+  await page.goto('/ipam/prefixes')
+  const table = page.getByRole('table', { name: `Prefix di VRF ${VRF}` })
+  await table.getByRole('button', { name: `Ubah prefix ${CHILD}` }).click()
+  const edit = page.getByRole('dialog', { name: `Ubah prefix ${CHILD}` })
+  await edit.getByLabel('Jenis jaringan').selectOption('ipmi')
+  await edit.getByRole('button', { name: 'Simpan perubahan' }).click()
+  await expect(edit).toBeHidden()
+  await expect(table.getByRole('row', { name: new RegExp(CHILD.replace(/[./]/g, '\\$&')) }).getByText('IPMI', { exact: true })).toBeVisible()
+
+  await table.getByRole('button', { name: `Lihat IP ${CHILD}` }).click()
+  await page.getByRole('button', { name: `Tambah IP ke ${CHILD}` }).click()
+  const dialog = page.getByRole('dialog', { name: 'Tambah alamat IP' })
+  await pick(dialog.getByLabel('VRF', { exact: true }), VRF)
+  await dialog.getByLabel('Alamat IP').fill('10.77.1.50')
+  await dialog.getByLabel('Cari perangkat', { exact: true }).fill(DEVICE)
+  await pick(dialog.getByLabel('Perangkat', { exact: true }), DEVICE)
+  await dialog.getByRole('button', { name: 'Buat alamat' }).click()
+  await expect(dialog).toBeHidden()
+  const used = page.getByRole('table', { name: `IP terpakai di ${CHILD}` })
+  await expect(used.getByRole('row', { name: /10\.77\.1\.50/ }).getByRole('link', { name: DEVICE })).toBeVisible()
 })
 
 test('archiving a device with addresses is refused with a link to them', async () => {

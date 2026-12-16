@@ -574,6 +574,9 @@ table[aria-label="Daftar alert"] td { padding-block: 5px; }
 .vrf-title { font-size: 12px; font-weight: 640; padding: 10px 15px 6px; color: var(--muted-foreground); }
 .tree-cell { display: block; }
 .util-cell { background: var(--muted); }
+.prefix-addresses { margin-top: 14px; }
+.prefix-addresses .section-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.prefix-addresses h4 { margin: 0; font-size: 13px; font-weight: 600; }
 .util-panel { display: grid; gap: 10px; max-width: 640px; }
 .util-lead { font-size: 13px; }
 .util-panel .facts dd { overflow-wrap: anywhere; }

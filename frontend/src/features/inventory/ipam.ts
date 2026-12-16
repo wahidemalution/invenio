@@ -5,6 +5,15 @@ export const ipamStatusLabel: Record<IpamStatus, string> = { active: 'Aktif', re
 export const ipamStatusTone = { active: 'healthy', reserved: 'warning', deprecated: 'unknown' } as const
 export const ipamStatusOptions = (Object.keys(ipamStatusLabel) as IpamStatus[]).map(value => ({ value, label: ipamStatusLabel[value] }))
 
+/** Network types the owner records (ADR-0014), stored in the prefix role. */
+export const networkTypes = [{ value: 'ipmi', label: 'IPMI' }, { value: 'internet', label: 'Internet' }, { value: 'local', label: 'Lokal' }]
+
+/** Known type by its label; older free-text roles as written; none as a dash. */
+export function networkTypeLabel(role: string | null): string {
+  if (!role) return '—'
+  return networkTypes.find(t => t.value === role)?.label ?? role
+}
+
 const group = new Intl.NumberFormat('id-ID')
 
 export interface BigText {
