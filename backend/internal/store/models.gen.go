@@ -378,6 +378,7 @@ type IpAddress struct {
 	RowVersion  int32      `json:"row_version"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
+	DeviceID    *uuid.UUID `json:"device_id"`
 }
 
 type MaintenanceWindow struct {

@@ -145,8 +145,8 @@ WHERE a.vrf_id = p.vrf_id AND a.address <<= p.network
 -- ---- Addresses -------------------------------------------------------------
 
 -- name: CreateAddress :one
-INSERT INTO ip_addresses (vrf_id, prefix_id, address, status, interface_id, site_id, description)
-VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *;
+INSERT INTO ip_addresses (vrf_id, prefix_id, address, status, interface_id, site_id, description, device_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *;
 
 -- name: GetAddress :one
 SELECT * FROM ip_addresses WHERE id = $1;
@@ -155,7 +155,7 @@ SELECT * FROM ip_addresses WHERE id = $1;
 SELECT * FROM ip_addresses WHERE id = $1 FOR UPDATE;
 
 -- name: UpdateAddress :one
-UPDATE ip_addresses SET status = $2, description = $3, interface_id = $4, site_id = $5, row_version = row_version + 1
+UPDATE ip_addresses SET status = $2, description = $3, interface_id = $4, site_id = $5, device_id = $7, row_version = row_version + 1
 WHERE id = $1 AND row_version = $6 RETURNING *;
 
 -- name: DeleteAddress :exec
@@ -166,7 +166,7 @@ SELECT a.id, a.vrf_id, v.name AS vrf_name, a.prefix_id, p.network AS prefix, hos
   a.status, a.description, a.site_id, s.code AS site_code, a.row_version, a.created_at,
   a.interface_id, i.name AS interface_name, d.id AS device_id, d.name AS device_name
 FROM ip_addresses a JOIN vrfs v ON v.id = a.vrf_id JOIN prefixes p ON p.id = a.prefix_id
-LEFT JOIN sites s ON s.id = a.site_id LEFT JOIN interfaces i ON i.id = a.interface_id LEFT JOIN devices d ON d.id = i.device_id
+LEFT JOIN sites s ON s.id = a.site_id LEFT JOIN interfaces i ON i.id = a.interface_id LEFT JOIN devices d ON d.id = a.device_id
 WHERE a.id = $1;
 
 -- name: ListAddresses :many
@@ -175,15 +175,15 @@ SELECT a.id, a.vrf_id, v.name AS vrf_name, a.prefix_id, p.network AS prefix, hos
   a.interface_id, i.name AS interface_name, d.id AS device_id, d.name AS device_name,
   host(a.address) AS sort_key
 FROM ip_addresses a JOIN vrfs v ON v.id = a.vrf_id JOIN prefixes p ON p.id = a.prefix_id
-LEFT JOIN sites s ON s.id = a.site_id LEFT JOIN interfaces i ON i.id = a.interface_id LEFT JOIN devices d ON d.id = i.device_id
+LEFT JOIN sites s ON s.id = a.site_id LEFT JOIN interfaces i ON i.id = a.interface_id LEFT JOIN devices d ON d.id = a.device_id
 WHERE (sqlc.arg(all_sites)::boolean OR a.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
   AND (sqlc.narg(vrf_id)::uuid IS NULL OR a.vrf_id = sqlc.narg(vrf_id)::uuid)
   AND (sqlc.narg(prefix_id)::uuid IS NULL OR a.prefix_id = sqlc.narg(prefix_id)::uuid)
   AND (sqlc.narg(site_id)::uuid IS NULL OR a.site_id = sqlc.narg(site_id)::uuid)
   AND (sqlc.narg(interface_id)::uuid IS NULL OR a.interface_id = sqlc.narg(interface_id)::uuid)
-  AND (sqlc.narg(device_id)::uuid IS NULL OR i.device_id = sqlc.narg(device_id)::uuid)
+  AND (sqlc.narg(device_id)::uuid IS NULL OR a.device_id = sqlc.narg(device_id)::uuid)
   AND (sqlc.narg(status)::text IS NULL OR a.status = sqlc.narg(status)::text)
-  AND (sqlc.narg(unassigned)::boolean IS NOT TRUE OR a.interface_id IS NULL)
+  AND (sqlc.narg(unassigned)::boolean IS NOT TRUE OR a.device_id IS NULL)
   AND (sqlc.narg(q)::text IS NULL OR host(a.address) LIKE sqlc.narg(q)::text || '%' OR lower(coalesce(a.description, '')) LIKE '%' || lower(sqlc.narg(q)::text) || '%')
   AND (a.address, a.id) > (COALESCE(NULLIF(sqlc.arg(after_key)::text, ''), '0.0.0.0')::inet, sqlc.arg(after_id)::uuid)
 ORDER BY a.address, a.id
@@ -213,7 +213,7 @@ WHERE i.device_id = $1 ORDER BY a.address;
 SELECT * FROM devices WHERE id = $1 FOR SHARE;
 
 -- name: CountDeviceAddresses :one
-SELECT count(*)::int FROM ip_addresses a JOIN interfaces i ON i.id = a.interface_id WHERE i.device_id = $1;
+SELECT count(*)::int FROM ip_addresses WHERE device_id = sqlc.arg(device_id)::uuid;
 
 -- name: CountInterfaceAddresses :one
 SELECT count(*)::int FROM ip_addresses WHERE interface_id = $1;

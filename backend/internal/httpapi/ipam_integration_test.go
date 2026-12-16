@@ -672,6 +672,49 @@ func TestIPAMDatabaseConstraintsWithoutTheService(t *testing.T) {
 	}
 }
 
+// ADR-0014: an address may name its device directly; the database keeps the
+// device, its interface and the site in agreement.
+func TestIPAMAddressDeviceConstraints(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	l := e.lab(admin, "ADC")
+	other := e.lab(admin, "ADC2")
+	serverType, _ := e.types(admin)
+	devA, _ := admin.device(l, serverType, "srv-adc-a")
+	devB, _ := admin.device(l, serverType, "srv-adc-b")
+	devX, _ := admin.device(other, serverType, "srv-adc-x")
+	ifaceA := ifaceIDs(t, admin, devA)["idrac"]
+	p := admin.prefix(t, "192.0.2.0/24", nil)
+	def := defaultVrf(t, admin)
+	ctx := contextBackground()
+	ins := func(addr, cols, vals string) error {
+		_, err := e.admin.Exec(ctx, fmt.Sprintf(`INSERT INTO ip_addresses (vrf_id, prefix_id, address%s) VALUES ('%s','%s','%s'%s)`, cols, def, p, addr, vals))
+		return err
+	}
+	if err := ins("192.0.2.10", ", device_id, site_id", fmt.Sprintf(", '%s', '%s'", devA, l.site)); err != nil {
+		t.Fatalf("device-only address refused: %v", err)
+	}
+	if err := ins("192.0.2.11", ", interface_id, site_id", fmt.Sprintf(", '%s', '%s'", ifaceA, l.site)); err != nil {
+		t.Fatalf("interface address refused: %v", err)
+	}
+	if got := e.sqlCount(fmt.Sprintf(`SELECT count(*) FROM ip_addresses WHERE address = '192.0.2.11' AND device_id = '%s'`, devA)); got != 1 {
+		t.Fatalf("interface address did not take the interface's device")
+	}
+	for name, c := range map[string]struct{ addr, cols, vals, constraint string }{
+		"interface of another device": {"192.0.2.12", ", interface_id, device_id, site_id", fmt.Sprintf(", '%s', '%s', '%s'", ifaceA, devB, l.site), "ip_addresses_device_matches_interface"},
+		"device of another site":      {"192.0.2.13", ", device_id, site_id", fmt.Sprintf(", '%s', '%s'", devX, l.site), "ip_addresses_device_site"},
+		"device without site":         {"192.0.2.14", ", device_id", fmt.Sprintf(", '%s'", devA), "ip_addresses_device_site"},
+	} {
+		err := ins(c.addr, c.cols, c.vals)
+		if _, got := pgViolation(err); got != c.constraint {
+			t.Errorf("%s: want %s, got %v", name, c.constraint, err)
+		}
+	}
+	if n := e.sqlCount(fmt.Sprintf(`SELECT count(*) FROM ip_addresses WHERE device_id = '%s'`, devA)); n != 2 {
+		t.Fatalf("device A should hold 2 addresses, has %d", n)
+	}
+}
+
 func TestIPAMMutationsAreAudited(t *testing.T) {
 	e := setup(t)
 	admin := e.bootstrap()

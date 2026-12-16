@@ -370,8 +370,12 @@ func (a *api) updateAddress(w http.ResponseWriter, r *http.Request) {
 			denied, deniedSite = true, site
 			return pgx.ErrTxClosed
 		}
+		var newDevice *uuid.UUID
+		if iface != nil {
+			newDevice = &iface.DeviceID
+		}
 		if _, err := q.UpdateAddress(r.Context(), store.UpdateAddressParams{ID: cur.ID, Status: status, Description: desc, InterfaceID: newIface,
-			SiteID: site, RowVersion: req.RowVersion}); err != nil {
+			SiteID: site, RowVersion: req.RowVersion, DeviceID: newDevice}); err != nil {
 			if err == pgx.ErrNoRows {
 				return errStaleRow
 			}

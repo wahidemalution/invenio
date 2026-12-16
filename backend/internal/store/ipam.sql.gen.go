@@ -33,7 +33,7 @@ SELECT a.id, a.vrf_id, v.name AS vrf_name, a.prefix_id, p.network AS prefix, hos
   a.status, a.description, a.site_id, s.code AS site_code, a.row_version, a.created_at,
   a.interface_id, i.name AS interface_name, d.id AS device_id, d.name AS device_name
 FROM ip_addresses a JOIN vrfs v ON v.id = a.vrf_id JOIN prefixes p ON p.id = a.prefix_id
-LEFT JOIN sites s ON s.id = a.site_id LEFT JOIN interfaces i ON i.id = a.interface_id LEFT JOIN devices d ON d.id = i.device_id
+LEFT JOIN sites s ON s.id = a.site_id LEFT JOIN interfaces i ON i.id = a.interface_id LEFT JOIN devices d ON d.id = a.device_id
 WHERE a.id = $1
 `
 
@@ -83,7 +83,7 @@ func (q *Queries) AddressView(ctx context.Context, id uuid.UUID) (AddressViewRow
 }
 
 const countDeviceAddresses = `-- name: CountDeviceAddresses :one
-SELECT count(*)::int FROM ip_addresses a JOIN interfaces i ON i.id = a.interface_id WHERE i.device_id = $1
+SELECT count(*)::int FROM ip_addresses WHERE device_id = $1::uuid
 `
 
 func (q *Queries) CountDeviceAddresses(ctx context.Context, deviceID uuid.UUID) (int32, error) {
@@ -206,8 +206,8 @@ func (q *Queries) CountVrfPrefixes(ctx context.Context, vrfID uuid.UUID) (int32,
 
 const createAddress = `-- name: CreateAddress :one
 
-INSERT INTO ip_addresses (vrf_id, prefix_id, address, status, interface_id, site_id, description)
-VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, vrf_id, prefix_id, address, status, interface_id, site_id, description, row_version, created_at, updated_at
+INSERT INTO ip_addresses (vrf_id, prefix_id, address, status, interface_id, site_id, description, device_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, vrf_id, prefix_id, address, status, interface_id, site_id, description, row_version, created_at, updated_at, device_id
 `
 
 type CreateAddressParams struct {
@@ -218,6 +218,7 @@ type CreateAddressParams struct {
 	InterfaceID *uuid.UUID `json:"interface_id"`
 	SiteID      *uuid.UUID `json:"site_id"`
 	Description *string    `json:"description"`
+	DeviceID    *uuid.UUID `json:"device_id"`
 }
 
 // ---- Addresses -------------------------------------------------------------
@@ -230,6 +231,7 @@ func (q *Queries) CreateAddress(ctx context.Context, arg CreateAddressParams) (I
 		arg.InterfaceID,
 		arg.SiteID,
 		arg.Description,
+		arg.DeviceID,
 	)
 	var i IpAddress
 	err := row.Scan(
@@ -244,6 +246,7 @@ func (q *Queries) CreateAddress(ctx context.Context, arg CreateAddressParams) (I
 		&i.RowVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeviceID,
 	)
 	return i, err
 }
@@ -462,7 +465,7 @@ func (q *Queries) FindPrefixForAddress(ctx context.Context, arg FindPrefixForAdd
 }
 
 const getAddress = `-- name: GetAddress :one
-SELECT id, vrf_id, prefix_id, address, status, interface_id, site_id, description, row_version, created_at, updated_at FROM ip_addresses WHERE id = $1
+SELECT id, vrf_id, prefix_id, address, status, interface_id, site_id, description, row_version, created_at, updated_at, device_id FROM ip_addresses WHERE id = $1
 `
 
 func (q *Queries) GetAddress(ctx context.Context, id uuid.UUID) (IpAddress, error) {
@@ -480,6 +483,7 @@ func (q *Queries) GetAddress(ctx context.Context, id uuid.UUID) (IpAddress, erro
 		&i.RowVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeviceID,
 	)
 	return i, err
 }
@@ -601,15 +605,15 @@ SELECT a.id, a.vrf_id, v.name AS vrf_name, a.prefix_id, p.network AS prefix, hos
   a.interface_id, i.name AS interface_name, d.id AS device_id, d.name AS device_name,
   host(a.address) AS sort_key
 FROM ip_addresses a JOIN vrfs v ON v.id = a.vrf_id JOIN prefixes p ON p.id = a.prefix_id
-LEFT JOIN sites s ON s.id = a.site_id LEFT JOIN interfaces i ON i.id = a.interface_id LEFT JOIN devices d ON d.id = i.device_id
+LEFT JOIN sites s ON s.id = a.site_id LEFT JOIN interfaces i ON i.id = a.interface_id LEFT JOIN devices d ON d.id = a.device_id
 WHERE ($1::boolean OR a.site_id = ANY($2::uuid[]))
   AND ($3::uuid IS NULL OR a.vrf_id = $3::uuid)
   AND ($4::uuid IS NULL OR a.prefix_id = $4::uuid)
   AND ($5::uuid IS NULL OR a.site_id = $5::uuid)
   AND ($6::uuid IS NULL OR a.interface_id = $6::uuid)
-  AND ($7::uuid IS NULL OR i.device_id = $7::uuid)
+  AND ($7::uuid IS NULL OR a.device_id = $7::uuid)
   AND ($8::text IS NULL OR a.status = $8::text)
-  AND ($9::boolean IS NOT TRUE OR a.interface_id IS NULL)
+  AND ($9::boolean IS NOT TRUE OR a.device_id IS NULL)
   AND ($10::text IS NULL OR host(a.address) LIKE $10::text || '%' OR lower(coalesce(a.description, '')) LIKE '%' || lower($10::text) || '%')
   AND (a.address, a.id) > (COALESCE(NULLIF($11::text, ''), '0.0.0.0')::inet, $12::uuid)
 ORDER BY a.address, a.id
@@ -1061,7 +1065,7 @@ func (q *Queries) ListVrfs(ctx context.Context, arg ListVrfsParams) ([]ListVrfsR
 }
 
 const lockAddress = `-- name: LockAddress :one
-SELECT id, vrf_id, prefix_id, address, status, interface_id, site_id, description, row_version, created_at, updated_at FROM ip_addresses WHERE id = $1 FOR UPDATE
+SELECT id, vrf_id, prefix_id, address, status, interface_id, site_id, description, row_version, created_at, updated_at, device_id FROM ip_addresses WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockAddress(ctx context.Context, id uuid.UUID) (IpAddress, error) {
@@ -1079,6 +1083,7 @@ func (q *Queries) LockAddress(ctx context.Context, id uuid.UUID) (IpAddress, err
 		&i.RowVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeviceID,
 	)
 	return i, err
 }
@@ -1353,8 +1358,8 @@ func (q *Queries) ReparentChildPrefixes(ctx context.Context, arg ReparentChildPr
 }
 
 const updateAddress = `-- name: UpdateAddress :one
-UPDATE ip_addresses SET status = $2, description = $3, interface_id = $4, site_id = $5, row_version = row_version + 1
-WHERE id = $1 AND row_version = $6 RETURNING id, vrf_id, prefix_id, address, status, interface_id, site_id, description, row_version, created_at, updated_at
+UPDATE ip_addresses SET status = $2, description = $3, interface_id = $4, site_id = $5, device_id = $7, row_version = row_version + 1
+WHERE id = $1 AND row_version = $6 RETURNING id, vrf_id, prefix_id, address, status, interface_id, site_id, description, row_version, created_at, updated_at, device_id
 `
 
 type UpdateAddressParams struct {
@@ -1364,6 +1369,7 @@ type UpdateAddressParams struct {
 	InterfaceID *uuid.UUID `json:"interface_id"`
 	SiteID      *uuid.UUID `json:"site_id"`
 	RowVersion  int32      `json:"row_version"`
+	DeviceID    *uuid.UUID `json:"device_id"`
 }
 
 func (q *Queries) UpdateAddress(ctx context.Context, arg UpdateAddressParams) (IpAddress, error) {
@@ -1374,6 +1380,7 @@ func (q *Queries) UpdateAddress(ctx context.Context, arg UpdateAddressParams) (I
 		arg.InterfaceID,
 		arg.SiteID,
 		arg.RowVersion,
+		arg.DeviceID,
 	)
 	var i IpAddress
 	err := row.Scan(
@@ -1388,6 +1395,7 @@ func (q *Queries) UpdateAddress(ctx context.Context, arg UpdateAddressParams) (I
 		&i.RowVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeviceID,
 	)
 	return i, err
 }
