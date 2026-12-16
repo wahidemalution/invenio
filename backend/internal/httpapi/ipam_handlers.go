@@ -118,6 +118,9 @@ var ipamConflicts = []dbConflict{
 	{"23514", "vlan_site_mismatch", "vlan_site_mismatch", "The VLAN belongs to another site than the interface."},
 	{"23514", "vrf_default_protected", "vrf_default_protected", "The default VRF cannot be deleted or changed this way."},
 	{"23503", "ip_addresses_interface_fk", "interface_changed", "The interface was changed or removed. Reload and try again."},
+	{"23514", "ip_addresses_device_matches_interface", "address_device_mismatch", "The interface belongs to another device."},
+	{"23514", "ip_addresses_device_site", "address_site_mismatch", "The device belongs to another site than the address."},
+	{"23503", "ip_addresses_device_id_fkey", "device_changed", "The device was changed or removed. Reload and try again."},
 }
 
 // finishIPAM writes the success body or maps a transaction error, including

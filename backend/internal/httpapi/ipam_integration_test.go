@@ -966,3 +966,63 @@ func TestIPAMCraftedCursorsAreRejectedNotCrashed(t *testing.T) {
 		expect(t, admin.do("GET", path+"?cursor="+url.QueryEscape(cur), nil), 422, "validation_failed")
 	}
 }
+
+// ADR-0014: an address names its device directly; the interface is optional.
+func TestIPAMAddressBoundToDevice(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	a, b := e.lab(admin, "DEV-A"), e.lab(admin, "DEV-B")
+	serverType, _ := e.types(admin)
+	dev, _ := admin.device(a, serverType, "srv-ipmi")
+	dev2, _ := admin.device(a, serverType, "srv-ipmi2")
+	devB, _ := admin.device(b, serverType, "srv-far")
+	ifs2 := ifaceIDs(t, admin, dev2)
+	ipmi := admin.prefix(t, "192.0.2.0/24", map[string]any{"site_id": a.site, "role": "ipmi"})
+	global := admin.prefix(t, "198.51.100.0/24", nil)
+
+	r := admin.addr("192.0.2.30", map[string]any{"device_id": dev, "description": "iDRAC"})
+	expect(t, r, 201, "")
+	id := str(t, r, "id")
+	if r.body["device_id"] != dev || r.body["device_name"] != "srv-ipmi" || r.body["interface_id"] != nil || r.body["site_id"] != a.site || r.body["prefix_id"] != ipmi {
+		t.Fatalf("device binding: %s", r.raw)
+	}
+	if n := len(items(t, admin.do("GET", "/ipam/addresses?device_id="+dev, nil))); n != 1 {
+		t.Fatalf("filter by device: %d", n)
+	}
+	// A global prefix takes the device's site.
+	g := admin.addr("198.51.100.30", map[string]any{"device_id": dev})
+	expect(t, g, 201, "")
+	if g.body["site_id"] != a.site || g.body["prefix_id"] != global {
+		t.Fatalf("global prefix: %s", g.raw)
+	}
+	// Archiving the device is refused while it holds addresses.
+	v := num(admin.do("GET", "/devices/"+dev, nil), "row_version")
+	expect(t, admin.do("POST", "/devices/"+dev+"/archive", map[string]any{"row_version": v, "reason": "eol"}), 409, "device_has_addresses")
+
+	// Mismatches.
+	expect(t, admin.addr("192.0.2.31", map[string]any{"device_id": dev, "interface_id": ifs2["idrac"]}), 409, "address_device_mismatch")
+	expect(t, admin.addr("192.0.2.32", map[string]any{"device_id": devB}), 409, "address_site_mismatch")
+	expect(t, admin.addr("192.0.2.33", map[string]any{"device_id": "00000000-0000-0000-0000-000000000000"}), 422, "validation_failed")
+	// A device the caller cannot see answers like a missing one.
+	admin.prefix(t, "203.0.113.0/24", map[string]any{"site_id": b.site})
+	editorB := e.mkUser(admin, "editor.b", "inventory_admin", &b.site)
+	expect(t, editorB.addr("203.0.113.40", map[string]any{"device_id": dev}), 422, "validation_failed")
+
+	// Moving to another device drops the old device's interface; unbinding clears both.
+	cur := admin.do("GET", "/ipam/addresses/"+id, nil)
+	r = admin.do("PATCH", "/ipam/addresses/"+id, map[string]any{"row_version": cur.body["row_version"], "device_id": dev2, "interface_id": ifs2["idrac"]})
+	expect(t, r, 200, "")
+	if r.body["device_id"] != dev2 || r.body["interface_name"] != "idrac" {
+		t.Fatalf("rebind: %s", r.raw)
+	}
+	r = admin.do("PATCH", "/ipam/addresses/"+id, map[string]any{"row_version": r.body["row_version"], "device_id": dev})
+	expect(t, r, 200, "")
+	if r.body["device_id"] != dev || r.body["interface_id"] != nil {
+		t.Fatalf("device change must drop the other device's interface: %s", r.raw)
+	}
+	r = admin.do("PATCH", "/ipam/addresses/"+id, map[string]any{"row_version": r.body["row_version"], "device_id": nil})
+	expect(t, r, 200, "")
+	if r.body["device_id"] != nil || r.body["interface_id"] != nil || r.body["site_id"] != a.site {
+		t.Fatalf("unbind: %s", r.raw)
+	}
+}

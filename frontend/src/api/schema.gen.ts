@@ -1061,7 +1061,7 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Versioned status, description and interface binding change (interface_id null unbinds)
+         * Versioned status, description and binding change (device_id null unbinds; interface_id null without device_id also releases the device)
          * @description 409 address_would_become_global (unbinding an address of a global prefix needs a global grant), address_site_mismatch, device_archived, stale_version.
          */
         patch: operations["updateAddress"];
@@ -2719,6 +2719,11 @@ export interface components {
             status?: components["schemas"]["IpamStatus"];
             /** Format: uuid */
             interface_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Binds the address to a device directly (ADR-0014). With interface_id, the interface must belong to this device.
+             */
+            device_id?: string | null;
             description?: string | null;
         };
         UpdateAddressRequest: {
@@ -2727,6 +2732,8 @@ export interface components {
             description?: string | null;
             /** Format: uuid */
             interface_id?: string | null;
+            /** Format: uuid */
+            device_id?: string | null;
         };
         AllocateRequest: {
             status?: components["schemas"]["IpamStatus"];
@@ -5397,7 +5404,7 @@ export interface operations {
                 interface_id?: string;
                 device_id?: string;
                 status?: "active" | "reserved" | "deprecated";
-                /** @description Only addresses not bound to an interface. */
+                /** @description Only addresses not bound to a device. */
                 unassigned?: boolean;
                 /** @description Address text prefix or description substring. */
                 q?: string;

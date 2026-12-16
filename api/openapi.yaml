@@ -1187,7 +1187,7 @@ paths:
         - { name: interface_id, in: query, schema: { type: string, format: uuid } }
         - { name: device_id, in: query, schema: { type: string, format: uuid } }
         - { name: status, in: query, schema: { type: string, enum: [active, reserved, deprecated] } }
-        - { name: unassigned, in: query, description: Only addresses not bound to an interface., schema: { type: boolean } }
+        - { name: unassigned, in: query, description: Only addresses not bound to a device., schema: { type: boolean } }
         - { name: q, in: query, description: Address text prefix or description substring., schema: { type: string } }
       responses:
         '200':
@@ -1232,7 +1232,7 @@ paths:
     patch:
       tags: [ipam]
       operationId: updateAddress
-      summary: Versioned status, description and interface binding change (interface_id null unbinds)
+      summary: Versioned status, description and binding change (device_id null unbinds; interface_id null without device_id also releases the device)
       description: 409 address_would_become_global (unbinding an address of a global prefix needs a global grant), address_site_mismatch, device_archived, stale_version.
       requestBody:
         required: true
@@ -2963,6 +2963,7 @@ components:
         address: { type: string }
         status: { $ref: '#/components/schemas/IpamStatus' }
         interface_id: { type: [string, 'null'], format: uuid }
+        device_id: { type: [string, 'null'], format: uuid, description: 'Binds the address to a device directly (ADR-0014). With interface_id, the interface must belong to this device.' }
         description: { type: [string, 'null'], maxLength: 200 }
     UpdateAddressRequest:
       type: object
@@ -2973,6 +2974,7 @@ components:
         status: { $ref: '#/components/schemas/IpamStatus' }
         description: { type: [string, 'null'] }
         interface_id: { type: [string, 'null'], format: uuid }
+        device_id: { type: [string, 'null'], format: uuid }
     AllocateRequest:
       type: object
       additionalProperties: false

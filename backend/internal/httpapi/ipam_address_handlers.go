@@ -150,17 +150,48 @@ func (a *api) bindTarget(r *http.Request, q *store.Queries, id uuid.UUID) (store
 	return i, nil
 }
 
-// addressSite decides the site an address carries: the interface's site when
-// bound, else the prefix's (ADR-0006 item 5). A prefix with a site refuses an
-// interface of another site.
-func addressSite(prefixSite *uuid.UUID, iface *store.Interface) (*uuid.UUID, error) {
-	if iface == nil {
+// deviceTarget loads a device an address is bound to directly (ADR-0014). A
+// device the caller cannot read answers like a missing one and is not locked.
+func (a *api) deviceTarget(r *http.Request, q *store.Queries, id uuid.UUID) (store.Device, error) {
+	probe, err := q.GetDevice(r.Context(), id)
+	if err == pgx.ErrNoRows || (err == nil && !a.readable(r, &probe.SiteID)) {
+		return probe, &fieldError{"device_id", "The device does not exist."}
+	}
+	if err != nil {
+		return probe, err
+	}
+	// FOR SHARE conflicts with the archive's FOR UPDATE, so a device cannot be archived under us.
+	dev, err := q.GetDeviceShared(r.Context(), id)
+	if err != nil {
+		return dev, err
+	}
+	if dev.ArchivedAt != nil {
+		return dev, conflictErr("device_archived", "An archived device cannot get addresses.", nil)
+	}
+	return dev, nil
+}
+
+// addressSite decides the site an address carries: the device's (or
+// interface's) site when bound, else the prefix's (ADR-0006 item 5). A prefix
+// with a site refuses a device of another site, and an interface must belong
+// to the device.
+func addressSite(prefixSite *uuid.UUID, iface *store.Interface, dev *store.Device) (*uuid.UUID, error) {
+	var bound *uuid.UUID
+	switch {
+	case dev != nil:
+		if iface != nil && iface.DeviceID != dev.ID {
+			return nil, conflictErr("address_device_mismatch", "The interface belongs to another device.", nil)
+		}
+		bound = &dev.SiteID
+	case iface != nil:
+		bound = &iface.SiteID
+	default:
 		return prefixSite, nil
 	}
-	if prefixSite != nil && *prefixSite != iface.SiteID {
-		return nil, conflictErr("address_site_mismatch", "The prefix and the interface belong to different sites.", nil)
+	if prefixSite != nil && *prefixSite != *bound {
+		return nil, conflictErr("address_site_mismatch", "The prefix and the device belong to different sites.", nil)
 	}
-	s := iface.SiteID
+	s := *bound
 	return &s, nil
 }
 
@@ -169,6 +200,7 @@ type createAddressRequest struct {
 	Address     string  `json:"address"`
 	Status      string  `json:"status"`
 	InterfaceID *string `json:"interface_id"`
+	DeviceID    *string `json:"device_id"`
 	Description *string `json:"description"`
 }
 
@@ -219,6 +251,10 @@ func (a *api) createAddress(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	deviceID, ok := optionalUUID(w, r, "device_id", req.DeviceID)
+	if !ok {
+		return
+	}
 	vrfID, ok := optionalUUID(w, r, "vrf_id", req.VrfID)
 	if !ok {
 		return
@@ -264,7 +300,15 @@ func (a *api) createAddress(w http.ResponseWriter, r *http.Request) {
 			}
 			iface = &i
 		}
-		site, err := addressSite(pfx.SiteID, iface)
+		var dev *store.Device
+		if deviceID != nil {
+			d, err := a.deviceTarget(r, q, *deviceID)
+			if err != nil {
+				return err
+			}
+			dev = &d
+		}
+		site, err := addressSite(pfx.SiteID, iface, dev)
 		if err != nil {
 			return err
 		}
@@ -273,14 +317,14 @@ func (a *api) createAddress(w http.ResponseWriter, r *http.Request) {
 			return pgx.ErrTxClosed // rolled back; answered below
 		}
 		row, err := q.CreateAddress(r.Context(), store.CreateAddressParams{VrfID: *vrfID, PrefixID: pfx.ID, Address: addr, Status: req.Status,
-			InterfaceID: ifaceID, SiteID: site, Description: desc})
+			InterfaceID: ifaceID, SiteID: site, Description: desc, DeviceID: deviceID})
 		if err != nil {
 			return err
 		}
 		if out, err = q.AddressView(r.Context(), row.ID); err != nil {
 			return err
 		}
-		return a.recordAudit(r, q, "addresses.create", "ip_address", row.ID, site, map[string]any{"address": out.Address, "prefix": out.Prefix.String(), "interface_id": idStr(ifaceID)})
+		return a.recordAudit(r, q, "addresses.create", "ip_address", row.ID, site, map[string]any{"address": out.Address, "prefix": out.Prefix.String(), "interface_id": idStr(ifaceID), "device_id": idStr(out.DeviceID)})
 	})
 	if denied {
 		a.needWrite(w, r, deniedSite)
@@ -294,6 +338,7 @@ type updateAddressRequest struct {
 	Status      *string          `json:"status"`
 	Description optional[string] `json:"description"`
 	InterfaceID optional[string] `json:"interface_id"`
+	DeviceID    optional[string] `json:"device_id"`
 }
 
 func (a *api) updateAddress(w http.ResponseWriter, r *http.Request) {
@@ -330,6 +375,26 @@ func (a *api) updateAddress(w http.ResponseWriter, r *http.Request) {
 			newIface = &id
 		}
 	}
+	// ADR-0014: device_id rebinds the address. Without it, the device follows
+	// the interface, and releasing the interface releases the device (the
+	// behaviour before devices could be named directly).
+	newDevice := cur.DeviceID
+	if req.DeviceID.Set {
+		newDevice = nil
+		if req.DeviceID.Value != nil && *req.DeviceID.Value != "" {
+			id, err := uuid.Parse(*req.DeviceID.Value)
+			if err != nil {
+				invalid(w, r, "device_id", "Must be a UUID.")
+				return
+			}
+			newDevice = &id
+		}
+		if !req.InterfaceID.Set && (newDevice == nil || cur.DeviceID == nil || *newDevice != *cur.DeviceID) {
+			newIface = nil // the old interface belongs to the old device
+		}
+	} else if req.InterfaceID.Set && newIface == nil {
+		newDevice = nil
+	}
 	var out store.AddressViewRow
 	var deniedSite *uuid.UUID
 	denied := false
@@ -359,7 +424,29 @@ func (a *api) updateAddress(w http.ResponseWriter, r *http.Request) {
 				iface = &i
 			}
 		}
-		site, err := addressSite(pfx.SiteID, iface)
+		var dev *store.Device
+		if newDevice != nil {
+			if cur.DeviceID == nil || *cur.DeviceID != *newDevice {
+				d, err := a.deviceTarget(r, q, *newDevice)
+				if err != nil {
+					return err
+				}
+				dev = &d
+			} else {
+				d, err := q.GetDevice(r.Context(), *newDevice)
+				if err != nil {
+					return err
+				}
+				dev = &d
+			}
+		} else if iface != nil {
+			d, err := q.GetDevice(r.Context(), iface.DeviceID)
+			if err != nil {
+				return err
+			}
+			dev = &d
+		}
+		site, err := addressSite(pfx.SiteID, iface, dev)
 		if err != nil {
 			return err
 		}
@@ -370,12 +457,12 @@ func (a *api) updateAddress(w http.ResponseWriter, r *http.Request) {
 			denied, deniedSite = true, site
 			return pgx.ErrTxClosed
 		}
-		var newDevice *uuid.UUID
-		if iface != nil {
-			newDevice = &iface.DeviceID
+		var boundDevice *uuid.UUID
+		if dev != nil {
+			boundDevice = &dev.ID
 		}
 		if _, err := q.UpdateAddress(r.Context(), store.UpdateAddressParams{ID: cur.ID, Status: status, Description: desc, InterfaceID: newIface,
-			SiteID: site, RowVersion: req.RowVersion, DeviceID: newDevice}); err != nil {
+			SiteID: site, RowVersion: req.RowVersion, DeviceID: boundDevice}); err != nil {
 			if err == pgx.ErrNoRows {
 				return errStaleRow
 			}
@@ -384,7 +471,7 @@ func (a *api) updateAddress(w http.ResponseWriter, r *http.Request) {
 		if out, err = q.AddressView(r.Context(), cur.ID); err != nil {
 			return err
 		}
-		return a.recordAudit(r, q, "addresses.update", "ip_address", cur.ID, site, map[string]any{"address": out.Address, "status": status, "interface_id": idStr(newIface)})
+		return a.recordAudit(r, q, "addresses.update", "ip_address", cur.ID, site, map[string]any{"address": out.Address, "status": status, "interface_id": idStr(newIface), "device_id": idStr(boundDevice)})
 	})
 	if denied {
 		a.needWrite(w, r, deniedSite)
@@ -477,7 +564,7 @@ func (a *api) allocateAddress(w http.ResponseWriter, r *http.Request) {
 			}
 			iface = &i
 		}
-		site, err := addressSite(pfx.SiteID, iface)
+		site, err := addressSite(pfx.SiteID, iface, nil)
 		if err != nil {
 			return err
 		}
