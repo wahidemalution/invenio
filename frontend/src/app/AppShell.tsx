@@ -25,9 +25,9 @@ function SidebarLinks({ onNavigate }: { onNavigate?: () => void }) {
   const { data: me } = useSession()
   const show = visible(me)
   return <nav aria-label="Navigasi utama" className="nav">
-    {navigation.map(group => <section className="nav-group" key={group.label}>
+    {navigation.map(group => ({ ...group, items: group.items.filter(i => !i.hidden && show(i)) })).filter(g => g.items.length > 0).map(group => <section className="nav-group" key={group.label}>
       {group.label !== 'Workspace' && <h2>{group.label}</h2>}
-      {group.items.filter(show).map(({ label, to, icon: Icon }) =>
+      {group.items.map(({ label, to, icon: Icon }) =>
         <Button asChild variant="ghost" key={to} className="nav-item">
           <NavLink to={to} onClick={onNavigate}><Icon />{label}</NavLink>
         </Button>)}
@@ -69,7 +69,8 @@ function SidebarAccount({ onNavigate }: { onNavigate?: () => void }) {
 
 function SearchDialog({ onClose }: { onClose: () => void }) {
   const { data: me } = useSession()
-  const navItems = navigation.flatMap(g => g.items).filter(visible(me))
+  const show = visible(me)
+  const navItems = navigation.flatMap(g => g.items).filter(i => !i.hidden && show(i))
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
   // M0 searches menus only; racks and devices join the index in M2.

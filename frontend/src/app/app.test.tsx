@@ -57,9 +57,28 @@ describe('app shell', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Ikhtisar infrastruktur' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/overview')
     const nav = screen.getByRole('navigation', { name: 'Navigasi utama' })
-    for (const item of navItems) {
+    for (const item of navItems.filter(i => !i.hidden)) {
       expect(within(nav).getByRole('link', { name: item.label })).toHaveAttribute('href', item.to)
     }
+  })
+
+  it('shows only the screens the owner uses, in order (ADR-0014)', async () => {
+    mockFetch({ '/health/ready': { status: 200, body: ready }, '/api/v1/meta': { status: 200, body: meta } })
+    renderAt('/overview')
+    const nav = await screen.findByRole('navigation', { name: 'Navigasi utama' })
+    expect(within(nav).getAllByRole('link').map(a => a.textContent)).toEqual([
+      'Ikhtisar', 'Rack', 'Perangkat', 'Jaringan IP', 'Alert', 'Site & Ruangan', 'Tipe Perangkat',
+      'Akun saya', 'Pengguna', 'Audit', 'Collector & Kredensial', 'Sistem'
+    ])
+    for (const label of ['Koneksi', 'Alamat IP', 'VLAN & VRF', 'Kesehatan', 'Daya & Termal', 'Laporan Energi', 'Event Log', 'Pemeliharaan']) {
+      expect(within(nav).queryByRole('link', { name: label })).not.toBeInTheDocument()
+    }
+  })
+
+  it('keeps hidden screens reachable by URL with their title', async () => {
+    mockFetch({})
+    renderAt('/monitoring/energy')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Laporan Energi' })).toBeInTheDocument()
   })
 
   it('lists only screens that exist, and no power control (ADR-0012)', async () => {
