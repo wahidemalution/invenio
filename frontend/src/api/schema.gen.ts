@@ -3283,6 +3283,8 @@ export interface components {
             amps: number | null;
             /** @description Servers included in amps. */
             amps_fresh: number;
+            /** @description Unresolved alerts of the servers in this group. */
+            open_alerts: number;
         };
         PowerSummary: {
             total: components["schemas"]["PowerGroup"];
@@ -3297,6 +3299,7 @@ export interface components {
                 device_id: string;
                 watts: number | null;
                 amps: number | null;
+                open_alerts: number;
             }[] | null;
         };
         PowerHistory: {

@@ -237,8 +237,16 @@ func TestSitePowerCoverage(t *testing.T) {
 	row := admin.do("GET", "/devices/"+dev1, nil)
 	expect(t, row, 200, "")
 	expect(t, admin.do("POST", "/devices/"+dev1+"/placements", map[string]any{"rack_id": l.rack, "start_u": 1, "row_version": row.body["row_version"], "reason": "uji"}), 200, "")
+	e.openAlert(l.site, ep1, "component_warning", "Fan1", "warning")
+	gone := e.openAlert(l.site, ep1, "component_warning", "Fan2", "warning")
+	e.exec(`UPDATE alerts SET status = 'resolved', resolved_at = now(), resolution = 'manual' WHERE id = $1`, gone)
 	r = admin.do("GET", "/monitoring/power?rack_id="+l.rack, nil)
 	expect(t, r, 200, "")
+	// ADR-0014: open issues per rack and per server; resolved alerts do not count.
+	if k := r.body["racks"].([]any)[0].(map[string]any); k["open_alerts"].(float64) != 1 || r.body["total"].(map[string]any)["open_alerts"].(float64) != 1 ||
+		r.body["devices"].([]any)[0].(map[string]any)["open_alerts"].(float64) != 1 {
+		t.Fatalf("open alerts %s", r.raw)
+	}
 	devs := r.body["devices"].([]any)
 	if d := devs[0].(map[string]any); len(devs) != 1 || d["device_id"] != dev1 || d["watts"].(float64) != 300 || d["amps"].(float64) != 1.2 || r.body["total"].(map[string]any)["total"].(float64) != 1 {
 		t.Fatalf("rack power %s", r.raw)

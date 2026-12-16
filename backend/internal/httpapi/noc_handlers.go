@@ -213,12 +213,15 @@ type powerGroupDTO struct {
 	// Amps is the measured input current of AmpsFresh servers (ADR-0011).
 	Amps      *float64 `json:"amps"`
 	AmpsFresh int      `json:"amps_fresh"`
+	// OpenAlerts counts unresolved alerts of the servers in the group (ADR-0014).
+	OpenAlerts int `json:"open_alerts"`
 }
 
 type devicePowerDTO struct {
-	DeviceID uuid.UUID `json:"device_id"`
-	Watts    *float64  `json:"watts"`
-	Amps     *float64  `json:"amps"`
+	DeviceID   uuid.UUID `json:"device_id"`
+	Watts      *float64  `json:"watts"`
+	Amps       *float64  `json:"amps"`
+	OpenAlerts int       `json:"open_alerts"`
 }
 
 type rackPowerDTO struct {
@@ -238,6 +241,7 @@ type powerSummaryDTO struct {
 // only lowers coverage.
 func (g *powerGroupDTO) add(row store.DevicePowerRowsRow, now time.Time) {
 	g.Total++
+	g.OpenAlerts += int(row.OpenAlerts)
 	if !row.Monitored {
 		return
 	}
@@ -276,7 +280,7 @@ func (a *api) powerSummary(r *http.Request, sc auth.Scope, site, rack *uuid.UUID
 	if rack != nil {
 		out.Devices = make([]devicePowerDTO, 0, len(rows))
 		for _, row := range rows {
-			d := devicePowerDTO{DeviceID: row.DeviceID}
+			d := devicePowerDTO{DeviceID: row.DeviceID, OpenAlerts: int(row.OpenAlerts)}
 			if row.Monitored {
 				d.Watts, d.Amps = freshValue(row.Value, row.SampleAt, now), freshValue(row.Amps, row.AmpsAt, now)
 			}

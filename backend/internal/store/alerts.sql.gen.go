@@ -486,7 +486,8 @@ const devicePowerRows = `-- name: DevicePowerRows :many
 SELECT d.id AS device_id, d.site_id, s.name AS site_name, COALESCE(rp.rack_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS rack_id, COALESCE(rk.name, '')::text AS rack_name,
   (e.id IS NOT NULL AND e.status = 'ready' AND e.monitoring_enabled AND e.archived_at IS NULL)::boolean AS monitored,
   lp.value, COALESCE(lp.sample_at, 'epoch'::timestamptz)::timestamptz AS sample_at,
-  la.value AS amps, COALESCE(la.sample_at, 'epoch'::timestamptz)::timestamptz AS amps_at
+  la.value AS amps, COALESCE(la.sample_at, 'epoch'::timestamptz)::timestamptz AS amps_at,
+  (SELECT count(*) FROM alerts al WHERE al.device_id = d.id AND al.status <> 'resolved')::int AS open_alerts
 FROM devices d
 JOIN sites s ON s.id = d.site_id
 JOIN device_types dt ON dt.id = d.type_id
@@ -520,16 +521,17 @@ type DevicePowerRowsParams struct {
 }
 
 type DevicePowerRowsRow struct {
-	DeviceID  uuid.UUID `json:"device_id"`
-	SiteID    uuid.UUID `json:"site_id"`
-	SiteName  string    `json:"site_name"`
-	RackID    uuid.UUID `json:"rack_id"`
-	RackName  string    `json:"rack_name"`
-	Monitored bool      `json:"monitored"`
-	Value     *float64  `json:"value"`
-	SampleAt  time.Time `json:"sample_at"`
-	Amps      *float64  `json:"amps"`
-	AmpsAt    time.Time `json:"amps_at"`
+	DeviceID   uuid.UUID `json:"device_id"`
+	SiteID     uuid.UUID `json:"site_id"`
+	SiteName   string    `json:"site_name"`
+	RackID     uuid.UUID `json:"rack_id"`
+	RackName   string    `json:"rack_name"`
+	Monitored  bool      `json:"monitored"`
+	Value      *float64  `json:"value"`
+	SampleAt   time.Time `json:"sample_at"`
+	Amps       *float64  `json:"amps"`
+	AmpsAt     time.Time `json:"amps_at"`
+	OpenAlerts int32     `json:"open_alerts"`
 }
 
 // Latest device-aggregate power reading of every server in scope, one per
@@ -560,6 +562,7 @@ func (q *Queries) DevicePowerRows(ctx context.Context, arg DevicePowerRowsParams
 			&i.SampleAt,
 			&i.Amps,
 			&i.AmpsAt,
+			&i.OpenAlerts,
 		); err != nil {
 			return nil, err
 		}

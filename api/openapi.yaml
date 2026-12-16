@@ -3510,7 +3510,7 @@ components:
         series: { type: array, items: { $ref: '#/components/schemas/SeriesInfo' } }
     PowerGroup:
       type: object
-      required: [id, name, watts, fresh, monitored, total, amps, amps_fresh]
+      required: [id, name, watts, fresh, monitored, total, amps, amps_fresh, open_alerts]
       properties:
         id: { type: [string, 'null'], format: uuid }
         name: { type: string }
@@ -3520,6 +3520,7 @@ components:
         total: { type: integer, description: Active servers in scope. }
         amps: { type: [number, 'null'], description: Sum of fresh measured input current in ampere; null when no server reports it. Never derived from watts. }
         amps_fresh: { type: integer, description: Servers included in amps. }
+        open_alerts: { type: integer, description: Unresolved alerts of the servers in this group. }
     PowerSummary:
       type: object
       required: [total, sites, racks, devices]
@@ -3532,11 +3533,12 @@ components:
           description: Servers of the requested rack; null without rack_id.
           items:
             type: object
-            required: [device_id, watts, amps]
+            required: [device_id, watts, amps, open_alerts]
             properties:
               device_id: { type: string, format: uuid }
               watts: { type: [number, 'null'] }
               amps: { type: [number, 'null'] }
+              open_alerts: { type: integer }
     PowerHistory:
       type: object
       required: [range, resolution, bucket_seconds, from, to, buckets, kwh]
