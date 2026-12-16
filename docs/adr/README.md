@@ -20,5 +20,6 @@ here **before** it is implemented.
 | [0011](0011-measured-input-current.md) | Measured input current (ampere) per power supply | Accepted |
 | [0012](0012-no-power-control.md) | No power control, M7 dropped | Accepted (deviation) |
 | [0013](0013-m8-production-readiness-scope.md) | M8: backups, notifications, system status | Accepted (deviation) |
+| [0014](0014-simple-records-and-ampere-first.md) | Simple records, ampere first: hidden screens, IP to device | Accepted (deviation) |
 
 Template: Context, Options, Decision, Consequences.

@@ -1,0 +1,55 @@
+# ADR-0014: Simple records, ampere first
+
+Status: Accepted (deviation: screens are hidden and IPAM gains a direct device link)
+
+## Context
+
+On 2026-12-16 the owner said the application has more than they need. What
+they need is:
+
+- devices recorded per rack;
+- per device: open issues and measured input current (ampere);
+- per rack: total ampere;
+- IPAM as a simple record: networks per datacenter typed as IPMI, Internet or
+  Local, and which device uses which address in them.
+
+The overview page leads with an energy chart (watts and kWh), which is not what
+they look at. The current look is fine; it should be clearer and simpler, not
+redesigned.
+
+Measured current is read for iDRAC9 (R640). The R630 exposes no current over
+Redfish, and R620/R720/R730 probably do not either (ADR-0011).
+
+## Options
+
+1. Remove the extra features from code and schema.
+2. Hide the extra screens from the menu, keep code, data and API; make the
+   overview ampere-first; let an IP address point at a device directly.
+3. Leave the application as it is and only change the overview.
+
+## Decision
+
+Option 2.
+
+- Menu keeps: Ikhtisar, Rack, Perangkat, Jaringan IP (prefixes with their
+  addresses), Alert, Pengaturan. Hidden, routes still reachable by URL:
+  Site & Ruangan (moved under Pengaturan), Tipe Perangkat (under Pengaturan),
+  Koneksi, Alamat IP (merged into the prefix page), VLAN & VRF, Kesehatan,
+  Daya & Termal, Laporan Energi, Event Log, Pemeliharaan.
+- Overview: an "Ampere per rack" table replaces the power history chart as the
+  main panel. Per rack: total measured A, servers read / servers in rack, open
+  issues. Highest ampere first. A rack total with unread servers says so
+  ("2 dari 5 server terbaca"); it is never filled from watts.
+- IPAM: prefix `role` gets three known values `ipmi`, `internet`, `local`
+  (still optional). `ip_addresses` gets a nullable `device_id`; an address may
+  point at a device without an interface. The prefix page lists used addresses
+  with the device name.
+
+## Consequences
+
+- Nothing is deleted. Bringing a hidden screen back is a menu change.
+- Rack totals are lower than reality while some servers report no current.
+  Reading current over SNMP would need a new ADR and the owner's test on one
+  server.
+- `device_id` and `interface_id` on one address must name the same device; the
+  database enforces it.
