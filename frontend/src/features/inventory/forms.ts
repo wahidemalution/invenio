@@ -20,15 +20,13 @@ function tooLong(errors: FieldErrors, key: string, value: string, max: number, l
 
 export interface DeviceFormValues {
   site_id: string; type_id: string; name: string; asset_tag: string; serial_number: string
-  serial_verified: boolean; lifecycle: string; owner_label: string; mounting_note: string; notes: string
+  serial_verified: boolean; owner_label: string; mounting_note: string; notes: string
 }
 
 export const emptyDeviceForm: DeviceFormValues = {
   site_id: '', type_id: '', name: '', asset_tag: '', serial_number: '', serial_verified: false,
-  lifecycle: 'planned', owner_label: '', mounting_note: '', notes: ''
+  owner_label: '', mounting_note: '', notes: ''
 }
-
-const editableLifecycles = ['planned', 'active', 'maintenance']
 
 export function validateDevice(v: DeviceFormValues, mode: 'create' | 'edit'): Validation<S['CreateDeviceRequest']> {
   const errors: FieldErrors = {}
@@ -41,14 +39,13 @@ export function validateDevice(v: DeviceFormValues, mode: 'create' | 'edit'): Va
   tooLong(errors, 'owner_label', v.owner_label, 200, 'Owner')
   tooLong(errors, 'mounting_note', v.mounting_note, 500, 'Mounting notes')
   tooLong(errors, 'notes', v.notes, 2000, 'Notes')
-  if (!editableLifecycles.includes(v.lifecycle)) errors.lifecycle = 'Lifecycle must be planned, active, or maintenance.'
   if (v.serial_verified && !v.serial_number.trim()) errors.serial_number = 'Serial number is required before it can be marked as verified.'
   if (Object.keys(errors).length) return { ok: false, errors }
   return {
     ok: true,
     value: {
       site_id: v.site_id, type_id: v.type_id, name: v.name.trim(), asset_tag: blankToNull(v.asset_tag), serial_number: blankToNull(v.serial_number),
-      serial_verified: v.serial_verified, lifecycle: v.lifecycle as 'planned', owner_label: blankToNull(v.owner_label),
+      serial_verified: v.serial_verified, owner_label: blankToNull(v.owner_label),
       mounting_note: blankToNull(v.mounting_note), notes: blankToNull(v.notes)
     }
   }

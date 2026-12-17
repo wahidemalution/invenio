@@ -715,6 +715,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/devices/{deviceID}/hostname": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Assign, change or clear the hostname (ADR-0017). Assigning makes the device active and needs it installed in a rack (409 device_not_installed) unless its type is 0U; clearing returns it to threshold, or planned when it is not in a rack. 409 hostname_taken. */
+        post: operations["setDeviceHostname"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{deviceID}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set or clear Offline, the one status an operator chooses (ADR-0017). Clearing returns the status that installation and hostname imply. */
+        post: operations["setDeviceStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{deviceID}/site": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a device to another site (ADR-0017). Needs inventory.write on both sites. 409 device_site_locked names the blockers (rack placement, BMC registration, connected cables, IP addresses, site VLANs); 409 device_name_taken at the destination. */
+        post: operations["changeDeviceSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{deviceID}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        /** Hostname, status and site changes of one device, newest first */
+        get: operations["listDeviceHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/devices/{deviceID}/placement-history": {
         parameters: {
             query?: never;
@@ -2300,6 +2376,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            /** @description Fully qualified hostname, assigned after installation (ADR-0017). */
+            hostname: string | null;
             asset_tag: string | null;
             serial_number: string | null;
             serial_verified: boolean;
@@ -2315,8 +2393,11 @@ export interface components {
             type_height_u: number;
             /** @enum {string} */
             type_depth: "full" | "half";
-            /** @enum {string} */
-            lifecycle: "planned" | "active" | "maintenance" | "decommissioned";
+            /**
+             * @description Status (ADR-0017): follows installation and hostname; offline is set by an operator.
+             * @enum {string}
+             */
+            lifecycle: "planned" | "threshold" | "active" | "offline" | "decommissioned";
             owner_label: string | null;
             mounting_note: string | null;
             notes: string | null;
@@ -2339,11 +2420,6 @@ export interface components {
             serial_number?: string | null;
             /** @default false */
             serial_verified: boolean;
-            /**
-             * @default planned
-             * @enum {string}
-             */
-            lifecycle: "planned" | "active" | "maintenance";
             owner_label?: string | null;
             mounting_note?: string | null;
             notes?: string | null;
@@ -2354,11 +2430,44 @@ export interface components {
             asset_tag?: string | null;
             serial_number?: string | null;
             serial_verified?: boolean;
-            /** @enum {string} */
-            lifecycle?: "planned" | "active" | "maintenance";
             owner_label?: string | null;
             mounting_note?: string | null;
             notes?: string | null;
+        };
+        SetDeviceHostnameRequest: {
+            row_version: number;
+            /** @description Null or empty clears it. */
+            hostname: string | null;
+            reason?: string;
+        };
+        SetDeviceStatusRequest: {
+            row_version: number;
+            offline: boolean;
+            reason: string;
+        };
+        ChangeDeviceSiteRequest: {
+            row_version: number;
+            /** Format: uuid */
+            site_id: string;
+            reason: string;
+        };
+        DeviceHistoryEntry: {
+            id: number;
+            /** Format: date-time */
+            occurred_at: string;
+            /** @enum {string} */
+            field: "hostname" | "status" | "site";
+            /** @description Hostname, status value or site code before. */
+            from_value: string | null;
+            to_value: string | null;
+            /** @enum {string} */
+            cause: "hostname" | "status" | "site" | "install" | "release" | "migration";
+            reason: string | null;
+            actor_name: string | null;
+        };
+        DeviceHistoryPage: {
+            items: components["schemas"]["DeviceHistoryEntry"][];
+            next_cursor: string | null;
         };
         DevicePage: {
             items: components["schemas"]["Device"][];
@@ -4632,7 +4741,8 @@ export interface operations {
                 site_id?: string;
                 rack_id?: string;
                 category?: "server" | "switch" | "pdu" | "storage" | "other";
-                lifecycle?: "planned" | "active" | "maintenance" | "decommissioned";
+                /** @description Device status (ADR-0017). */
+                lifecycle?: "planned" | "threshold" | "active" | "offline" | "decommissioned";
                 /** @description Substring of name */
                 q?: string;
                 unplaced?: boolean;
@@ -4807,6 +4917,114 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Device"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setDeviceHostname: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetDeviceHostnameRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated device. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Device"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setDeviceStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetDeviceStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated device. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Device"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    changeDeviceSite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeDeviceSiteRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated device. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Device"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listDeviceHistory: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                deviceID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceHistoryPage"];
                 };
             };
             default: components["responses"]["Error"];

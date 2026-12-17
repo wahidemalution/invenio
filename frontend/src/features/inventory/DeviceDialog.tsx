@@ -6,12 +6,10 @@ import { changed } from '@/components/editor/changed'
 import { CheckField, SelectField, TextAreaField } from '@/components/form/Controls'
 import { Field, FormError } from '@/components/form/Field'
 import { errorText } from '@/features/auth/messages'
-import { categoryLabel, lifecycleLabel } from './elevation'
+import { categoryLabel } from './elevation'
 import { emptyDeviceForm, validateDevice, type DeviceFormValues, type FieldErrors } from './forms'
 import { DevicePreview, placementSummary } from './previews'
 import { useDeviceTypes, useSites } from './shared'
-
-const lifecycleOptions = ['planned', 'active', 'maintenance'].map(value => ({ value, label: lifecycleLabel[value] as string }))
 
 /** Create (no `device`) or edit one device. Site, type and placement are fixed after creation. */
 export function DeviceDialog({ device, onClose, onSaved }: { device?: Device; onClose: () => void; onSaved?: (d: Device) => void }) {
@@ -21,7 +19,7 @@ export function DeviceDialog({ device, onClose, onSaved }: { device?: Device; on
   const formId = useId()
   const [initial] = useState<DeviceFormValues>(() => device ? {
     site_id: device.site_id, type_id: device.type_id, name: device.name, asset_tag: device.asset_tag ?? '', serial_number: device.serial_number ?? '',
-    serial_verified: device.serial_verified, lifecycle: device.lifecycle, owner_label: device.owner_label ?? '', mounting_note: device.mounting_note ?? '', notes: device.notes ?? ''
+    serial_verified: device.serial_verified, owner_label: device.owner_label ?? '', mounting_note: device.mounting_note ?? '', notes: device.notes ?? ''
   } : emptyDeviceForm)
   const [form, setForm] = useState<DeviceFormValues>(initial)
   const [errors, setErrors] = useState<FieldErrors>({})
@@ -30,7 +28,7 @@ export function DeviceDialog({ device, onClose, onSaved }: { device?: Device; on
     mutationFn: (v: NonNullable<ReturnType<typeof read>>) => device
       ? api.updateDevice(device.id, {
         row_version: device.row_version, name: v.name, asset_tag: v.asset_tag, serial_number: v.serial_number, serial_verified: v.serial_verified,
-        lifecycle: v.lifecycle, owner_label: v.owner_label, mounting_note: v.mounting_note, notes: v.notes
+        owner_label: v.owner_label, mounting_note: v.mounting_note, notes: v.notes
       })
       : api.createDevice(v),
     onSuccess: saved => {
@@ -68,12 +66,14 @@ export function DeviceDialog({ device, onClose, onSaved }: { device?: Device; on
 
   return <SplitEditor
     title={device ? `Edit ${device.name}` : 'Add device'}
-    description={device ? 'Site, type, and rack location cannot be changed here. Use Move device to change its location.' : 'New devices are not assigned to a rack. Install the device in a rack after creating it.'}
+    description={device
+      ? 'Site, type, rack location and status cannot be changed here. Use Change site or Move device instead; status follows installation and hostname.'
+      : 'New devices start as Planned and are not assigned to a rack. Install the device in a rack after creating it.'}
     formId={formId} busy={save.isPending} dirty={changed(initial, form)} onClose={onClose}
     submitLabel={device ? 'Save changes' : 'Create device'}
     footerNote="Nothing is saved until you select the button."
     preview={<DevicePreview name={form.name} siteLabel={siteLabel} type={type} typeState={device ? 'ready' : types.isPending ? 'loading' : types.isError ? 'error' : 'none'}
-      lifecycle={form.lifecycle} assetTag={form.asset_tag} serial={form.serial_number} serialVerified={form.serial_verified} owner={form.owner_label} placement={placement} />}>
+      lifecycle={device?.lifecycle ?? 'planned'} hostname={device?.hostname ?? null} assetTag={form.asset_tag} serial={form.serial_number} serialVerified={form.serial_verified} owner={form.owner_label} placement={placement} />}>
     <form id={formId} onSubmit={submit} noValidate>
       <EditorSection title="Identity">
         <Field label="Device name" value={form.name} onChange={set('name')} error={errors.name} autoFocus />
@@ -84,7 +84,6 @@ export function DeviceDialog({ device, onClose, onSaved }: { device?: Device; on
             placeholder={types.isPending ? 'Loading device types…' : 'Select device type'} error={errors.type_id} options={typeOptions}
             hint={types.data && !types.data.length ? 'No device types yet. Create one on the Device Types page.' : undefined} />
         </div>}
-        <SelectField label="Lifecycle" value={form.lifecycle} onChange={e => setForm({ ...form, lifecycle: e.target.value })} options={lifecycleOptions} error={errors.lifecycle} />
       </EditorSection>
       <EditorSection title="Asset identification">
         <div className="field-row">

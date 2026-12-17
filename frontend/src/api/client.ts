@@ -23,6 +23,7 @@ export type Manufacturer = S['Manufacturer']
 export type Device = S['Device']
 export type DevicePlacement = S['DevicePlacement']
 export type PlacementHistoryEntry = S['PlacementHistoryEntry']
+export type DeviceHistoryEntry = S['DeviceHistoryEntry']
 export type InventoryImport = S['InventoryImport']
 export type ImportRow = S['ImportRow']
 export type Face = S['PlaceDeviceRequest']['face']
@@ -186,6 +187,11 @@ export const api = {
   placeDevice: (id: string, body: S['PlaceDeviceRequest']) => post<S['PlaceDeviceResult']>(`/api/v1/devices/${enc(id)}/placements`, body),
   releasePlacement: (id: string, body: S['ReleasePlacementRequest']) => post<Device>(`/api/v1/devices/${enc(id)}/release-placement`, body),
   deviceHistory: (id: string, cursor?: string) => getJSON<Page<PlacementHistoryEntry>>(`/api/v1/devices/${enc(id)}/placement-history` + q({ limit: '50', cursor })),
+  setDeviceHostname: (id: string, body: S['SetDeviceHostnameRequest']) => post<Device>(`/api/v1/devices/${enc(id)}/hostname`, body),
+  setDeviceStatus: (id: string, body: S['SetDeviceStatusRequest']) => post<Device>(`/api/v1/devices/${enc(id)}/status`, body),
+  changeDeviceSite: (id: string, body: S['ChangeDeviceSiteRequest']) => post<Device>(`/api/v1/devices/${enc(id)}/site`, body),
+  /** Hostname, status and site changes (ADR-0017); placement moves are in deviceHistory. */
+  deviceChanges: (id: string, cursor?: string) => getJSON<Page<DeviceHistoryEntry>>(`/api/v1/devices/${enc(id)}/history` + q({ limit: '50', cursor })),
 
   interfaces: (deviceId: string) => getJSON<Page<Interface>>(`/api/v1/devices/${enc(deviceId)}/interfaces`),
   createInterface: (deviceId: string, body: S['CreateInterfaceRequest']) => post<Interface>(`/api/v1/devices/${enc(deviceId)}/interfaces`, body),

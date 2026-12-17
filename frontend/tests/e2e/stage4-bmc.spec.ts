@@ -54,7 +54,7 @@ test.beforeAll(async ({ browser }) => {
   ]
   for (const [name, serial, tag] of seed) {
     devices[name] = (await call<{ id: string }>('POST', '/devices', {
-      site_id: siteId, type_id: type.id, name: `${name}-${run.toLowerCase()}`, lifecycle: 'active', serial_number: serial, asset_tag: tag && `${run}-${tag}`
+      site_id: siteId, type_id: type.id, name: `${name}-${run.toLowerCase()}`, serial_number: serial, asset_tag: tag && `${run}-${tag}`
     })).id
   }
 })

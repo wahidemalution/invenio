@@ -86,8 +86,9 @@ export function layoutLane(rack: { height_u: number; numbering: Numbering }, pla
   return { lane, height: drawingHeight(h, rowHeight), rows, devices, reservations: resv, ghosts }
 }
 
+/** Device status (ADR-0017): follows installation and hostname; offline is set by an operator. */
 export const lifecycleLabel: Record<string, string> = {
-  planned: 'Planned', active: 'Active', maintenance: 'Maintenance', decommissioned: 'Decommissioned'
+  planned: 'Planned', threshold: 'Threshold', active: 'Active', offline: 'Offline', decommissioned: 'Decommissioned'
 }
 export const faceLabel: Record<string, string> = { front: 'Front', rear: 'Rear', full: 'Full (front and rear)' }
 export const categoryLabel: Record<string, string> = { server: 'Server', switch: 'Switch', pdu: 'PDU', storage: 'Storage', other: 'Other' }

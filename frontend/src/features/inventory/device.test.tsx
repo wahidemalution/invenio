@@ -31,7 +31,7 @@ function mockApi(permissions: ReturnType<typeof perms>, handlers: Record<string,
 const at = '2026-12-11T03:00:00Z'
 const device = {
   id: 'd1', name: 'srv-01', site_id: 's1', site_code: 'LAB', asset_tag: 'ASSET-001', serial_number: 'SYNTH-0001', serial_verified: true,
-  manufacturer_name: 'Synth', type_model: 'R1', category: 'server', type_height_u: 2, type_depth: 'full', lifecycle: 'maintenance', owner_label: null,
+  manufacturer_name: 'Synth', type_model: 'R1', category: 'server', type_height_u: 2, type_depth: 'full', lifecycle: 'offline', hostname: null, owner_label: null,
   mounting_note: null, notes: null, archived_at: null, row_version: 1, created_at: at, updated_at: at,
   placement: { rack_id: 'r1', rack_code: 'A01', rack_name: 'Row A', room_code: 'R1', start_u: 5, height_u: 2, face: 'full' }
 }
@@ -60,7 +60,7 @@ const elevation = { rack: { id: 'r1', site_id: 's1', code: 'A01', name: 'Row A',
 const base = {
   '/api/v1/devices/d1': device, '/api/v1/devices/d1/monitoring': monitoring(), '/api/v1/devices/d1/components': components,
   '/api/v1/devices/d1/events': page([ev('1', 'critical', 'Chassis open'), ev('2', 'ok', 'Log cleared')]), '/api/v1/devices/d1/power-transitions': page([]), '/api/v1/devices/d1/component-changes': page([]),
-  '/api/v1/devices/d1/interfaces': page([]), '/api/v1/racks/r1/elevation': elevation, '/api/v1/devices/d1/placement-history': page([]),
+  '/api/v1/devices/d1/interfaces': page([]), '/api/v1/racks/r1/elevation': elevation, '/api/v1/devices/d1/placement-history': page([]), '/api/v1/devices/d1/history': page([]),
   '/api/v1/devices/d1/metrics': { key: null, scope: null, unit: null, range: '24h', resolution: 'raw', bucket_seconds: 60, from: at, to: at, buckets: [], energy: null, series }
 }
 function open(path = '', permissions = viewer, over: Record<string, unknown> = {}) {
@@ -81,8 +81,8 @@ describe('device header and status strip', () => {
     expect(s.getByText('Reachable')).toBeInTheDocument()
     expect(s.getByText('1.4 A')).toBeInTheDocument()
     expect(s.getByText(/317 W · inlet 20 °C/)).toBeInTheDocument()
-    expect(s.queryByText('Maintenance')).toBeNull()
-    expect(within(screen.getByRole('heading', { level: 1 }).parentElement!).getByText('Maintenance')).toBeInTheDocument()
+    expect(s.queryByText('Offline')).toBeNull()
+    expect(within(screen.getByRole('heading', { level: 1 }).parentElement!).getByText('Offline')).toBeInTheDocument()
   })
   it('a critical part is not hidden behind a healthy host report', async () => {
     open()

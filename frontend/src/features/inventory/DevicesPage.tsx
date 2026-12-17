@@ -46,10 +46,11 @@ export function DevicesPage() {
   else body = <>
     <Table aria-label="Devices">
       <TableHeader><TableRow>
-        <TableHead>Name</TableHead><TableHead>Asset tag</TableHead><TableHead>Type</TableHead><TableHead>Site</TableHead><TableHead>Location</TableHead><TableHead>Lifecycle</TableHead>
+        <TableHead>Name</TableHead><TableHead>Hostname</TableHead><TableHead>Asset tag</TableHead><TableHead>Type</TableHead><TableHead>Site</TableHead><TableHead>Location</TableHead><TableHead>Status</TableHead>
       </TableRow></TableHeader>
       <TableBody>{rows.map(d => <TableRow key={d.id}>
         <TableCell><Link className="row-link" to={`/infrastructure/devices/${d.id}`}><strong>{d.name}</strong><small>{categoryLabel[d.category] ?? d.category}</small></Link></TableCell>
+        <TableCell className="mono">{orNone(d.hostname)}</TableCell>
         <TableCell className="mono">{orNone(d.asset_tag)}</TableCell>
         <TableCell>{d.manufacturer_name} {d.type_model}</TableCell>
         <TableCell>{d.site_code}</TableCell>
@@ -71,12 +72,12 @@ export function DevicesPage() {
     </div>
     <Section title="All devices">
       <form className="filter-bar" role="search" aria-label="Search and filter devices" onSubmit={e => e.preventDefault()}>
-        <Field label="Search devices" placeholder="Name, asset tag, or serial number" type="search" value={search} onChange={e => setSearch(e.target.value)} maxLength={100} />
+        <Field label="Search devices" placeholder="Name, hostname, asset tag, or serial number" type="search" value={search} onChange={e => setSearch(e.target.value)} maxLength={100} />
         <SelectField label="Site" value={f.site_id ?? ''} onChange={e => setF({ ...f, site_id: e.target.value || undefined })} placeholder="All sites"
           options={(sites.data ?? []).map(s => ({ value: s.id, label: s.code }))} />
         <SelectField label="Category" value={f.category ?? ''} onChange={e => setF({ ...f, category: e.target.value || undefined })} placeholder="All categories"
           options={Object.entries(categoryLabel).map(([value, label]) => ({ value, label }))} />
-        <SelectField label="Lifecycle" value={f.lifecycle ?? ''} onChange={e => setF({ ...f, lifecycle: e.target.value || undefined })} placeholder="All"
+        <SelectField label="Status" value={f.lifecycle ?? ''} onChange={e => setF({ ...f, lifecycle: e.target.value || undefined })} placeholder="All statuses"
           options={Object.entries(lifecycleLabel).map(([value, label]) => ({ value, label }))} />
         <div className="filter-toggles">
           <CheckField label="Not installed in a rack" checked={!!f.unplaced} onChange={e => setF({ ...f, unplaced: e.target.checked })} />

@@ -38,6 +38,9 @@ const byCode: Record<string, string> = {
   asset_tag_taken: 'This asset tag is already assigned to another device.',
   serial_taken: 'Another device from the same manufacturer already uses this verified serial number.',
   device_name_taken: 'This device name is already in use at this site.',
+  device_not_installed: 'Install the device in a rack first; the hostname is assigned after installation.',
+  hostname_taken: 'This hostname is already assigned to another device.',
+  device_site_locked: 'The device cannot change site yet.',
   device_type_taken: 'This manufacturer already has a device type with the same model.',
   out_of_scope: 'The address and port are outside the approved management networks for this site.',
   forbidden_address: 'This address class (loopback, link-local, multicast, and similar addresses) is never allowed for BMC traffic.',
@@ -129,7 +132,9 @@ const byField: Record<string, string> = {
   asset_tag: 'Asset tag must not exceed 64 characters.',
   serial_number: 'Serial number must not exceed 128 characters and is required when marked as verified.',
   serial_verified: 'Enter a serial number before marking it as verified.',
-  lifecycle: 'Lifecycle must be planned, active, or maintenance.',
+  lifecycle: 'Status is not set here. It follows installation and hostname; leave lifecycle empty or planned.',
+  hostname: 'Enter a full hostname in lowercase, for example vm-tvi-01.example.net.',
+  offline: 'Choose whether the device is offline.',
   owner_label: 'Owner must not exceed 200 characters.',
   mounting_note: 'Mounting note must not exceed 500 characters.',
   mac_address: 'Invalid MAC address. Example: aa:bb:cc:dd:ee:ff.',
@@ -155,7 +160,9 @@ export function errorText(err: unknown): string {
   if (err instanceof ApiError) {
     const fieldText = err.field ? byField[err.field] : undefined
     if (err.code === 'validation_failed' && fieldText) return fieldText
-    const text = byCode[err.code] ?? `Request failed (${err.code}).`
+    let text = byCode[err.code] ?? `Request failed (${err.code}).`
+    const blockers = err.code === 'device_site_locked' && Array.isArray(err.details?.blockers) ? err.details.blockers.filter((b): b is string => typeof b === 'string') : []
+    if (blockers.length) text += ` Remove these first: ${blockers.join(', ')}.`
     return err.requestId && err.status >= 500 ? `${text} Request ID: ${err.requestId}` : text
   }
   return 'An unexpected error occurred.'

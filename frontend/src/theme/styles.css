@@ -530,7 +530,8 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
 .elev-icon { color: var(--muted-foreground); pointer-events: none; }
 .elev-dot { fill: var(--unknown); }
 .elev-dot-active { fill: var(--healthy); }
-.elev-dot-maintenance { fill: var(--warning); }
+.elev-dot-threshold { fill: var(--warning); }
+.elev-dot-offline { fill: var(--critical); }
 .elev-device-title { fill: var(--foreground); font: 600 11px var(--font-sans); }
 .elev-device-sub { fill: var(--muted-foreground); font: 10.5px var(--font-sans); }
 .elev-lane-tag { fill: var(--muted-foreground); font: 10.5px var(--font-sans); }

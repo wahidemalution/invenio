@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { api, type Device, type DeviceMonitoring } from '@/api/client'
@@ -84,13 +85,14 @@ function AddressPanel({ deviceId }: { deviceId: string }) {
   </Section>
 }
 
-export function DeviceOverview({ device: d, mon, monitored }: { device: Device; mon: UseQueryResult<DeviceMonitoring>; monitored: boolean }) {
+export function DeviceOverview({ device: d, mon, monitored, statusPanel }: { device: Device; mon: UseQueryResult<DeviceMonitoring>; monitored: boolean; statusPanel?: ReactNode }) {
   const tz = useDisplayTimezone()
   return <div className="device-grid">
     <Section title="Device information">
       <div className="section-body">
         <Facts label="Device details">
           <Fact label="Name">{d.name}</Fact>
+          <Fact label="Hostname">{d.hostname ? <span className="mono">{d.hostname}</span> : orNone(null)}</Fact>
           <Fact label="Type">{d.manufacturer_name} {d.type_model}</Fact>
           <Fact label="Serial number">{orNone(d.serial_number)}{d.serial_number && ` (${d.serial_verified ? 'verified' : 'not verified'})`}</Fact>
           <Fact label="Asset tag">{orNone(d.asset_tag)}</Fact>
@@ -111,6 +113,7 @@ export function DeviceOverview({ device: d, mon, monitored }: { device: Device; 
       </div>
     </Section>
     <div className="device-stack">
+      {statusPanel}
       <Section title="Physical location" to="?tab=location" action="View history"><div className="section-body"><PlacementFacts device={d} /></div></Section>
       {monitored && <MonitoringPanel mon={mon} />}
       <AddressPanel deviceId={d.id} />

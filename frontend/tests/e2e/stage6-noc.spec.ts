@@ -57,7 +57,7 @@ test.beforeAll(async ({ browser }) => {
   siteId = (await call<{ id: string }>('POST', '/sites', { code: `NC${run}`, name: `Site NOC ${run}`, timezone: 'Asia/Jakarta' })).id
   await call('POST', '/bmc/management-cidrs', { site_id: siteId, cidr: '192.0.2.0/24', description: 'Jaringan BMC lab sintetis' })
   const type = await call<{ id: string }>('POST', '/device-types', { manufacturer: `Synth M6 ${run}`, model: `R-NOC-${run}`, category: 'server', height_u: 1 })
-  deviceId = (await call<{ id: string }>('POST', '/devices', { site_id: siteId, type_id: type.id, name: NAME, lifecycle: 'active', serial_number: 'SYNTH8A' })).id
+  deviceId = (await call<{ id: string }>('POST', '/devices', { site_id: siteId, type_id: type.id, name: NAME, serial_number: 'SYNTH8A' })).id
   const room = await call<{ id: string }>('POST', '/rooms', { site_id: siteId, code: 'R1', name: 'Ruang NOC' })
   rackId = (await call<{ id: string }>('POST', '/racks', { room_id: room.id, code: `N${run}`, name: `Rack NOC ${run}`, height_u: 42 })).id
   const device = await call<{ row_version: number }>('GET', `/devices/${deviceId}`)

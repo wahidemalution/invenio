@@ -8,7 +8,8 @@ const err = (code: string, status = 409, field?: string) => new ApiError(status,
 describe('inventory error codes', () => {
   const codes = [
     'rack_occupied', 'rack_out_of_bounds', 'stale_version', 'rack_has_occupancy', 'rack_not_empty', 'placement_release_required', 'face_not_allowed',
-    'site_mismatch', 'device_not_rackable', 'device_type_in_use', 'reservation_not_active', 'asset_tag_taken', 'rack_code_taken', 'import_expired'
+    'site_mismatch', 'device_not_rackable', 'device_type_in_use', 'reservation_not_active', 'asset_tag_taken', 'rack_code_taken', 'import_expired',
+    'device_not_installed', 'hostname_taken', 'device_site_locked'
   ]
   it.each(codes)('%s maps to curated English text, not the raw code or server text', code => {
     const text = errorText(err(code))
@@ -19,6 +20,10 @@ describe('inventory error codes', () => {
   it('tells the user to reload on a stale version while keeping their input', () => {
     expect(errorText(err('stale_version'))).toMatch(/Reload/)
     expect(errorText(err('stale_version'))).toMatch(/form input will be retained/)
+  })
+  it('names the blockers of a site change', () => {
+    const e = new ApiError(409, 'device_site_locked', 'Raw server message', 'req-1', undefined, { blockers: ['BMC registration', 'IP addresses'] })
+    expect(errorText(e)).toBe('The device cannot change site yet. Remove these first: BMC registration, IP addresses.')
   })
   it('maps validation_failed by field', () => {
     expect(errorText(err('validation_failed', 422, 'expires_at'))).toMatch(/future/)

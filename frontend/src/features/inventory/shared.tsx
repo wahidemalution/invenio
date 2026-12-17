@@ -37,7 +37,8 @@ export function usePermission() {
   }
 }
 
-const lifecycleTone: Record<string, Tone> = { planned: 'unknown', active: 'healthy', maintenance: 'warning', decommissioned: 'critical' }
+// Threshold: installed, waiting for its hostname.
+const lifecycleTone: Record<string, Tone> = { planned: 'unknown', threshold: 'warning', active: 'healthy', offline: 'critical', decommissioned: 'critical' }
 export function LifecycleStatus({ value }: { value: string }) {
   return <Status tone={lifecycleTone[value] ?? 'unknown'}>{lifecycleLabel[value] ?? value}</Status>
 }

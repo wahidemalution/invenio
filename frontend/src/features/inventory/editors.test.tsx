@@ -46,13 +46,16 @@ describe('device editor', () => {
     expect(preview).toHaveTextContent('Dell PowerEdge R640')
     expect(within(preview).getByRole('list', { name: 'Device preview' })).toHaveTextContent('Height1 U')
     expect(preview).toHaveTextContent('Not installed yet')
+    expect(within(preview).getByText('Planned')).toBeInTheDocument()
+    expect(within(preview).getByRole('list', { name: 'Device preview' })).toHaveTextContent('Hostname—')
+    expect(screen.queryByLabelText('Lifecycle')).toBeNull()
     await user.selectOptions(screen.getByLabelText('Device type'), 't2')
     expect(preview).toHaveTextContent('0U: mounted outside the rack units')
     expect(preview).toHaveTextContent('No rack units needed')
     await user.click(screen.getByRole('button', { name: 'Create device' }))
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0]).toEqual({ path: '/api/v1/devices', body: {
-      site_id: 's1', type_id: 't2', name: 'srv-01', asset_tag: null, serial_number: null, serial_verified: false, lifecycle: 'planned', owner_label: null, mounting_note: null, notes: null
+      site_id: 's1', type_id: 't2', name: 'srv-01', asset_tag: null, serial_number: null, serial_verified: false, owner_label: null, mounting_note: null, notes: null
     } })
   })
 

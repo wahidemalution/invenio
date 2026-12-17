@@ -96,6 +96,7 @@ describe('import preview', () => {
   })
   it('maps issue codes to text', () => {
     expect(issueText({ field: 'model', code: 'unknown_device_type', message: 'x' })).toMatch(/Device type does not exist/)
+    expect(issueText({ field: 'lifecycle', code: 'validation_failed', message: 'x' })).toBe('Column lifecycle: Status is set by installation and hostname. Leave lifecycle empty or planned.')
   })
 })
 
@@ -148,7 +149,7 @@ describe('ImportDialog', () => {
 })
 
 const device = (over: Partial<Device> = {}): Device => ({
-  id: 'dev-1', name: 'srv-01', asset_tag: null, serial_number: null, serial_verified: false, site_id: 's1', site_code: 'DC1', type_id: 't1',
+  id: 'dev-1', name: 'srv-01', hostname: null, asset_tag: null, serial_number: null, serial_verified: false, site_id: 's1', site_code: 'DC1', type_id: 't1',
   manufacturer_name: 'Example', type_model: 'M1', category: 'server', type_height_u: 2, type_depth: 'full', lifecycle: 'active', owner_label: null,
   mounting_note: null, notes: null, archived_at: null, row_version: 4, placement: null, created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z', ...over
 })

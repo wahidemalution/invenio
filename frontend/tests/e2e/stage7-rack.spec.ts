@@ -52,21 +52,26 @@ test.beforeAll(async ({ browser }) => {
   const type = async (model: string, category: string, height_u: number, depth = 'full') =>
     (await call<{ id: string }>('POST', '/device-types', { manufacturer: `Contoh ${run}`, model, category, height_u, depth })).id
   const types = { s1: await type('S1', 'server', 1), s2: await type('S2', 'server', 2), s4: await type('S4', 'storage', 4), sw: await type('SW48', 'switch', 1, 'half'), pdu: await type('PDU-V', 'pdu', 0) }
-  const device = async (name: string, type_id: string, lifecycle = 'active', mounting_note?: string) =>
-    call<{ id: string; row_version: number }>('POST', '/devices', { site_id: siteId, type_id, name: n(name), lifecycle, mounting_note })
-  const place = async (name: string, type_id: string, start_u: number, face = 'full', lifecycle = 'active') => {
-    const d = await device(name, type_id, lifecycle)
+  // Status follows installation and hostname (ADR-0017): new devices are planned, installed ones threshold.
+  const device = async (name: string, type_id: string, mounting_note?: string) =>
+    call<{ id: string; row_version: number }>('POST', '/devices', { site_id: siteId, type_id, name: n(name), mounting_note })
+  const current = (id: string) => call<{ row_version: number }>('GET', `/devices/${id}`)
+  const place = async (name: string, type_id: string, start_u: number, face = 'full', state: 'threshold' | 'active' | 'offline' = 'active') => {
+    const d = await device(name, type_id)
     await call('POST', `/devices/${d.id}/placements`, { rack_id: rackId, start_u, face, row_version: d.row_version, reason: 'Pemasangan uji' })
+    if (state === 'active') await call('POST', `/devices/${d.id}/hostname`, { row_version: (await current(d.id)).row_version, hostname: `${n(name).toLowerCase()}.example.net` })
+    if (state === 'offline') await call('POST', `/devices/${d.id}/status`, { row_version: (await current(d.id)).row_version, offline: true, reason: 'Uji offline' })
   }
   await place('sw-inti', types.sw, 42, 'front')
   await place('sw-mgmt', types.sw, 42, 'rear')
-  await place('sw-akses', types.sw, 40, 'rear', 'maintenance')
+  await place('sw-akses', types.sw, 40, 'rear', 'offline')
   for (const [i, u] of [36, 34, 32, 30].entries()) await place(`srv-app-${i + 1}`, types.s2, u)
-  for (const [i, u] of [28, 27, 26, 25].entries()) await place(`srv-web-${i + 1}`, types.s1, u, 'full', i === 2 ? 'maintenance' : 'active')
+  for (const [i, u] of [28, 27, 26, 25].entries()) await place(`srv-web-${i + 1}`, types.s1, u, 'full', i === 2 ? 'offline' : 'active')
   await place('penyimpanan', types.s4, 14)
-  await place('srv-basis-data', types.s2, 8, 'full', 'planned')
-  await device('srv-baru', types.s1, 'planned')
-  await device('pdu-kiri', types.pdu, 'active', 'Vertikal sisi kiri')
+  await place('srv-basis-data', types.s2, 8, 'full', 'threshold')
+  await device('srv-baru', types.s1)
+  const pdu = await device('pdu-kiri', types.pdu, 'Vertikal sisi kiri')
+  await call('POST', `/devices/${pdu.id}/hostname`, { row_version: pdu.row_version, hostname: `${n('pdu-kiri').toLowerCase()}.example.net` })
   await call('POST', `/racks/${rackId}/reservations`, { start_u: 20, height_u: 3, face: 'full', reason: 'Pengadaan server baru' })
 })
 test.afterAll(async () => {

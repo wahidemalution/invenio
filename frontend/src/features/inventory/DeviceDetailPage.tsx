@@ -26,6 +26,8 @@ import { DeviceOverview, PlacementFacts } from './DeviceOverview'
 import { historyRow, HistoryTable } from './HistoryTable'
 import { MoveDialog, ReleaseDialog } from './MoveDialog'
 import { LifecycleStatus, orNone, usePermission } from './shared'
+import { DeviceChangeHistory } from './DeviceChangeHistory'
+import { ChangeSiteDialog, HOSTNAME_BLOCKED, HostnameDialog, hostnameBlocked, OfflineDialog, SITE_BLOCKED } from './DeviceStatusDialogs'
 
 /** The typed confirmation must equal the device name exactly. */
 export const archiveConfirmed = (typed: string, name: string) => typed.trim() === name
@@ -71,13 +73,40 @@ function ArchiveDialog({ device, onClose }: { device: Device; onClose: () => voi
   </Dialog>
 }
 
-type DialogName = 'edit' | 'archive' | 'move' | 'release'
+type DialogName = 'edit' | 'archive' | 'move' | 'release' | 'hostname' | 'offline' | 'site'
+
+/** Status, hostname and the actions that change them (ADR-0017). */
+function StatusPanel({ device: d, writable, onDialog }: { device: Device; writable: boolean; onDialog: (name: DialogName) => void }) {
+  const blocked = hostnameBlocked(d)
+  return <Section title="Status and hostname">
+    <div className="section-body">
+      <Facts label="Status and hostname">
+        <Fact label="Status">{d.archived_at ? <Status tone="unknown">Archived</Status> : <LifecycleStatus value={d.lifecycle} />}</Fact>
+        <Fact label="Hostname">{d.hostname ? <span className="mono">{d.hostname}</span> : orNone(null)}</Fact>
+      </Facts>
+      {writable && <>
+        <div className="form-actions fact-divider">
+          <Button onClick={() => onDialog('hostname')} disabled={blocked} aria-describedby={blocked ? `hostname-blocked-${d.id}` : undefined}>
+            {d.hostname ? 'Change hostname' : 'Assign hostname'}</Button>
+          <Button variant="outline" onClick={() => onDialog('offline')}>{d.lifecycle === 'offline' ? 'Bring back online' : 'Mark offline'}</Button>
+        </div>
+        {blocked && <p className="field-hint" id={`hostname-blocked-${d.id}`}>{HOSTNAME_BLOCKED}</p>}
+      </>}
+    </div>
+  </Section>
+}
 
 function LocationTab({ device: d, writable, onDialog }: { device: Device; writable: boolean; onDialog: (name: DialogName) => void }) {
   const tz = useDisplayTimezone()
   const history = useInfiniteQuery({
     queryKey: ['device-history', d.id],
     queryFn: ({ pageParam }) => api.deviceHistory(d.id, pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: last => last.next_cursor ?? undefined
+  })
+  const changes = useInfiniteQuery({
+    queryKey: ['device-history', d.id, 'changes'],
+    queryFn: ({ pageParam }) => api.deviceChanges(d.id, pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: last => last.next_cursor ?? undefined
   })
@@ -94,6 +123,10 @@ function LocationTab({ device: d, writable, onDialog }: { device: Device; writab
             {writable && d.placement && <Button variant="outline" onClick={() => onDialog('release')}>Release from rack</Button>}
             {d.placement && <Button variant="outline" asChild><Link to={`/infrastructure/racks/${d.placement.rack_id}`}>View rack</Link></Button>}
           </div>}
+          {writable && <div className="form-actions fact-divider">
+            <Button variant="outline" onClick={() => onDialog('site')} disabled={!!d.placement} aria-describedby={d.placement ? `site-blocked-${d.id}` : undefined}>Change site</Button>
+            {d.placement && <p className="field-hint" id={`site-blocked-${d.id}`}>{SITE_BLOCKED}</p>}
+          </div>}
         </div>
       </Section>
       {latest && move && <Section title="Latest activity">
@@ -106,6 +139,9 @@ function LocationTab({ device: d, writable, onDialog }: { device: Device; writab
         </Facts></div>
       </Section>}
     </div>
+    <Section title="Device history" detail="Hostname, status and site changes, newest first.">
+      <DeviceChangeHistory query={changes} />
+    </Section>
     <Section title="Placement history" detail="Newest first.">
       <HistoryTable query={history} label="Device placement history" showDevice={false} />
     </Section>
@@ -173,7 +209,7 @@ export function DeviceDetailPage() {
       <TabsList ref={tabList} variant="line" className="tabs-line" aria-label="Device sections">
         {Object.entries(tabs).map(([value, label]) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}
       </TabsList>
-      <TabsContent value="summary"><DeviceOverview device={d} mon={mon} monitored={monitored} /></TabsContent>
+      <TabsContent value="summary"><DeviceOverview device={d} mon={mon} monitored={monitored} statusPanel={<StatusPanel device={d} writable={writable} onDialog={setDialog} />} /></TabsContent>
       <TabsContent value="location"><LocationTab device={d} writable={writable} onDialog={setDialog} /></TabsContent>
       <TabsContent value="interfaces"><InterfacesTab device={d} writable={writable} /></TabsContent>
       <TabsContent value="health">{monitored ? <HealthTab device={d} mon={mon} comps={comps} /> : <p className="empty">You do not have permission to view monitoring at this site.</p>}</TabsContent>
@@ -183,5 +219,8 @@ export function DeviceDetailPage() {
     {dialog === 'archive' && <ArchiveDialog device={d} onClose={() => setDialog(null)} />}
     {dialog === 'move' && <MoveDialog device={d} onClose={() => setDialog(null)} />}
     {dialog === 'release' && <ReleaseDialog device={d} onClose={() => setDialog(null)} />}
+    {dialog === 'hostname' && <HostnameDialog device={d} onClose={() => setDialog(null)} />}
+    {dialog === 'offline' && <OfflineDialog device={d} onClose={() => setDialog(null)} />}
+    {dialog === 'site' && <ChangeSiteDialog device={d} onClose={() => setDialog(null)} />}
   </div>
 }

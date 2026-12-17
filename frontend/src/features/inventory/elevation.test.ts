@@ -127,9 +127,9 @@ describe('labels and text', () => {
   it('shows lifecycle as text and folds it into one-unit titles', () => {
     expect(placementText(placement({ height_u: 1 })).title).toContain('Active')
     expect(placementText(placement({ height_u: 1 })).sub).toBeNull()
-    const two = placementText(placement({ height_u: 2, lifecycle: 'maintenance' }))
+    const two = placementText(placement({ height_u: 2, lifecycle: 'threshold' }))
     expect(two.title).toBe('srv-01')
-    expect(two.sub).toContain('Maintenance')
+    expect(two.sub).toContain('Threshold')
   })
   it('computes utilization without going negative', () => {
     expect(utilization({ height_u: 42, used_u: 10, reserved_u: 4 })).toEqual({ used: 10, reserved: 4, free: 28 })

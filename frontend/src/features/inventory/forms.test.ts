@@ -38,10 +38,14 @@ describe('validateDevice', () => {
     expect(r.ok).toBe(false)
     if (!r.ok) expect(r.errors.serial_number).toMatch(/Serial number/)
   })
-  it('enforces length limits and the lifecycle set', () => {
-    const r = validateDevice({ ...valid, name: 'a'.repeat(201), asset_tag: 'b'.repeat(65), lifecycle: 'decommissioned' }, 'create')
+  it('enforces length limits', () => {
+    const r = validateDevice({ ...valid, name: 'a'.repeat(201), asset_tag: 'b'.repeat(65) }, 'create')
     expect(r.ok).toBe(false)
-    if (!r.ok) expect(Object.keys(r.errors).sort()).toEqual(['asset_tag', 'lifecycle', 'name'])
+    if (!r.ok) expect(Object.keys(r.errors).sort()).toEqual(['asset_tag', 'name'])
+  })
+  it('never sends a status: it follows installation and hostname (ADR-0017)', () => {
+    const r = validateDevice(valid, 'create')
+    expect(r.ok && 'lifecycle' in r.value).toBe(false)
   })
 })
 

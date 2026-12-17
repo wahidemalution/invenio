@@ -33,7 +33,9 @@ export interface DevicePreviewProps {
   siteLabel: string | null
   type: Pick<DeviceType, 'manufacturer_name' | 'model' | 'category' | 'height_u' | 'depth'> | null
   typeState: 'ready' | 'loading' | 'error' | 'none'
+  /** Read-only: a new device is planned; status follows installation and hostname (ADR-0017). */
   lifecycle: string
+  hostname: string | null
   assetTag: string
   serial: string
   serialVerified: boolean
@@ -55,6 +57,7 @@ export function DevicePreview(p: DevicePreviewProps) {
         <Fact label="Category">{t ? categoryLabel[t.category] ?? t.category : NONE}</Fact>
         <Fact label="Height">{t ? (t.height_u === 0 ? '0U (non-rack)' : `${t.height_u} U`) : NONE}</Fact>
         <Fact label="Depth">{t ? (t.depth === 'full' ? 'Full depth' : 'Half depth') : NONE}</Fact>
+        <Fact label="Hostname">{p.hostname ? <span className="mono">{p.hostname}</span> : NONE}</Fact>
         <Fact label="Asset tag">{p.assetTag.trim() || NONE}</Fact>
         <Fact label="Serial number">{p.serial.trim() ? <>{p.serial.trim()}<small className="block muted">{p.serialVerified ? 'Verified' : 'Not verified'}</small></> : NONE}</Fact>
         <Fact label="Owner">{p.owner.trim() || NONE}</Fact>

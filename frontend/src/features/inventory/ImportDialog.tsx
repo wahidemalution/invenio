@@ -44,6 +44,8 @@ const fieldLabel: Record<string, string> = {
 
 export function issueText(i: ImportRow['issues'][number]): string {
   const f = fieldLabel[i.field] ?? i.field
+  // ADR-0017: status follows installation and hostname, so import accepts only an empty or planned lifecycle.
+  if (i.field === 'lifecycle' && i.code === 'validation_failed') return 'Column lifecycle: Status is set by installation and hostname. Leave lifecycle empty or planned.'
   return `Column ${f}: ${issueByCode[i.code] ?? `issue ${i.code}`}`
 }
 
@@ -127,7 +129,8 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
       {!result && <div className="field">
         <label htmlFor="csv-file">CSV file</label>
         <input id="csv-file" type="file" accept=".csv,text/csv" onChange={e => void pick(e)} disabled={stage.isPending || commit.isPending} />
-        <p className="field-hint">Columns: site_code, name, manufacturer, model, asset_tag, serial_number, serial_verified, lifecycle, owner_label, mounting_note, notes, room_code, rack_code, start_u, face.</p>
+        <p className="field-hint">Columns: site_code, name, manufacturer, model, asset_tag, serial_number, serial_verified, lifecycle, owner_label, mounting_note, notes, room_code, rack_code, start_u, face.
+          The lifecycle column may be empty or planned; status follows installation and hostname.</p>
       </div>}
       {stage.isPending && <p className="empty" role="status">Checking file…</p>}
       <FormError>{error}</FormError>

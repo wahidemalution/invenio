@@ -48,7 +48,7 @@ test.beforeAll(async ({ browser }) => {
   const siteId = (await call<{ id: string }>('POST', '/sites', { code: SITE, name: `Site monitoring ${run}`, timezone: 'Asia/Jakarta' })).id
   await call('POST', '/bmc/management-cidrs', { site_id: siteId, cidr: '192.0.2.0/24', description: 'Jaringan BMC lab sintetis' })
   const type = await call<{ id: string }>('POST', '/device-types', { manufacturer: `Synth M5 ${run}`, model: `R-MON-${run}`, category: 'server', height_u: 1 })
-  deviceId = (await call<{ id: string }>('POST', '/devices', { site_id: siteId, type_id: type.id, name: NAME, lifecycle: 'active', serial_number: 'SYNTH9A' })).id
+  deviceId = (await call<{ id: string }>('POST', '/devices', { site_id: siteId, type_id: type.id, name: NAME, serial_number: 'SYNTH9A' })).id
 })
 test.afterAll(async () => {
   expect(errors, 'unexpected console errors').toEqual([])

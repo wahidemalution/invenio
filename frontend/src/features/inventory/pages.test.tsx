@@ -194,7 +194,7 @@ describe('rack detail', () => {
     expect(urls.some(u => u.includes('/reports/energy?') && u.includes('rack_id=k1'))).toBe(true)
   })
   const item = (over: object) => ({ placement_id: 'p1', device_id: 'd1', device_name: 'srv-01', lifecycle: 'active', asset_tag: null, manufacturer_name: 'Example', type_model: 'M1', category: 'server', start_u: 10, height_u: 2, face: 'full', ...over })
-  const items = [item({}), item({ placement_id: 'p2', device_id: 'd2', device_name: 'sw-top', category: 'switch', start_u: 42, height_u: 1 }), item({ placement_id: 'p3', device_id: 'd3', device_name: 'srv-rear', lifecycle: 'maintenance', start_u: 20, height_u: 1, face: 'rear' })]
+  const items = [item({}), item({ placement_id: 'p2', device_id: 'd2', device_name: 'sw-top', category: 'switch', start_u: 42, height_u: 1 }), item({ placement_id: 'p3', device_id: 'd3', device_name: 'srv-rear', lifecycle: 'threshold', start_u: 20, height_u: 1, face: 'rear' })]
   const open = async (permissions = readOnly, extra: Record<string, unknown> = {}) => {
     mockApi(permissions, { '/api/v1/racks/k1/elevation': { rack, free_u: 27, reservations: [], non_rack_devices: [], placements: items }, ...extra })
     renderAt('/infrastructure/racks/k1')
@@ -209,7 +209,7 @@ describe('rack detail', () => {
     expect(strip).toHaveTextContent('10 of 42 U occupied')
     expect(strip).toHaveTextContent('27 U')
     expect(strip).toHaveTextContent('4 U reserved')
-    expect(strip).toHaveTextContent('2 active · 1 maintenance')
+    expect(strip).toHaveTextContent('1 threshold · 2 active')
   })
   it('lists devices top to bottom beside the elevation, without a second list', async () => {
     const table = await open()
@@ -254,7 +254,7 @@ describe('rack detail', () => {
     expect(screen.getByLabelText('Search devices')).toHaveValue('')
     expect(rowOf('srv-01')).toHaveAttribute('data-selected', 'true')
     expect(screen.getByText('Search and filters cleared to show srv-01.')).toBeInTheDocument()
-    await userEvent.selectOptions(screen.getByLabelText('Status'), 'maintenance')
+    await userEvent.selectOptions(screen.getByLabelText('Status'), 'threshold')
     expect(screen.getByText('1 of 3 devices shown')).toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('Search devices'), 'zzz')
     expect(screen.getByText('No devices match your search or filters.')).toBeInTheDocument()
