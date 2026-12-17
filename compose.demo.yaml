@@ -1,5 +1,9 @@
 # Demo overlay: synthetic BMCs on the documentation range 198.51.100.0/24, so
 # it can run beside the e2e stack (192.0.2.0/24). Used by scripts/demo.sh only.
+# Five demo datacenters, one /27 IPMI network each (TVI .32, DCI .64, NEX .96,
+# EDGE2 .128, DTP .160), one mock BMC per rack at network + 10 + rack.
+# Racks 1-4 act as R640 (iDRAC9, reports ampere), rack 5 as R630 (iDRAC8, no
+# ampere). -load only scales the mock's own power and current readings.
 x-mockbmc: &mockbmc
   image: invenio-dcim-mockbmc:${IMAGE_TAG:-dev}
   build:
@@ -15,27 +19,137 @@ x-mockbmc: &mockbmc
     - ${SECRETS_DIR:?set by scripts/demo.sh}/mockbmc:/mock
   deploy:
     resources:
-      limits: { cpus: "0.25", memory: 64m }
+      limits: { cpus: "0.1", memory: 32m }
 
 services:
-  mockbmc-1:
+  mockbmc-tvi-1:
     <<: *mockbmc
-    command: ["-fixture", "generic", "-ip", "198.51.100.11", "-password-file", "/mock/198.51.100.11.password", "-cert-dir", "/mock"]
-    networks: { bmcnet: { ipv4_address: 198.51.100.11 } }
-  mockbmc-2:
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.43", "-password-file", "/mock/198.51.100.43.password", "-cert-dir", "/mock", "-load", "0.9"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.43 } }
+  mockbmc-tvi-2:
     <<: *mockbmc
-    command: ["-fixture", "dell-idrac8", "-ip", "198.51.100.12", "-password-file", "/mock/198.51.100.12.password", "-cert-dir", "/mock", "-critical-dimm", "DIMM_A2"]
-    networks: { bmcnet: { ipv4_address: 198.51.100.12 } }
-  mockbmc-3:
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.44", "-password-file", "/mock/198.51.100.44.password", "-cert-dir", "/mock", "-load", "1.3"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.44 } }
+  mockbmc-tvi-3:
     <<: *mockbmc
-    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.13", "-password-file", "/mock/198.51.100.13.password", "-cert-dir", "/mock"]
-    networks: { bmcnet: { ipv4_address: 198.51.100.13 } }
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.45", "-password-file", "/mock/198.51.100.45.password", "-cert-dir", "/mock", "-load", "0.7"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.45 } }
+  mockbmc-tvi-4:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.46", "-password-file", "/mock/198.51.100.46.password", "-cert-dir", "/mock", "-load", "1.6"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.46 } }
+  mockbmc-tvi-5:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac8", "-ip", "198.51.100.47", "-password-file", "/mock/198.51.100.47.password", "-cert-dir", "/mock"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.47 } }
+  mockbmc-dci-1:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.75", "-password-file", "/mock/198.51.100.75.password", "-cert-dir", "/mock", "-load", "1.1"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.75 } }
+  mockbmc-dci-2:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.76", "-password-file", "/mock/198.51.100.76.password", "-cert-dir", "/mock", "-load", "0.8"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.76 } }
+  mockbmc-dci-3:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.77", "-password-file", "/mock/198.51.100.77.password", "-cert-dir", "/mock", "-load", "1.4"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.77 } }
+  mockbmc-dci-4:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.78", "-password-file", "/mock/198.51.100.78.password", "-cert-dir", "/mock", "-load", "1.0"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.78 } }
+  mockbmc-dci-5:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac8", "-ip", "198.51.100.79", "-password-file", "/mock/198.51.100.79.password", "-cert-dir", "/mock", "-critical-dimm", "DIMM_A2"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.79 } }
+  mockbmc-nex-1:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.107", "-password-file", "/mock/198.51.100.107.password", "-cert-dir", "/mock", "-load", "0.6"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.107 } }
+  mockbmc-nex-2:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.108", "-password-file", "/mock/198.51.100.108.password", "-cert-dir", "/mock", "-load", "1.2"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.108 } }
+  mockbmc-nex-3:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.109", "-password-file", "/mock/198.51.100.109.password", "-cert-dir", "/mock", "-load", "1.5"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.109 } }
+  mockbmc-nex-4:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.110", "-password-file", "/mock/198.51.100.110.password", "-cert-dir", "/mock", "-load", "0.9"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.110 } }
+  mockbmc-nex-5:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac8", "-ip", "198.51.100.111", "-password-file", "/mock/198.51.100.111.password", "-cert-dir", "/mock"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.111 } }
+  mockbmc-edge2-1:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.139", "-password-file", "/mock/198.51.100.139.password", "-cert-dir", "/mock", "-load", "1.3"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.139 } }
+  mockbmc-edge2-2:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.140", "-password-file", "/mock/198.51.100.140.password", "-cert-dir", "/mock", "-load", "0.7"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.140 } }
+  mockbmc-edge2-3:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.141", "-password-file", "/mock/198.51.100.141.password", "-cert-dir", "/mock", "-load", "1.0"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.141 } }
+  mockbmc-edge2-4:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.142", "-password-file", "/mock/198.51.100.142.password", "-cert-dir", "/mock", "-load", "1.2"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.142 } }
+  mockbmc-edge2-5:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac8", "-ip", "198.51.100.143", "-password-file", "/mock/198.51.100.143.password", "-cert-dir", "/mock"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.143 } }
+  mockbmc-dtp-1:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.171", "-password-file", "/mock/198.51.100.171.password", "-cert-dir", "/mock", "-load", "0.8"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.171 } }
+  mockbmc-dtp-2:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.172", "-password-file", "/mock/198.51.100.172.password", "-cert-dir", "/mock", "-load", "1.5"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.172 } }
+  mockbmc-dtp-3:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.173", "-password-file", "/mock/198.51.100.173.password", "-cert-dir", "/mock", "-load", "1.1"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.173 } }
+  mockbmc-dtp-4:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.174", "-password-file", "/mock/198.51.100.174.password", "-cert-dir", "/mock", "-load", "0.6"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.174 } }
+  mockbmc-dtp-5:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac8", "-ip", "198.51.100.175", "-password-file", "/mock/198.51.100.175.password", "-cert-dir", "/mock"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.175 } }
   collector:
     networks: [backend, bmcnet]
     depends_on:
-      mockbmc-1: { condition: service_started }
-      mockbmc-2: { condition: service_started }
-      mockbmc-3: { condition: service_started }
+      mockbmc-tvi-1: { condition: service_started }
+      mockbmc-tvi-2: { condition: service_started }
+      mockbmc-tvi-3: { condition: service_started }
+      mockbmc-tvi-4: { condition: service_started }
+      mockbmc-tvi-5: { condition: service_started }
+      mockbmc-dci-1: { condition: service_started }
+      mockbmc-dci-2: { condition: service_started }
+      mockbmc-dci-3: { condition: service_started }
+      mockbmc-dci-4: { condition: service_started }
+      mockbmc-dci-5: { condition: service_started }
+      mockbmc-nex-1: { condition: service_started }
+      mockbmc-nex-2: { condition: service_started }
+      mockbmc-nex-3: { condition: service_started }
+      mockbmc-nex-4: { condition: service_started }
+      mockbmc-nex-5: { condition: service_started }
+      mockbmc-edge2-1: { condition: service_started }
+      mockbmc-edge2-2: { condition: service_started }
+      mockbmc-edge2-3: { condition: service_started }
+      mockbmc-edge2-4: { condition: service_started }
+      mockbmc-edge2-5: { condition: service_started }
+      mockbmc-dtp-1: { condition: service_started }
+      mockbmc-dtp-2: { condition: service_started }
+      mockbmc-dtp-3: { condition: service_started }
+      mockbmc-dtp-4: { condition: service_started }
+      mockbmc-dtp-5: { condition: service_started }
 
 networks:
   bmcnet:

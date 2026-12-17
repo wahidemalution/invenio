@@ -23,12 +23,15 @@ scripts/backup-key.sh "$SECRETS_DIR" >/dev/null
 mock="$SECRETS_DIR/mockbmc"
 mkdir -p "$mock" && chmod 700 "$mock"
 rm -f "$mock"/*.pin "$mock"/*.ca.pem
-for n in 11 12 13; do printf 'FAKE_PASSWORD_bmc_%s\n' "$n" >"$mock/198.51.100.$n.password"; done
+# One mock BMC per rack: host 32*dc + 10 + rack (see compose.demo.yaml).
+hosts=""
+for dc in 1 2 3 4 5; do for rack in 1 2 3 4 5; do hosts+="$((32 * dc + 10 + rack)) "; done; done
+for n in $hosts; do printf 'FAKE_PASSWORD_bmc_%s\n' "$n" >"$mock/198.51.100.$n.password"; done
 
 docker compose up -d --build --wait --wait-timeout 180
 
 pins=""
-for n in 11 12 13; do
+for n in $hosts; do
   for _ in $(seq 1 30); do [[ -s "$mock/198.51.100.$n.pin" ]] && break; sleep 1; done
   [[ -s "$mock/198.51.100.$n.pin" ]] || { echo "mock BMC 198.51.100.$n did not start" >&2; exit 1; }
   pins+="$n=$(tr -d '\n' <"$mock/198.51.100.$n.pin"),"

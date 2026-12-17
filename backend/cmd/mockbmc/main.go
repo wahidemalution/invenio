@@ -33,6 +33,7 @@ func main() {
 	pwFile := flag.String("password-file", "", "file holding the password this mock accepts")
 	certDir := flag.String("cert-dir", "", "directory to write the CA and pin into")
 	badDIMM := flag.String("critical-dimm", "", "Id of a memory module that reports Critical health")
+	load := flag.Float64("load", 1, "demo: multiply power and current readings by this factor")
 	farm := flag.Int("farm", 0, "load test: answer for this many devices instead of one")
 	farmBase := flag.String("farm-base", "198.18.0.0", "load test: address before the first device")
 	control := flag.String("control", ":9100", "load test: plain HTTP control address")
@@ -47,13 +48,17 @@ func main() {
 		}
 		return
 	}
-	if err := run(*listen, *fixture, *ip, *user, *pwFile, *certDir, *badDIMM); err != nil {
+	if *load <= 0 || *load > 10 {
+		log.Error("-load must be above 0 and at most 10")
+		os.Exit(2)
+	}
+	if err := run(*listen, *fixture, *ip, *user, *pwFile, *certDir, *badDIMM, *load); err != nil {
 		log.Error("mockbmc failed", slog.String("error", err.Error()))
 		os.Exit(1)
 	}
 }
 
-func run(listen, fixture, ipStr, user, pwFile, certDir, badDIMM string) error {
+func run(listen, fixture, ipStr, user, pwFile, certDir, badDIMM string, load float64) error {
 	addr, err := netip.ParseAddr(ipStr)
 	if err != nil {
 		return fmt.Errorf("-ip: %w", err)
@@ -67,6 +72,9 @@ func run(listen, fixture, ipStr, user, pwFile, certDir, badDIMM string) error {
 			if badDIMM != "" && strings.HasSuffix(uri, "/Memory/"+badDIMM) {
 				r["Status"] = map[string]any{"Health": "Critical", "State": "Enabled"}
 			}
+		}
+		if load != 1 {
+			scaleLoad(res, load)
 		}
 	}})
 	if err != nil {

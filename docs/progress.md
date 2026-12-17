@@ -404,6 +404,18 @@ rounding (1.82 vs 1.8200000000000003) gave the axis no height and drew NaN;
 `niceTicks` now treats it as flat (test in `power.test.tsx`, RED then GREEN).
 This also affected the power and device charts.
 
+### Demo with five datacenters (2026-12-17)
+
+`scripts/demo.sh` now seeds TVI Biznet, DCI, NEX, EDGE2 and DTP (all marked
+"(demo)"), five racks each, a PDU, a switch and five Dell servers per rack
+(175 devices). Each DC has an IPMI (/27 of 198.51.100.0/24), Internet (/27 of
+203.0.113.0/24) and local (10.N.10.0/24) network; every server has its IPs
+bound to it. One server per rack has a mock BMC (25 mocks, about 4 MB each):
+R640/iDRAC9 in racks 1-4 (ampere), R630/iDRAC8 in rack 5 (no ampere; DCI's
+reports a critical DIMM). The new mock flag `-load` scales only the mock's
+power and current readings, so racks differ (`TestScaleLoad`, RED then GREEN).
+Checked: 25 endpoints ready, ampere from 20, whole demo about 370 MB RAM.
+
 ## Next
 
 The owner allowed reading one R640 (2026-12-14) and adds it with `scripts/canary-add-server.py`. The stack for it is up and empty: `scripts/canary.sh`, https://localhost:9445. The R640 is being read since 2026-12-14 09:43 UTC; comparing its values with the iDRAC page and the 24 hours are open.

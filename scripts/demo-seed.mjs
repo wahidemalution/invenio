@@ -35,96 +35,91 @@ await login(DEMO_PASSWORD)
 const eth = (n, kind, speed_mbps) => Array.from({ length: n }, (_, i) => ({ name: `eth${i}`, kind, speed_mbps }))
 const ports = (n, kind, speed_mbps) => Array.from({ length: n }, (_, i) => ({ name: `port${i + 1}`, kind, speed_mbps }))
 const bmcPort = { name: 'bmc', kind: 'bmc', speed_mbps: 1000 }
-const type = async (model, category, height_u, interface_templates, depth = 'full') =>
-  (await post('/device-types', { manufacturer: 'Contoh', model, category, height_u, depth, interface_templates })).id
+const type = async (manufacturer, model, category, height_u, interface_templates, depth = 'full') =>
+  (await post('/device-types', { manufacturer, model, category, height_u, depth, interface_templates })).id
+const server = [...eth(2, 'sfp28', 25000), bmcPort]
 const types = {
-  srv1: await type('Server 1U', 'server', 1, [...eth(2, 'sfp28', 25000), bmcPort]),
-  srv2: await type('Server 2U', 'server', 2, [...eth(2, 'sfp28', 25000), bmcPort]),
-  sw: await type('Switch 24 port', 'switch', 1, ports(24, 'sfp28', 25000), 'half'),
-  mgmt: await type('Switch manajemen 24 port', 'switch', 1, ports(24, 'rj45', 1000), 'half'),
-  sto: await type('Storage 4U', 'storage', 4, eth(2, 'sfp28', 25000)),
-  pdu: await type('PDU 1U', 'pdu', 1, [])
+  r640: await type('Dell', 'PowerEdge R640', 'server', 1, server),
+  r630: await type('Dell', 'PowerEdge R630', 'server', 1, server),
+  r730: await type('Dell', 'PowerEdge R730', 'server', 2, server),
+  r720: await type('Dell', 'PowerEdge R720', 'server', 2, server),
+  sw: await type('Contoh', 'Switch 48 port', 'switch', 1, ports(48, 'sfp28', 25000), 'half'),
+  pdu: await type('Contoh', 'PDU 1U', 'pdu', 1, [])
 }
 
-await post('/ipam/prefixes', { network: '10.20.0.0/16', role: 'Internal', description: 'Blok internal semua site' })
-
-// [name, type, start U, lifecycle, synthetic BMC host number and serial]
-const plan = [
-  { code: 'JKT1', name: 'DC Jakarta (demo)', room: 'Ruang Server A', net: 10, racks: [
-    { code: 'A01', devices: [
-      ['jkt-pdu-01', 'pdu', 1, 'active'], ['jkt-sto-01', 'sto', 3, 'active'],
-      ['jkt-app-01', 'srv1', 10, 'active', 11, 'SYNTH-0001'], ['jkt-app-02', 'srv1', 11, 'active'], ['jkt-app-03', 'srv1', 12, 'maintenance'],
-      ['jkt-db-01', 'srv2', 15, 'active', 12, 'SYNTH8A'], ['jkt-db-02', 'srv2', 17, 'active', 13, 'SYNTH9A'],
-      ['jkt-mgmt-01', 'mgmt', 42, 'active'], ['jkt-sw-01', 'sw', 42, 'active']
-    ] },
-    { code: 'A02', devices: [
-      ['jkt-pdu-02', 'pdu', 1, 'active'], ['jkt-web-01', 'srv1', 10, 'active'], ['jkt-web-02', 'srv1', 11, 'active'],
-      ['jkt-vm-01', 'srv2', 14, 'active'], ['jkt-vm-02', 'srv2', 16, 'planned'], ['jkt-sw-02', 'sw', 42, 'active']
-    ] }
-  ] },
-  { code: 'SBY1', name: 'DC Surabaya (demo)', room: 'Ruang Server', net: 20, racks: [
-    { code: 'B01', devices: [
-      ['sby-pdu-01', 'pdu', 1, 'active'], ['sby-app-01', 'srv1', 10, 'active'], ['sby-app-02', 'srv1', 11, 'active'],
-      ['sby-bak-01', 'sto', 20, 'active'], ['sby-sw-01', 'sw', 42, 'active']
-    ] }
-  ] }
+// Five demo datacenters, five racks each. Every DC has its own IPMI network
+// (a /27 of the documentation range the mock BMCs live on), an Internet
+// network (documentation range 203.0.113.0/24) and a local network. One
+// server per rack has a mock BMC at IPMI network + 10 + rack: an R640 in
+// racks 1-4 (reports ampere), an R630 in rack 5 (no ampere, like the real one).
+const dcs = [
+  { code: 'TVI', name: 'TVI Biznet (demo)' }, { code: 'DCI', name: 'DCI (demo)' }, { code: 'NEX', name: 'NEX (demo)' },
+  { code: 'EDGE2', name: 'EDGE2 (demo)' }, { code: 'DTP', name: 'DTP (demo)' }
 ]
+// [name suffix, type, start U]; the first server is the monitored one.
+const rackServers = r => [[`${r}1`, r === 5 ? 'r630' : 'r640', 10], [`${r}2`, 'r640', 11], [`${r}3`, 'r630', 12], [`${r}4`, 'r730', 14], [`${r}5`, 'r720', 16]]
 
 let serial = 1000
+let devices = 0
 const siteIds = {}
-for (const s of plan) {
-  const site = await post('/sites', { code: s.code, name: s.name, timezone: 'Asia/Jakarta' })
-  const site_id = siteIds[s.code] = site.id
+for (const [i, dc] of dcs.entries()) {
+  const n = i + 1
+  const ipmiBase = 32 * n
+  const site = await post('/sites', { code: dc.code, name: dc.name, timezone: 'Asia/Jakarta' })
+  const site_id = siteIds[dc.code] = site.id
   await call('PATCH', `/sites/${site_id}`, { row_version: site.row_version, allow_half_depth: true })
-  const room_id = (await post('/rooms', { site_id, code: 'R1', name: s.room })).id
-  const server = (await post('/ipam/vlans', { site_id, vid: s.net, name: 'server', description: 'Jaringan server' })).id
-  const backup = (await post('/ipam/vlans', { site_id, vid: s.net + 1, name: 'backup', description: 'Jaringan backup' })).id
-  await post('/ipam/prefixes', { network: `10.20.${s.net}.0/24`, site_id, role: 'Server' })
-  await post('/ipam/prefixes', { network: `10.20.${s.net + 1}.0/24`, site_id, role: 'Backup' })
-  await post('/ipam/addresses', { address: `10.20.${s.net}.1`, status: 'reserved', description: 'Gateway' })
-  let host = 10
-  for (const r of s.racks) {
-    const rack_id = (await post('/racks', { room_id, code: r.code, name: `Rack ${r.code}`, height_u: 42, rated_power_w: 6000 })).id
-    const made = []
-    for (const [name, t, start_u, lifecycle, bmc, sn] of r.devices) {
+  const room_id = (await post('/rooms', { site_id, code: 'R1', name: 'Ruang Server' })).id
+  const ipmiNet = `198.51.100.${ipmiBase}/27`
+  await post('/ipam/prefixes', { network: ipmiNet, site_id, role: 'ipmi', description: `IPMI ${dc.code}` })
+  await post('/ipam/prefixes', { network: `203.0.113.${32 * i}/27`, site_id, role: 'internet', description: `Internet ${dc.code}` })
+  await post('/ipam/prefixes', { network: `10.${n}.10.0/24`, site_id, role: 'local', description: `Lokal ${dc.code}` })
+  await post('/bmc/management-cidrs', { site_id, cidr: ipmiNet, description: 'BMC tiruan untuk demo' })
+  await post('/ipam/addresses', { address: `198.51.100.${ipmiBase + 1}`, status: 'reserved', description: 'Gateway IPMI' })
+  await post('/ipam/addresses', { address: `10.${n}.10.1`, status: 'reserved', description: 'Gateway lokal' })
+  await post('/ipam/addresses', { address: `203.0.113.${32 * i + 1}`, status: 'reserved', description: 'Gateway Internet' })
+  // IPMI addresses of servers without a mock BMC: .2-.10 and .16-.30 of the /27.
+  const spareIpmi = [...Array.from({ length: 9 }, (_, k) => ipmiBase + 2 + k), ...Array.from({ length: 15 }, (_, k) => ipmiBase + 16 + k)]
+  let local = 10
+  let internet = 32 * i + 2
+  for (let r = 1; r <= 5; r++) {
+    const code = `R0${r}`
+    const rack_id = (await post('/racks', { room_id, code, name: `Rack ${code}`, height_u: 42, rated_power_w: 6000 })).id
+    const place = async (name, t, start_u, lifecycle, sn) => {
       const id = (await post('/devices', { site_id, type_id: types[t], name, lifecycle, serial_number: sn ?? `DEMO-${serial}`, asset_tag: `DEMO-A${serial}`, owner_label: 'Tim Infrastruktur' })).id
       serial++
+      devices++
       const { row_version } = await call('GET', `/devices/${id}`)
-      await post(`/devices/${id}/placements`, { rack_id, start_u, face: { sw: 'front', mgmt: 'rear' }[t] ?? 'full', row_version, reason: 'Data demo' })
-      const ifs = Object.fromEntries((await call('GET', `/devices/${id}/interfaces?limit=200`)).items.map(i => [i.name, i.id]))
-      made.push({ id, name, t, ifs, bmc })
+      await post(`/devices/${id}/placements`, { rack_id, start_u, face: t === 'sw' ? 'front' : 'full', row_version, reason: 'Data demo' })
+      return { id, ifs: Object.fromEntries((await call('GET', `/devices/${id}/interfaces?limit=200`)).items.map(f => [f.name, f.id])) }
     }
-    const sw = made.find(d => d.t === 'sw')
-    const mgmt = made.find(d => d.t === 'mgmt')
-    let port = 1
-    for (const d of made.filter(d => d.ifs.eth0)) {
-      await post('/cables', { a_interface_id: d.ifs.eth0, b_interface_id: sw.ifs[`port${port}`], label: `${r.code}-${String(port).padStart(2, '0')}` })
-      await post('/ipam/addresses', { address: `10.20.${s.net}.${++host}`, interface_id: d.ifs.eth0, description: d.name })
-      await call('PUT', `/interfaces/${d.ifs.eth0}/vlans`, { vlans: [{ vlan_id: server, mode: 'untagged' }, { vlan_id: backup, mode: 'tagged' }] })
-      if (mgmt && d.ifs.bmc) await post('/cables', { a_interface_id: d.ifs.bmc, b_interface_id: mgmt.ifs[`port${port}`], label: `${r.code}-M${String(port).padStart(2, '0')}` })
-      port++
-    }
-    if (r.code === 'A02') await post(`/racks/${rack_id}/reservations`, { start_u: 20, height_u: 4, face: 'full', reason: 'Rencana storage baru' })
-    const enrolled = made.filter(d => d.bmc)
-    if (enrolled.length) {
-      await post('/bmc/management-cidrs', { site_id, cidr: '198.51.100.0/24', description: 'BMC tiruan untuk demo' })
-      await post('/ipam/prefixes', { network: '198.51.100.0/24', site_id, role: 'BMC' })
-    }
-    for (const d of enrolled) {
-      await post('/ipam/addresses', { address: `198.51.100.${d.bmc}`, interface_id: d.ifs.bmc, description: `BMC ${d.name}` })
-      await post(`/devices/${d.id}/bmc`, { host: `198.51.100.${d.bmc}`, tls: { mode: 'pin', pin_sha256: pins[d.bmc] }, credential: { username: 'dcim-monitor', password: `FAKE_PASSWORD_bmc_${d.bmc}` } })
+    await place(`${dc.code.toLowerCase()}-pdu-${r}`, 'pdu', 1, 'active')
+    const sw = await place(`${dc.code.toLowerCase()}-sw-${r}`, 'sw', 42, 'active')
+    for (const [k, [suffix, t, start_u]] of rackServers(r).entries()) {
+      const monitored = k === 0
+      const lifecycle = r === 3 && k === 4 ? 'planned' : r === 2 && k === 3 ? 'maintenance' : 'active'
+      const sn = monitored ? (t === 'r640' ? 'SYNTH9A' : 'SYNTH8A') : undefined
+      const name = `${dc.code.toLowerCase()}-srv-${suffix}`
+      const d = await place(name, t, start_u, lifecycle, sn)
+      await post('/cables', { a_interface_id: d.ifs.eth0, b_interface_id: sw.ifs[`port${k + 1}`], label: `${code}-${String(k + 1).padStart(2, '0')}` })
+      await post('/ipam/addresses', { address: `10.${n}.10.${++local}`, device_id: d.id, interface_id: d.ifs.eth0, description: name })
+      if (k < 2) await post('/ipam/addresses', { address: `203.0.113.${internet++}`, device_id: d.id, interface_id: d.ifs.eth1, description: name })
+      const ipmi = monitored ? ipmiBase + 10 + r : spareIpmi.shift()
+      await post('/ipam/addresses', { address: `198.51.100.${ipmi}`, device_id: d.id, interface_id: d.ifs.bmc, description: `IPMI ${name}` })
+      if (!monitored) continue
+      await post(`/devices/${d.id}/bmc`, { host: `198.51.100.${ipmi}`, tls: { mode: 'pin', pin_sha256: pins[ipmi] }, credential: { username: 'dcim-monitor', password: `FAKE_PASSWORD_bmc_${ipmi}` } })
       let ep
-      for (let i = 0; i < 30; i++) {
-        ep = (await call('GET', '/bmc/endpoints?limit=200')).items.find(e => e.device_id === d.id)
+      for (let w = 0; w < 60; w++) {
+        ep = (await call('GET', `/bmc/endpoints?limit=200&site_id=${site_id}`)).items.find(e => e.device_id === d.id)
         if (ep.status === 'ready') break
-        await new Promise(r => setTimeout(r, 1000))
+        await new Promise(res => setTimeout(res, 1000))
       }
-      if (ep.status !== 'ready') throw new Error(`BMC ${d.name}: ${ep.status} ${JSON.stringify(ep.connectivity)} ${JSON.stringify(ep.last_job)}`)
+      if (ep.status !== 'ready') throw new Error(`BMC ${name}: ${ep.status} ${JSON.stringify(ep.connectivity)} ${JSON.stringify(ep.last_job)}`)
       await call('PUT', `/bmc/endpoints/${ep.id}/monitoring`, { row_version: ep.row_version, enabled: true })
     }
+    if (r === 4) await post(`/racks/${rack_id}/reservations`, { start_u: 20, height_u: 4, face: 'full', reason: 'Rencana storage baru' })
   }
 }
 
 const at = hours => new Date(Date.now() + hours * 3600_000).toISOString()
-await post('/maintenance-windows', { site_id: siteIds.SBY1, starts_at: at(48), ends_at: at(50), reason: 'Ganti baterai UPS (contoh)' })
-console.log(`Seeded ${plan.length} sites, ${plan.flatMap(s => s.racks).length} racks, ${plan.flatMap(s => s.racks.flatMap(r => r.devices)).length} devices`)
+await post('/maintenance-windows', { site_id: siteIds.DTP, starts_at: at(48), ends_at: at(50), reason: 'Ganti baterai UPS (contoh)' })
+console.log(`Seeded ${dcs.length} sites, ${dcs.length * 5} racks, ${devices} devices`)
