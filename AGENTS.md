@@ -8,7 +8,7 @@ Instructions for coding agents working in this repository.
 2. `docs/adr/`: decisions and deviations made during implementation. A deviation is written as an ADR **before** it is implemented.
 3. `docs/progress.md`: current milestone, work items, test results, risks, next steps. Update it at every milestone gate.
 
-`mockup/` is the approved visual design (Indonesian UI). It is a reference, not part of the application. Do not edit it.
+`mockup/` is the approved visual design (its Indonesian text is historical; the app is English, ADR-0015). It is a reference, not part of the application. Do not edit it.
 
 ## Hard rules
 
@@ -56,7 +56,7 @@ Resource limits: test containers are capped at 2 CPUs and 2 GB RAM. Go tests run
 - Go: `gofmt`, `go vet`, table-driven tests, `slog` with sanitized attributes, errors to clients via `httpapi.WriteError` with stable codes only.
 - SQL: UUID keys, `timestamptz` UTC, constraints in the database, not only in code.
 - Frontend: TypeScript strict, no `localStorage` for anything sensitive (lint rule), status shown as colour + text.
-- UI text is Indonesian (ADR-0002); API error codes are English identifiers.
+- UI text is English, formatted as en-GB (ADR-0015, superseding ADR-0002's UI language); API error codes are English identifiers. User data and raw BMC messages are never translated.
 
 ## Milestone report format
 
