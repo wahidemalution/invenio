@@ -74,4 +74,10 @@ describe('niceTicks', () => {
     expect(t[0]).toBeLessThan(207)
     expect(t.at(-1)).toBeGreaterThan(217)
   })
+  it('treats a line that differs only by float rounding as flat, so the axis has a height', () => {
+    const t = niceTicks(1.82, 1.8200000000000003)
+    expect(new Set(t).size).toBe(t.length)
+    expect(t[0]).toBeLessThan(1.82)
+    expect(t.at(-1)).toBeGreaterThan(1.82)
+  })
 })

@@ -13,6 +13,72 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const currentHistory = `-- name: CurrentHistory :many
+SELECT x.bucket_start, sum(x.a)::float8 AS amps, count(*)::integer AS servers
+FROM (
+  SELECT r.bucket_start, p.device_id, sum(r.avg * r.count) / sum(r.count) AS a
+  FROM server_rack_periods p
+  JOIN bmc_endpoints e ON e.device_id = p.device_id
+  JOIN metric_rollups r ON r.endpoint_id = e.id AND r.bucket_start + $1::interval > p.from_at AND r.bucket_start + $1::interval <= p.to_at
+  WHERE r.metric_key = 'current_a' AND r.scope = '' AND r.resolution = $2 AND r.count > 0
+    AND r.bucket_start >= $3 AND r.bucket_start < $4
+    AND ($5::boolean OR p.site_id = ANY($6::uuid[]))
+    AND ($7::uuid IS NULL OR p.site_id = $7)
+    AND ($8::uuid IS NULL OR p.rack_id = $8)
+  GROUP BY r.bucket_start, p.device_id
+) x
+GROUP BY x.bucket_start
+ORDER BY x.bucket_start
+LIMIT 1000
+`
+
+type CurrentHistoryParams struct {
+	Width      pgtype.Interval `json:"width"`
+	Resolution string          `json:"resolution"`
+	FromAt     time.Time       `json:"from_at"`
+	ToAt       time.Time       `json:"to_at"`
+	AllSites   bool            `json:"all_sites"`
+	SiteIds    []uuid.UUID     `json:"site_ids"`
+	SiteID     *uuid.UUID      `json:"site_id"`
+	RackID     *uuid.UUID      `json:"rack_id"`
+}
+
+type CurrentHistoryRow struct {
+	BucketStart time.Time `json:"bucket_start"`
+	Amps        float64   `json:"amps"`
+	Servers     int32     `json:"servers"`
+}
+
+// Total input current of each server (scope ”, never per PSU) summed per bucket.
+func (q *Queries) CurrentHistory(ctx context.Context, arg CurrentHistoryParams) ([]CurrentHistoryRow, error) {
+	rows, err := q.db.Query(ctx, currentHistory,
+		arg.Width,
+		arg.Resolution,
+		arg.FromAt,
+		arg.ToAt,
+		arg.AllSites,
+		arg.SiteIds,
+		arg.SiteID,
+		arg.RackID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CurrentHistoryRow
+	for rows.Next() {
+		var i CurrentHistoryRow
+		if err := rows.Scan(&i.BucketStart, &i.Amps, &i.Servers); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const energyReport = `-- name: EnergyReport :many
 SELECT date_trunc($1::text, e.day::timestamp)::date AS period_start,
   COALESCE(CASE $2::text WHEN 'site' THEN e.site_id WHEN 'rack' THEN e.rack_id ELSE e.device_id END, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS id,

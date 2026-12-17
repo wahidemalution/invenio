@@ -61,3 +61,12 @@ menu. Kesehatan, Daya & Termal, Laporan Energi and Event Log are visible again
 under Monitoring. The overview stays ampere-first: the fleet power chart lives
 on Daya & Termal, not on the overview. Koneksi, Alamat IP, VLAN & VRF and
 Pemeliharaan stay hidden.
+
+The owner then asked for a chart on the overview, in ampere. The overview now
+shows "Ampere dari waktu ke waktu": the summed input current that BMCs report,
+for every rack in scope or one chosen rack, from the existing 5-minute and
+hourly rollups of `current_a` (scope `''`, never per PSU). The API is
+`GET /api/v1/monitoring/current/history`. Servers that report no current are
+not counted, every point says how many servers were read, and a bucket with
+fewer servers than the busiest one is drawn dashed. Ampere is never derived
+from watts.

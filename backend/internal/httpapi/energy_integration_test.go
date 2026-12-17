@@ -166,6 +166,55 @@ func TestPowerHistory(t *testing.T) {
 	}
 }
 
+// The ampere chart sums each server's total current per bucket and says how
+// many servers were read; per-PSU scopes are not added on top (ADR-0014).
+func TestCurrentHistory(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	l := e.bmcLab(admin, "CHI")
+	d1, ep1 := e.monitoredDevice(admin, l, "srv-ch1", "192.0.2.91")
+	_, ep2 := e.monitoredDevice(admin, l, "srv-ch2", "192.0.2.92")
+	e.exec(`UPDATE devices SET created_at = now() - interval '40 days'`)
+	e.exec(`INSERT INTO placement_history (device_id, kind, to_rack_id, to_start_u, to_height_u, to_face, reason, occurred_at) VALUES ($1, 'place', $2, 1, 2, 'full', 'x', now() - interval '30 days')`, d1, l.rack)
+	put := func(ep, key, scope, res, ago string, v float64) {
+		e.exec(`INSERT INTO metric_rollups (endpoint_id, site_id, metric_key, scope, resolution, bucket_start, count, min, max, avg, covered_seconds, energy_wh)
+			VALUES ($1, $2, $3, $4, $5, date_bin('1 hour', now() - $6::interval, '2000-01-01Z'), 5, $7::float8, $7::float8, $7::float8, 300, NULL)`, ep, l.site, key, scope, res, ago, v)
+	}
+	put(ep1, "current_a", "", "5m", "2 hours", 1.2)
+	put(ep1, "current_a", "PSU 1", "5m", "2 hours", 0.6)
+	put(ep2, "current_a", "", "5m", "2 hours", 0.8)
+	put(ep1, "current_a", "", "5m", "3 hours", 1.0)
+	put(ep2, "power_consumed_w", "", "5m", "3 hours", 250)
+	put(ep1, "current_a", "", "1h", "3 days", 1.1)
+	r := admin.do("GET", "/monitoring/current/history?range=24h&site_id="+l.site, nil)
+	expect(t, r, 200, "")
+	bs := r.body["buckets"].([]any)
+	if r.body["resolution"] != "5m" || r.body["bucket_seconds"] != 300.0 || len(bs) != 2 {
+		t.Fatalf("%s", r.raw)
+	}
+	first, second := bs[0].(map[string]any), bs[1].(map[string]any)
+	if first["amps"] != 1.0 || first["servers"] != 1.0 || second["amps"] != 2.0 || second["servers"] != 2.0 {
+		t.Fatalf("%s", r.raw)
+	}
+	r = admin.do("GET", "/monitoring/current/history?range=24h&rack_id="+l.rack, nil)
+	if bs := r.body["buckets"].([]any); len(bs) != 2 || bs[1].(map[string]any)["amps"] != 1.2 {
+		t.Fatalf("rack history: %s", r.raw)
+	}
+	r = admin.do("GET", "/monitoring/current/history?range=7d&site_id="+l.site, nil)
+	if bs := r.body["buckets"].([]any); r.body["resolution"] != "1h" || len(bs) != 1 {
+		t.Fatalf("hourly: %s", r.raw)
+	}
+	expect(t, admin.do("GET", "/monitoring/current/history?range=2y", nil), 422, "validation_failed")
+	other := e.lab(admin, "CHJ")
+	noc := e.mkUser(admin, "noc.ch", "noc_operator", &other.site)
+	if r = noc.do("GET", "/monitoring/current/history?range=24h", nil); len(r.body["buckets"].([]any)) != 0 {
+		t.Fatalf("site isolation: %s", r.raw)
+	}
+	if r = noc.do("GET", "/monitoring/current/history?range=24h&site_id="+l.site, nil); len(r.body["buckets"].([]any)) != 0 {
+		t.Fatalf("other site by filter: %s", r.raw)
+	}
+}
+
 // A finished day is judged by the site's clock, not the display timezone.
 func TestEnergyReportInProgressFollowsSite(t *testing.T) {
 	e := setup(t)

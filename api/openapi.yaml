@@ -1792,6 +1792,26 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PowerHistory' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/monitoring/current/history:
+    get:
+      tags: [monitoring]
+      operationId: getCurrentHistory
+      summary: Summed server input current (ampere) per time bucket, with the number of servers read in each.
+      description: >-
+        Only finished buckets are returned. Only servers whose BMC reports
+        current are counted; ampere is never derived from watts. A lower sum can
+        mean that fewer servers answered, so always show servers next to amps.
+      parameters:
+        - { name: range, in: query, schema: { type: string, enum: [1h, 6h, 24h, 7d, 30d], default: 24h } }
+        - { name: site_id, in: query, schema: { type: string, format: uuid } }
+        - { name: rack_id, in: query, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentHistory' }
+        default: { $ref: '#/components/responses/Error' }
   /api/v1/reports/energy:
     get:
       tags: [monitoring]
@@ -3560,6 +3580,24 @@ components:
               watts: { type: number }
               servers: { type: integer, description: Servers read in this bucket. }
         kwh: { type: [number, 'null'], description: Energy of the buckets; null without readings. }
+    CurrentHistory:
+      type: object
+      required: [range, resolution, bucket_seconds, from, to, buckets]
+      properties:
+        range: { type: string, enum: [1h, 6h, 24h, 7d, 30d] }
+        resolution: { type: string, enum: [5m, 1h] }
+        bucket_seconds: { type: integer }
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        buckets:
+          type: array
+          items:
+            type: object
+            required: [start, amps, servers]
+            properties:
+              start: { type: string, format: date-time }
+              amps: { type: number }
+              servers: { type: integer, description: Servers whose current was read in this bucket. }
     EnergyRow:
       type: object
       required: [period_start, period_end, in_progress, id, name, site_id, site_code, room_code, kwh, peak_w, peak_at, servers, servers_read, coverage, covered_seconds, expected_seconds]

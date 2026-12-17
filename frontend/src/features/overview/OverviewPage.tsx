@@ -14,6 +14,7 @@ import { SelectField } from '@/components/form/Controls'
 import { fetchAll, QueryState, usePermission, useSites } from '@/features/inventory/shared'
 import { healthView, MONITOR_REFRESH_MS, NONE } from '@/features/monitoring/monitoring'
 import { ampsText, readText, wattsText } from '@/features/power/power'
+import { AmpsHistory } from './AmpsHistory'
 import { RackAmps } from './RackAmps'
 import { formatTime, useDisplayTimezone } from '@/lib/time'
 
@@ -134,6 +135,7 @@ export function OverviewPage() {
     <div className="dashboard-grid">
       <div className="dashboard-stack">
         {monitor && <RackAmps siteId={site} />}
+        {monitor && <AmpsHistory key={chosen} siteId={site} />}
         {monitor && <Section title="Alert aktif" detail="Insiden terbuka dan yang sudah diakui" to="/monitoring/alerts" action="Semua alert">
           <QueryState query={alerts} what="alert" isEmpty={alerts.data?.items.length === 0} emptyText="Tidak ada alert aktif.">
             {alerts.data && <AlertTable items={alerts.data.items} onOpen={id => void navigate(`/monitoring/alerts?alert=${id}`)} />}

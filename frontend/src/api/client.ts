@@ -65,6 +65,7 @@ export type SeriesInfo = S['SeriesInfo']
 export type PowerGroup = S['PowerGroup']
 export type PowerSummary = S['PowerSummary']
 export type PowerHistory = S['PowerHistory']
+export type CurrentHistory = S['CurrentHistory']
 export type EnergyReport = S['EnergyReport']
 export type EnergyRow = S['EnergyRow']
 export type Overview = S['Overview']
@@ -277,6 +278,7 @@ export const api = {
   deviceMetrics: (deviceId: string, f: { key?: string; scope?: string; range?: string }) => getJSON<MetricSeries>(`/api/v1/devices/${enc(deviceId)}/metrics` + q(f)),
   monitoringPower: (f: { site_id?: string; rack_id?: string }) => getJSON<PowerSummary>('/api/v1/monitoring/power' + q(f)),
   powerHistory: (f: { range: string; site_id?: string; rack_id?: string }) => getJSON<PowerHistory>('/api/v1/monitoring/power/history' + q(f)),
+  currentHistory: (f: { range: string; site_id?: string; rack_id?: string }) => getJSON<CurrentHistory>('/api/v1/monitoring/current/history' + q(f)),
   energyReport: (f: EnergyFilters) => getJSON<EnergyReport>('/api/v1/reports/energy' + q({ ...f })),
   energyReportFile: (f: EnergyFilters) => '/api/v1/reports/energy' + q({ ...f, format: 'xlsx' }),
   overview: (f: { site_id?: string } = {}) => getJSON<Overview>('/api/v1/overview' + q(f))

@@ -1593,6 +1593,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/monitoring/current/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Summed server input current (ampere) per time bucket, with the number of servers read in each.
+         * @description Only finished buckets are returned. Only servers whose BMC reports current are counted; ampere is never derived from watts. A lower sum can mean that fewer servers answered, so always show servers next to amps.
+         */
+        get: operations["getCurrentHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/energy": {
         parameters: {
             query?: never;
@@ -3328,6 +3348,24 @@ export interface components {
             }[];
             /** @description Energy of the buckets; null without readings. */
             kwh: number | null;
+        };
+        CurrentHistory: {
+            /** @enum {string} */
+            range: "1h" | "6h" | "24h" | "7d" | "30d";
+            /** @enum {string} */
+            resolution: "5m" | "1h";
+            bucket_seconds: number;
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            buckets: {
+                /** Format: date-time */
+                start: string;
+                amps: number;
+                /** @description Servers whose current was read in this bucket. */
+                servers: number;
+            }[];
         };
         EnergyRow: {
             /** Format: date */
@@ -6370,6 +6408,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PowerHistory"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getCurrentHistory: {
+        parameters: {
+            query?: {
+                range?: "1h" | "6h" | "24h" | "7d" | "30d";
+                site_id?: string;
+                rack_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrentHistory"];
                 };
             };
             default: components["responses"]["Error"];

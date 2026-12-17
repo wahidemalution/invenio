@@ -235,6 +235,7 @@ func (a *api) mount(r chi.Router) {
 			r.With(a.requireGlobal(auth.PermSystemManage)).Post("/system/notifications/test", a.testNotification)
 			r.With(a.requireGlobal(auth.PermSystemManage)).Get("/system/notifications/test/{notificationID}", a.getTestNotification)
 			r.Get("/monitoring/power/history", a.getPowerHistory)
+			r.Get("/monitoring/current/history", a.getCurrentHistory)
 			r.Get("/reports/energy", a.getEnergyReport)
 			r.Get("/devices/{deviceID}/metrics", a.getDeviceMetrics)
 			r.Get("/overview", a.getOverview)

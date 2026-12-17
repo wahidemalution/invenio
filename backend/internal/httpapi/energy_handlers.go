@@ -36,18 +36,28 @@ type powerHistoryDTO struct {
 	KWh           *float64         `json:"kwh"`
 }
 
-func (a *api) getPowerHistory(w http.ResponseWriter, r *http.Request) {
+// historyWindow is the parsed scope and time window of a fleet history chart.
+type historyWindow struct {
+	sc         auth.Scope
+	site, rack *uuid.UUID
+	rng, res   string
+	width      time.Duration
+	from, to   time.Time
+}
+
+func (a *api) parseHistory(w http.ResponseWriter, r *http.Request) (historyWindow, bool) {
+	var h historyWindow
 	sc, ok := a.monitorScope(w, r)
 	if !ok {
-		return
+		return h, false
 	}
 	site, ok := a.siteFilter(w, r, "site_id")
 	if !ok {
-		return
+		return h, false
 	}
 	rack, ok := a.siteFilter(w, r, "rack_id")
 	if !ok {
-		return
+		return h, false
 	}
 	rng := r.URL.Query().Get("range")
 	if rng == "" {
@@ -56,17 +66,29 @@ func (a *api) getPowerHistory(w http.ResponseWriter, r *http.Request) {
 	spec, known := metricRanges[rng]
 	if !known {
 		invalid(w, r, "range", "Must be 1h, 6h, 24h, 7d or 30d.")
-		return
+		return h, false
 	}
 	res, width := "5m", 5*time.Minute
 	if spec.span > 24*time.Hour {
 		res, width = "1h", time.Hour
 	}
 	to := time.Now().UTC()
-	out := powerHistoryDTO{Range: rng, Resolution: res, BucketSeconds: int(width.Seconds()), From: to.Add(-spec.span), To: to, Buckets: []powerBucketDTO{}}
+	return historyWindow{sc: sc, site: site, rack: rack, rng: rng, res: res, width: width, from: to.Add(-spec.span), to: to}, true
+}
+
+func (h historyWindow) interval() pgtype.Interval {
+	return pgtype.Interval{Microseconds: h.width.Microseconds(), Valid: true}
+}
+
+func (a *api) getPowerHistory(w http.ResponseWriter, r *http.Request) {
+	h, ok := a.parseHistory(w, r)
+	if !ok {
+		return
+	}
+	out := powerHistoryDTO{Range: h.rng, Resolution: h.res, BucketSeconds: int(h.width.Seconds()), From: h.from, To: h.to, Buckets: []powerBucketDTO{}}
 	// The worker stores closed buckets only, so the last one is never half full.
-	rows, err := a.d.Auth.Queries().PowerHistory(r.Context(), store.PowerHistoryParams{Width: pgtype.Interval{Microseconds: width.Microseconds(), Valid: true},
-		Resolution: res, FromAt: out.From, ToAt: to, AllSites: sc.All, SiteIds: nonNil(sc.Sites), SiteID: site, RackID: rack})
+	rows, err := a.d.Auth.Queries().PowerHistory(r.Context(), store.PowerHistoryParams{Width: h.interval(),
+		Resolution: h.res, FromAt: h.from, ToAt: h.to, AllSites: h.sc.All, SiteIds: nonNil(h.sc.Sites), SiteID: h.site, RackID: h.rack})
 	if err != nil {
 		a.internal(w, r, err)
 		return
@@ -81,6 +103,41 @@ func (a *api) getPowerHistory(w http.ResponseWriter, r *http.Request) {
 	if hasEnergy {
 		kwh := wh / 1000
 		out.KWh = &kwh
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+type currentBucketDTO struct {
+	Start   time.Time `json:"start"`
+	Amps    float64   `json:"amps"`
+	Servers int32     `json:"servers"`
+}
+
+type currentHistoryDTO struct {
+	Range         string             `json:"range"`
+	Resolution    string             `json:"resolution"`
+	BucketSeconds int                `json:"bucket_seconds"`
+	From          time.Time          `json:"from"`
+	To            time.Time          `json:"to"`
+	Buckets       []currentBucketDTO `json:"buckets"`
+}
+
+// getCurrentHistory sums the input current BMCs report; it is never derived
+// from watts (ADR-0014).
+func (a *api) getCurrentHistory(w http.ResponseWriter, r *http.Request) {
+	h, ok := a.parseHistory(w, r)
+	if !ok {
+		return
+	}
+	rows, err := a.d.Auth.Queries().CurrentHistory(r.Context(), store.CurrentHistoryParams{Width: h.interval(),
+		Resolution: h.res, FromAt: h.from, ToAt: h.to, AllSites: h.sc.All, SiteIds: nonNil(h.sc.Sites), SiteID: h.site, RackID: h.rack})
+	if err != nil {
+		a.internal(w, r, err)
+		return
+	}
+	out := currentHistoryDTO{Range: h.rng, Resolution: h.res, BucketSeconds: int(h.width.Seconds()), From: h.from, To: h.to, Buckets: []currentBucketDTO{}}
+	for _, b := range rows {
+		out.Buckets = append(out.Buckets, currentBucketDTO{Start: b.BucketStart, Amps: b.Amps, Servers: b.Servers})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

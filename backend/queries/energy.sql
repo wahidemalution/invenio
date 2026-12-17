@@ -132,3 +132,22 @@ FROM (
 GROUP BY x.bucket_start
 ORDER BY x.bucket_start
 LIMIT 1000;
+
+-- name: CurrentHistory :many
+-- Total input current of each server (scope '', never per PSU) summed per bucket.
+SELECT x.bucket_start, sum(x.a)::float8 AS amps, count(*)::integer AS servers
+FROM (
+  SELECT r.bucket_start, p.device_id, sum(r.avg * r.count) / sum(r.count) AS a
+  FROM server_rack_periods p
+  JOIN bmc_endpoints e ON e.device_id = p.device_id
+  JOIN metric_rollups r ON r.endpoint_id = e.id AND r.bucket_start + sqlc.arg(width)::interval > p.from_at AND r.bucket_start + sqlc.arg(width)::interval <= p.to_at
+  WHERE r.metric_key = 'current_a' AND r.scope = '' AND r.resolution = sqlc.arg(resolution) AND r.count > 0
+    AND r.bucket_start >= sqlc.arg(from_at) AND r.bucket_start < sqlc.arg(to_at)
+    AND (sqlc.arg(all_sites)::boolean OR p.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
+    AND (sqlc.narg(site_id)::uuid IS NULL OR p.site_id = sqlc.narg(site_id))
+    AND (sqlc.narg(rack_id)::uuid IS NULL OR p.rack_id = sqlc.narg(rack_id))
+  GROUP BY r.bucket_start, p.device_id
+) x
+GROUP BY x.bucket_start
+ORDER BY x.bucket_start
+LIMIT 1000;

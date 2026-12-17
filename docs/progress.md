@@ -392,6 +392,18 @@ The owner asked for the monitoring screens back. Kesehatan, Daya & Termal,
 Laporan Energi and Event Log are in the Monitoring menu again; the overview
 stays ampere-first. Test: `src/app/app.test.tsx` menu order (RED, then GREEN).
 
+### Ampere chart on the overview (2026-12-17, ADR-0014 amendment)
+
+"Ampere dari waktu ke waktu" on the overview: summed `current_a` per bucket for
+all racks or one rack, with the servers read per point.
+`GET /api/v1/monitoring/current/history` (same ranges and scope rules as power
+history). Tests: `TestCurrentHistory` (RED 404, then GREEN),
+`overview.test.tsx` chart, rack filter and empty state (RED, then GREEN).
+Fix found in the demo click-through: a line that differs only by float
+rounding (1.82 vs 1.8200000000000003) gave the axis no height and drew NaN;
+`niceTicks` now treats it as flat (test in `power.test.tsx`, RED then GREEN).
+This also affected the power and device charts.
+
 ## Next
 
 The owner allowed reading one R640 (2026-12-14) and adds it with `scripts/canary-add-server.py`. The stack for it is up and empty: `scripts/canary.sh`, https://localhost:9445. The R640 is being read since 2026-12-14 09:43 UTC; comparing its values with the iDRAC page and the 24 hours are open.

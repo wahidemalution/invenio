@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { routes } from '@/app/router'
@@ -10,15 +11,19 @@ const page = (...items: unknown[]) => ({ items, next_cursor: null })
 const sites = [{ id: 's1', code: 'TVI', name: 'TVI Bogor', timezone: 'Asia/Jakarta' }]
 const group = (over: Record<string, unknown>) => ({ id: null, name: '', watts: null, fresh: 0, monitored: 0, total: 0, amps: null, amps_fresh: 0, open_alerts: 0, ...over })
 
-function renderOverview(power: unknown) {
+const calls: string[] = []
+const noHistory = { range: '24h', resolution: '5m', bucket_seconds: 300, from: '2026-12-16T03:00:00Z', to: '2026-12-17T03:00:00Z', buckets: [] }
+
+function renderOverview(power: unknown, history: unknown = noHistory) {
   vi.stubGlobal('matchMedia', () => ({ matches: false }))
   vi.stubGlobal('EventSource', class { close() {} })
   vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+    calls.push(input)
     const path = input.split('?')[0] as string
     const known: Record<string, unknown> = {
       '/api/v1/auth/me': { user: { id: 'u1', username: 'noc', display_name: 'NOC', must_change_password: false, mfa_enabled: false },
         session: { mfa_verified: true, mfa_pending: false, idle_expires_at: '2026-12-16T10:00:00Z', absolute_expires_at: '2026-12-16T20:00:00Z', reauth_at: null }, csrf_token: 't', permissions },
-      '/api/v1/meta': { display_timezone: 'Asia/Jakarta' }, '/api/v1/sites': page(...sites), '/api/v1/monitoring/power': power,
+      '/api/v1/meta': { display_timezone: 'Asia/Jakarta' }, '/api/v1/sites': page(...sites), '/api/v1/monitoring/power': power, '/api/v1/monitoring/current/history': history,
       '/api/v1/overview': { alerts: { critical: 0, warning: 1, acknowledged: 0, suppressed: 0, evaluated_at: null, evaluation_late: false },
         power: (power as { total: unknown }).total, health: { ok: 1, warning: 1, critical: 0, stale: 0, unknown: 0 } }
     }
@@ -29,7 +34,7 @@ function renderOverview(power: unknown) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={client}><RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/overview'] })} /></QueryClientProvider>)
 }
-beforeEach(() => { vi.unstubAllGlobals(); cleanup() })
+beforeEach(() => { vi.unstubAllGlobals(); cleanup(); calls.length = 0 })
 
 const r1 = { ...group({ id: 'r1', name: 'A01', amps: 7.5, amps_fresh: 2, total: 3, open_alerts: 1, watts: 1500, fresh: 2, monitored: 3 }), site_id: 's1' }
 const r2 = { ...group({ id: 'r2', name: 'B02', amps: null, amps_fresh: 0, total: 3 }), site_id: 's1' }
@@ -75,5 +80,39 @@ describe('overview leads with ampere per rack (ADR-0014)', () => {
   it('says so when no rack holds a server', async () => {
     renderOverview({ ...power, racks: [] })
     expect(await screen.findByText('Belum ada server di rack.')).toBeInTheDocument()
+  })
+})
+
+describe('ampere over time on the overview (ADR-0014 amendment)', () => {
+  const power = { total: group({ amps: 10.7, amps_fresh: 3, total: 7 }), sites: [], racks: [r2, r1, r3], devices: null }
+  const history = { ...noHistory, buckets: [
+    { start: '2026-12-17T02:40:00Z', amps: 1.1, servers: 1 },
+    { start: '2026-12-17T02:45:00Z', amps: 1.2, servers: 2 },
+    { start: '2026-12-17T02:50:00Z', amps: 1.25, servers: 2 }
+  ] }
+
+  it('draws summed ampere for the last 24 hours and reads each point by keyboard', async () => {
+    renderOverview(power, history)
+    const chart = await screen.findByRole('img', { name: /Grafik ampere/ })
+    expect(calls.some(c => c.includes('/monitoring/current/history?range=24h'))).toBe(true)
+    const user = userEvent.setup()
+    chart.focus()
+    await user.keyboard('{End}')
+    expect(screen.getByText(/1,25 A \(2 server terbaca\)/)).toBeInTheDocument()
+    expect(screen.getByText(/Garis putus-putus/)).toBeInTheDocument()
+  })
+
+  it('narrows the chart to one rack', async () => {
+    renderOverview(power, history)
+    await screen.findByRole('img', { name: /Grafik ampere/ })
+    const user = userEvent.setup()
+    await user.selectOptions(screen.getByLabelText('Rack di grafik'), 'TVI · A01')
+    await waitFor(() => expect(calls.some(c => c.includes('/monitoring/current/history') && c.includes('rack_id=r1'))).toBe(true))
+  })
+
+  it('says so when nothing was read, instead of drawing zero', async () => {
+    renderOverview(power)
+    expect(await screen.findByText('Belum ada pembacaan arus pada rentang ini.')).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: /Grafik ampere/ })).not.toBeInTheDocument()
   })
 })

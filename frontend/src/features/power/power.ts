@@ -106,7 +106,9 @@ export function coverageText(g: Pick<PowerGroup, 'fresh' | 'monitored' | 'total'
 }
 
 export function niceTicks(min: number, max: number, target = 4): number[] {
-  if (max === min) {
+  // A span that is only float rounding (1.82 vs 1.8200000000000003) is flat:
+  // its ticks would round to one value and give the axis no height.
+  if (max - min <= Math.max(Math.abs(min), Math.abs(max)) * 1e-9) {
     const pad = Math.max(Math.abs(max) * 0.05, 0.5)
     return niceTicks(min - pad, max + pad, target)
   }
