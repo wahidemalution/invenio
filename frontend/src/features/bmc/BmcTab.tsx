@@ -15,9 +15,9 @@ import { EnrolDialog, type EnrolMode } from './EnrolDialog'
 import { ReviewDialog } from './ReviewDialog'
 
 const capabilityLabel: Record<string, string> = {
-  host: 'Host', cpu: 'CPU', memory: 'Memori', storage: 'Storage', network: 'Jaringan', psu: 'Catu daya', thermal: 'Termal', logs: 'Log', firmware: 'Firmware', actions: 'Aksi'
+  host: 'Host', cpu: 'CPU', memory: 'Memory', storage: 'Storage', network: 'Network', psu: 'Power supply', thermal: 'Thermal', logs: 'Log', firmware: 'Firmware', actions: 'Actions'
 }
-const capabilityValue: Record<string, string> = { supported: 'Didukung', unsupported: 'Tidak didukung', unknown: 'Tidak diketahui', permission_denied: 'Tanpa izin' }
+const capabilityValue: Record<string, string> = { supported: 'Supported', unsupported: 'Unsupported', unknown: 'Unknown', permission_denied: 'Permission denied' }
 
 function ArchiveBmcDialog({ deviceId, id, rowVersion, host, onClose }: { deviceId: string; id: string; rowVersion: number; host: string; onClose: () => void }) {
   const client = useQueryClient()
@@ -30,13 +30,13 @@ function ArchiveBmcDialog({ deviceId, id, rowVersion, host, onClose }: { deviceI
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay">
       <DialogHeader>
-        <DialogTitle>Hapus BMC {host}</DialogTitle>
-        <DialogDescription>Endpoint diarsipkan, uji yang tertunda dibatalkan, dan kredensialnya dicabut. Riwayat audit tetap tersimpan.</DialogDescription>
+        <DialogTitle>Remove BMC {host}</DialogTitle>
+        <DialogDescription>The endpoint will be archived, pending tests cancelled, and credentials revoked. Audit history is retained.</DialogDescription>
       </DialogHeader>
       <FormError>{error}</FormError>
       <div className="form-actions">
-        <Button variant="destructive" disabled={remove.isPending} onClick={() => { setError(''); remove.mutate() }}>{remove.isPending ? 'Menghapus…' : 'Hapus BMC'}</Button>
-        <Button variant="ghost" onClick={onClose}>Batal</Button>
+        <Button variant="destructive" disabled={remove.isPending} onClick={() => { setError(''); remove.mutate() }}>{remove.isPending ? 'Removing…' : 'Remove BMC'}</Button>
+        <Button variant="ghost" onClick={onClose}>Cancel</Button>
       </div>
     </DialogContent>
   </Dialog>
@@ -67,13 +67,13 @@ export function BmcTab({ device }: { device: Device }) {
     onSettled: () => setMonitorPending(null)
   })
 
-  if (q.isPending) return <p className="empty" role="status">Memuat BMC…</p>
-  if (q.isError) return <div className="empty" role="alert">{errorText(q.error)} <Button variant="link" onClick={() => void q.refetch()}>Coba lagi</Button></div>
+  if (q.isPending) return <p className="empty" role="status">Loading BMC…</p>
+  if (q.isError) return <div className="empty" role="alert">{errorText(q.error)} <Button variant="link" onClick={() => void q.refetch()}>Try again</Button></div>
   const e = q.data
   if (!e) return <Section title="BMC">
     <div className="section-body">
-      <p className="empty">Belum ada BMC untuk perangkat ini. Daftarkan alamat IP, kepercayaan TLS, dan kredensial uniknya agar collector bisa memverifikasi identitas.</p>
-      {manage && <div className="form-actions panel-actions"><Button onClick={() => setDialog('create')}>Daftarkan BMC</Button></div>}
+      <p className="empty">No BMC for this device yet. Register its IP address, TLS trust and unique credentials so the collector can verify its identity.</p>
+      {manage && <div className="form-actions panel-actions"><Button onClick={() => setDialog('create')}>Register BMC</Button></div>}
     </div>
     {dialog === 'create' && <EnrolDialog device={device} mode="create" onClose={() => setDialog(null)} />}
   </Section>
@@ -88,57 +88,57 @@ export function BmcTab({ device }: { device: Device }) {
   return <>
     <div className="device-grid">
       <div className="device-stack">
-        <Section title="Koneksi" detail={active ? 'Uji sedang berjalan; halaman diperbarui otomatis.' : undefined}>
+        <Section title="Connection" detail={active ? 'Test in progress; this page updates automatically.' : undefined}>
           <div className="section-body">
-            <Facts label="Data BMC">
+            <Facts label="BMC details">
               <Fact label="Status"><Status tone={st.tone}>{st.label}</Status></Fact>
-              <Fact label="Konektivitas">{e.connectivity ? <Status tone={conn.tone}>{conn.label}</Status> : NONE}</Fact>
-              <Fact label="Alamat"><code>{e.host}:{e.port}</code></Fact>
-              <Fact label="Kepercayaan TLS">{e.tls.mode === 'pin' ? <>Sidik jari <code>{shortPin(e.tls.pin_sha256)}</code></> : <>CA <code>{shortPin(e.tls.ca_sha256)}</code>{e.tls.server_name && <> · nama {e.tls.server_name}</>}</>}</Fact>
-              <Fact label="Uji terakhir" wide>{job ? <>{jobStatusLabel[job.status]}{job.finished_at && <> · {formatTime(job.finished_at, tz)}</>}{job.result && <> · {job.result.elapsed_ms == null ? NONE : `${job.result.elapsed_ms} ms`}</>}</> : NONE}</Fact>
+              <Fact label="Connectivity">{e.connectivity ? <Status tone={conn.tone}>{conn.label}</Status> : NONE}</Fact>
+              <Fact label="Address"><code>{e.host}:{e.port}</code></Fact>
+              <Fact label="TLS trust">{e.tls.mode === 'pin' ? <>Fingerprint <code>{shortPin(e.tls.pin_sha256)}</code></> : <>CA <code>{shortPin(e.tls.ca_sha256)}</code>{e.tls.server_name && <> · name {e.tls.server_name}</>}</>}</Fact>
+              <Fact label="Last connection test" wide>{job ? <>{jobStatusLabel[job.status]}{job.finished_at && <> · {formatTime(job.finished_at, tz)}</>}{job.result && <> · {job.result.elapsed_ms == null ? NONE : `${job.result.elapsed_ms} ms`}</>}</> : NONE}</Fact>
             </Facts>
             {failure && <p className="form-error fact-divider" role="alert">{failure}</p>}
             {manage && <div className="form-actions fact-divider">
-              <Button variant={e.status === 'failed' ? 'default' : 'outline'} disabled={active || test.isPending} onClick={() => { setError(''); test.mutate(e.id) }}>{active ? 'Sedang diuji…' : 'Uji koneksi'}</Button>
-              <Button variant="outline" onClick={() => setDialog('edit')}>Ubah alamat atau TLS</Button>
+              <Button variant={e.status === 'failed' ? 'default' : 'outline'} disabled={active || test.isPending} onClick={() => { setError(''); test.mutate(e.id) }}>{active ? 'Testing…' : 'Test connection'}</Button>
+              <Button variant="outline" onClick={() => setDialog('edit')}>Edit address or TLS</Button>
             </div>}
             <FormError>{error}</FormError>
           </div>
         </Section>
-        <Section title="Kredensial dan identitas">
+        <Section title="Credentials and identity">
           <div className="section-body">
-            <Facts label="Kredensial dan identitas BMC">
-              <Fact label="Kredensial">{e.credential.username} · versi {e.credential.version}{e.credential.last_validated_at && <small className="block muted">Terakhir diuji {formatTime(e.credential.last_validated_at, tz)}</small>}</Fact>
-              <Fact label="Pemeriksaan identitas">{check ? matchLabel[check.match] : NONE}</Fact>
-              <Fact label="Nomor seri dari BMC"><span className="mono">{e.identity?.serial ?? NONE}</span></Fact>
+            <Facts label="BMC credentials and identity">
+              <Fact label="Credentials">{e.credential.username} · version {e.credential.version}{e.credential.last_validated_at && <small className="block muted">Last tested {formatTime(e.credential.last_validated_at, tz)}</small>}</Fact>
+              <Fact label="Identity check">{check ? matchLabel[check.match] : NONE}</Fact>
+              <Fact label="Serial number from BMC"><span className="mono">{e.identity?.serial ?? NONE}</span></Fact>
               <Fact label="Service tag"><span className="mono">{e.identity?.service_tag ?? NONE}</span></Fact>
-              <Fact label="Sistem terpilih" wide>{e.system_uri ? <code>{e.system_uri}</code> : NONE}</Fact>
+              <Fact label="Selected system" wide>{e.system_uri ? <code>{e.system_uri}</code> : NONE}</Fact>
             </Facts>
             {manage && <div className="form-actions fact-divider">
-              {e.status === 'needs_review' && !active && <Button onClick={() => setDialog('review')}>Tinjau identitas</Button>}
-              <Button variant="outline" onClick={() => setDialog('credential')}>Ganti kredensial</Button>
+              {e.status === 'needs_review' && !active && <Button onClick={() => setDialog('review')}>Review identity</Button>}
+              <Button variant="outline" onClick={() => setDialog('credential')}>Rotate credentials</Button>
             </div>}
           </div>
         </Section>
       </div>
       <div className="device-stack">
-        <Section title="Pemantauan" aside={<Status tone={monitoring ? 'healthy' : 'unknown'}>{monitoring ? 'Berjalan' : 'Mati'}</Status>}>
+        <Section title="Monitoring" aside={<Status tone={monitoring ? 'healthy' : 'unknown'}>{monitoring ? 'Running' : 'Stopped'}</Status>}>
           <div className="section-body monitor-panel">
-            <p className="field-hint" id={`bmc-monitor-hint-${e.id}`}>{e.status !== 'ready' ? 'Pemantauan bisa dimulai setelah uji berhasil dan identitas terverifikasi (status Siap).'
-              : monitoring ? 'Collector membaca kesehatan perangkat ini secara berkala.' : `Perangkat ini belum dibaca.${manage ? ' Klik Mulai pemantauan untuk mulai mengambil data.' : ''}`}</p>
+            <p className="field-hint" id={`bmc-monitor-hint-${e.id}`}>{e.status !== 'ready' ? 'Monitoring can start after a successful test and verified identity (Ready status).'
+              : monitoring ? 'The collector reads this device\'s health regularly.' : `This device is not being read yet.${manage ? ' Click Start monitoring to start collecting data.' : ''}`}</p>
             {manage && <Button variant={monitoring || e.status !== 'ready' ? 'outline' : 'default'} disabled={e.status !== 'ready' || monitor.isPending} aria-describedby={`bmc-monitor-hint-${e.id}`}
-              onClick={() => { setError(''); monitor.mutate({ id: e.id, row_version: e.row_version, enabled: !monitoring }) }}>{monitoring ? 'Hentikan pemantauan' : 'Mulai pemantauan'}</Button>}
+              onClick={() => { setError(''); monitor.mutate({ id: e.id, row_version: e.row_version, enabled: !monitoring }) }}>{monitoring ? 'Stop monitoring' : 'Start monitoring'}</Button>}
           </div>
         </Section>
-        {e.capabilities && <Section title="Kemampuan Redfish" detail="Ditemukan pada uji koneksi terakhir. Data yang sudah terbaca tetap tersimpan.">
-          <dl className="capability-grid section-body" aria-label="Kemampuan Redfish">
+        {e.capabilities && <Section title="Redfish capabilities" detail="Found in the last connection test. Data already read is kept.">
+          <dl className="capability-grid section-body" aria-label="Redfish capabilities">
             {Object.entries(capabilityLabel).map(([k, label]) => <div key={k}><dt>{label}</dt><dd className={e.capabilities?.[k] === 'supported' ? undefined : 'muted'}>{capabilityValue[e.capabilities?.[k] ?? ''] ?? NONE}</dd></div>)}
           </dl>
         </Section>}
-        {manage && <Section title="Hapus konfigurasi BMC">
+        {manage && <Section title="Remove BMC configuration">
           <div className="section-body monitor-panel">
-            <p className="field-hint">Endpoint diarsipkan dan kredensialnya dicabut. Riwayat audit tetap tersimpan.</p>
-            <Button variant="outline" className="danger-text" onClick={() => setDialog('archive')}>Hapus BMC</Button>
+            <p className="field-hint">The endpoint will be archived and its credentials revoked. Audit history is retained.</p>
+            <Button variant="outline" className="danger-text" onClick={() => setDialog('archive')}>Remove BMC</Button>
           </div>
         </Section>}
       </div>

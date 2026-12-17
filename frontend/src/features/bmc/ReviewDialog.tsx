@@ -33,8 +33,8 @@ export function ReviewDialog({ device, endpoint, onClose }: { device: Device; en
   })
   function submit(e: FormEvent) {
     e.preventDefault()
-    if (!uri) { setError('Pilih sistem yang merupakan perangkat ini.'); return }
-    if (!action) { setError('Pilih nomor seri mana yang benar.'); return }
+    if (!uri) { setError('Select the system that is this device.'); return }
+    if (!action) { setError('Select which serial number is correct.'); return }
     setError('')
     review.mutate()
   }
@@ -42,39 +42,39 @@ export function ReviewDialog({ device, endpoint, onClose }: { device: Device; en
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay overlay-wide">
       <DialogHeader>
-        <DialogTitle>Tinjau identitas BMC {endpoint.host}</DialogTitle>
-        <DialogDescription>{check ? matchLabel[check.match] : 'Hasil uji tidak memuat pemeriksaan identitas.'}. Pemantauan baru bisa diaktifkan setelah tinjauan ini.</DialogDescription>
+        <DialogTitle>Review BMC identity for {endpoint.host}</DialogTitle>
+        <DialogDescription>{check ? matchLabel[check.match] : 'The test result has no identity check.'}. Monitoring can be enabled only after this review.</DialogDescription>
       </DialogHeader>
       {!job || !result || systems.length === 0
-        ? <p className="empty">Belum ada hasil uji yang bisa ditinjau. Jalankan uji koneksi dulu.</p>
+        ? <p className="empty">No test result to review yet. Run a connection test first.</p>
         : <form className="auth-form" onSubmit={submit} noValidate>
-          <dl className="facts" aria-label="Perbandingan nomor seri">
-            <div><dt>Nomor seri di inventaris</dt><dd>{inventorySerial ?? NONE}</dd></div>
-            <div><dt>Nomor seri dari BMC</dt><dd>{check?.discovered_serial ?? NONE}</dd></div>
-            <div><dt>Service tag dari BMC</dt><dd>{check?.discovered_service_tag ?? NONE}</dd></div>
+          <dl className="facts" aria-label="Serial number comparison">
+            <div><dt>Inventory serial number</dt><dd>{inventorySerial ?? NONE}</dd></div>
+            <div><dt>BMC serial number</dt><dd>{check?.discovered_serial ?? NONE}</dd></div>
+            <div><dt>BMC service tag</dt><dd>{check?.discovered_service_tag ?? NONE}</dd></div>
           </dl>
           <fieldset className="choice-group">
-            <legend>Sistem yang merupakan {device.name}</legend>
+            <legend>System matching {device.name}</legend>
             {systems.map(s => <label key={s.uri} className="choice">
               <input type="radio" name="bmc-system" value={s.uri} checked={uri === s.uri} onChange={() => setUri(s.uri)} />
-              <span><code>{s.uri}</code><small className="block muted">Seri {s.serial ?? NONE} · service tag {s.service_tag ?? NONE} · {s.model ?? 'model tidak diketahui'}</small></span>
+              <span><code>{s.uri}</code><small className="block muted">Serial {s.serial ?? NONE} · service tag {s.service_tag ?? NONE} · {s.model ?? 'unknown model'}</small></span>
             </label>)}
           </fieldset>
           <fieldset className="choice-group">
-            <legend>Nomor seri yang benar</legend>
+            <legend>Correct serial number</legend>
             <label className="choice">
               <input type="radio" name="bmc-serial" checked={action === 'confirm_inventory'} disabled={!inventorySerial} onChange={() => setAction('confirm_inventory')} />
-              <span>Inventaris benar ({inventorySerial ?? 'belum diisi'})<small className="block muted">BMC tetap dipakai; nomor seri inventaris tidak berubah.</small></span>
+              <span>Inventory is correct ({inventorySerial ?? 'not set'})<small className="block muted">Keep this BMC; the inventory serial number remains unchanged.</small></span>
             </label>
             <label className="choice">
               <input type="radio" name="bmc-serial" checked={action === 'adopt_discovered'} onChange={() => setAction('adopt_discovered')} />
-              <span>Pakai identitas dari BMC<small className="block muted">Nomor seri perangkat diganti dengan service tag atau nomor seri dari BMC dan ditandai terverifikasi.</small></span>
+              <span>Use BMC identity<small className="block muted">Replace the device serial number with the BMC service tag or serial number and mark it as verified.</small></span>
             </label>
           </fieldset>
           <FormError>{error}</FormError>
           <div className="form-actions">
-            <Button type="submit" disabled={review.isPending}>{review.isPending ? 'Menyimpan…' : 'Simpan tinjauan'}</Button>
-            <Button type="button" variant="ghost" onClick={onClose}>Batal</Button>
+            <Button type="submit" disabled={review.isPending}>{review.isPending ? 'Saving…' : 'Save review'}</Button>
+            <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
           </div>
         </form>}
     </DialogContent>

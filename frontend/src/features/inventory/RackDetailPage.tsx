@@ -49,24 +49,24 @@ function ReservationDialog({ rack, onClose }: { rack: Rack; onClose: () => void 
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay">
       <DialogHeader>
-        <DialogTitle>Reservasi unit rack {rack.code}</DialogTitle>
-        <DialogDescription>Menahan unit agar tidak dipakai perangkat lain, misalnya untuk pengadaan yang sudah direncanakan.</DialogDescription>
+        <DialogTitle>Reserve units in rack {rack.code}</DialogTitle>
+        <DialogDescription>Reserve rack units so other devices cannot occupy them, for example for planned purchases.</DialogDescription>
       </DialogHeader>
       <form className="auth-form" onSubmit={submit} noValidate>
         <div className="field-row">
-          <Field label="U awal (U terendah)" inputMode="numeric" value={form.start_u} onChange={set('start_u')} error={errors.start_u} autoFocus />
-          <Field label="Tinggi (U)" inputMode="numeric" value={form.height_u} onChange={set('height_u')} error={errors.height_u} />
+          <Field label="Start U (lowest U)" inputMode="numeric" value={form.start_u} onChange={set('start_u')} error={errors.start_u} autoFocus />
+          <Field label="Height (U)" inputMode="numeric" value={form.height_u} onChange={set('height_u')} error={errors.height_u} />
         </div>
-        <SelectField label="Sisi" value={form.face} onChange={e => setForm({ ...form, face: e.target.value as ReservationFormValues['face'] })}
-          options={[{ value: 'full', label: 'Penuh (depan dan belakang)' }, { value: 'front', label: 'Depan saja' }, { value: 'rear', label: 'Belakang saja' }]} />
-        <TextAreaField label="Alasan" value={form.reason} onChange={set('reason')} error={errors.reason} maxLength={500} />
-        <Field label="Kedaluwarsa (opsional)" type="datetime-local" value={form.expires_at} onChange={set('expires_at')} error={errors.expires_at}
-          hint="Waktu setempat peramban Anda. Kosongkan jika reservasi tidak berbatas waktu." />
+        <SelectField label="Face" value={form.face} onChange={e => setForm({ ...form, face: e.target.value as ReservationFormValues['face'] })}
+          options={[{ value: 'full', label: 'Full (front and rear)' }, { value: 'front', label: 'Front only' }, { value: 'rear', label: 'Rear only' }]} />
+        <TextAreaField label="Reason" value={form.reason} onChange={set('reason')} error={errors.reason} maxLength={500} />
+        <Field label="Expires (optional)" type="datetime-local" value={form.expires_at} onChange={set('expires_at')} error={errors.expires_at}
+          hint="Your browser's local time. Leave blank for a reservation without an expiry." />
         <FormError>{error}</FormError>
         <Conflicts error={failure} />
         <div className="form-actions">
-          <Button type="submit" disabled={create.isPending}>{create.isPending ? 'Menyimpan…' : 'Buat reservasi'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Batal</Button>
+          <Button type="submit" disabled={create.isPending}>{create.isPending ? 'Saving…' : 'Create reservation'}</Button>
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
         </div>
       </form>
     </DialogContent>
@@ -83,18 +83,18 @@ function ReservationsPanel({ rackId, items, canWrite, onCreate }: { rackId: stri
     onError: err => setError(errorText(err))
   })
   const active = items.filter(r => r.status === 'active')
-  return <Section title="Reservasi" detail="Unit yang ditahan dan belum dipakai perangkat.">
+  return <Section title="Reservations" detail="Units held back and not yet occupied by a device.">
     <div className="section-body">
-      {canWrite && <div className="form-actions panel-actions"><Button variant="outline" size="sm" onClick={onCreate}>Tambah reservasi</Button></div>}
+      {canWrite && <div className="form-actions panel-actions"><Button variant="outline" size="sm" onClick={onCreate}>Add reservation</Button></div>}
       <FormError>{error}</FormError>
-      {!active.length ? <p className="empty">Tidak ada reservasi aktif.</p> : <Table aria-label="Reservasi aktif">
-        <TableHeader><TableRow><TableHead>Unit</TableHead><TableHead>Alasan</TableHead><TableHead>Kedaluwarsa</TableHead>{canWrite && <TableHead className="cell-action">Aksi</TableHead>}</TableRow></TableHeader>
+      {!active.length ? <p className="empty">No active reservations.</p> : <Table aria-label="Active reservations">
+        <TableHeader><TableRow><TableHead>Units</TableHead><TableHead>Reason</TableHead><TableHead>Expires</TableHead>{canWrite && <TableHead className="cell-action">Actions</TableHead>}</TableRow></TableHeader>
         <TableBody>{active.map(r => <TableRow key={r.id}>
           <TableCell>{unitRange(r.start_u, r.height_u)}, {faceLabel[r.face]?.split(' ')[0]}</TableCell>
           <TableCell className="wrap">{r.reason}</TableCell>
-          <TableCell>{r.expires_at ? formatTime(r.expires_at, tz) : 'Tanpa batas'}</TableCell>
-          {canWrite && <TableCell className="cell-action"><Button size="sm" variant="ghost" aria-label={`Lepas reservasi ${unitRange(r.start_u, r.height_u)}`}
-            disabled={release.isPending} onClick={() => release.mutate(r.id)}>Lepas reservasi</Button></TableCell>}
+          <TableCell>{r.expires_at ? formatTime(r.expires_at, tz) : 'No expiry'}</TableCell>
+          {canWrite && <TableCell className="cell-action"><Button size="sm" variant="ghost" aria-label={`Release reservation ${unitRange(r.start_u, r.height_u)}`}
+            disabled={release.isPending} onClick={() => release.mutate(r.id)}>Release reservation</Button></TableCell>}
         </TableRow>)}</TableBody>
       </Table>}
     </div>
@@ -103,33 +103,33 @@ function ReservationsPanel({ rackId, items, canWrite, onCreate }: { rackId: stri
 
 /** Why the power value is what it is: coverage, or the reason there is none. */
 function powerNote(allowed: boolean, q: ReturnType<typeof useRackPower>): string {
-  if (!allowed) return 'Anda tidak punya izin melihat pemantauan di site ini.'
-  if (q.isPending) return 'Memuat daya…'
-  if (q.isError) return 'Daya tidak dapat dimuat.'
-  return q.data.group ? coverageText(q.data.group) : 'Belum ada server aktif di rack ini.'
+  if (!allowed) return 'You do not have permission to view monitoring at this site.'
+  if (q.isPending) return 'Loading power…'
+  if (q.isError) return 'Power could not be loaded.'
+  return q.data.group ? coverageText(q.data.group) : 'No active servers in this rack yet.'
 }
 
 function RackPowerTab({ rack, allowed }: { rack: Rack; allowed: boolean }) {
   const power = useRackPower(rack, allowed)
   const group = power.data?.group ?? undefined
   return <div className="stack">
-    <Section title="Daya" detail="Daya terpantau hanya menjumlahkan server; switch dan PDU tidak termasuk.">
+    <Section title="Power" detail="Monitored power totals servers only; switches and PDUs are excluded.">
       <dl className="facts section-body">
-        <div><dt>Arus terpantau</dt><dd>{ampsText(group?.amps)}</dd></div>
-        <div><dt>Batas arus (manual)</dt><dd>{ampsText(rack.rated_current_a)}{group?.amps != null && <LimitNote amps={group.amps} limit={rack.rated_current_a} />}</dd></div>
-        <div><dt>Daya terpantau</dt><dd>{wattsText(group?.watts)}</dd></div>
+        <div><dt>Monitored current</dt><dd>{ampsText(group?.amps)}</dd></div>
+        <div><dt>Current limit (manual)</dt><dd>{ampsText(rack.rated_current_a)}{group?.amps != null && <LimitNote amps={group.amps} limit={rack.rated_current_a} />}</dd></div>
+        <div><dt>Monitored power</dt><dd>{wattsText(group?.watts)}</dd></div>
         {rack.rated_power_w !== null && <div><dt>Rating (manual)</dt><dd>{`${rack.rated_power_w} W`}</dd></div>}
       </dl>
-      <p className="field-hint section-body">{powerNote(allowed, power)}{allowed && power.isSuccess ? '.' : ''} {group && `${ampsCoverage(group)}.`} Arus adalah hasil pengukuran BMC, bukan hitungan dari watt. Batas arus diisi manual dan bukan hasil pengukuran.</p>
+      <p className="field-hint section-body">{powerNote(allowed, power)}{allowed && power.isSuccess ? '.' : ''} {group && `${ampsCoverage(group)}.`} Current is measured by the BMC, not calculated from watts. The current limit is entered manually, not measured.</p>
     </Section>
     {allowed && <>
-      <PowerHistory rackId={rack.id} current={group} title="Riwayat daya rack" link={false} />
+      <PowerHistory rackId={rack.id} current={group} title="Rack power history" link={false} />
       <EnergyUsage rack={rack} />
     </>}
   </div>
 }
 
-const percent = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 })
+const percent = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 })
 
 function RackMetrics({ data, allowed }: { data: RackElevation; allowed: boolean }) {
   const { rack, placements, free_u } = data
@@ -138,13 +138,13 @@ function RackMetrics({ data, allowed }: { data: RackElevation; allowed: boolean 
   const measured = group != null && group.amps !== null
   const share = rack.used_u / rack.height_u * 100
   const byState = Object.entries(lifecycleLabel).map(([k, label]) => [placements.filter(p => p.lifecycle === k).length, label.toLowerCase()] as const).filter(([n]) => n > 0)
-  return <Card className="stats" role="group" aria-label="Ringkasan rack">
-    <div className="stat"><span className="stat-label">Okupansi rack</span><strong>{percent.format(share)}%</strong>
+  return <Card className="stats" role="group" aria-label="Rack summary">
+    <div className="stat"><span className="stat-label">Rack occupancy</span><strong>{percent.format(share)}%</strong>
       <span className="rack-meter" aria-hidden="true"><i className={share >= 90 ? 'warning' : undefined} style={{ width: `${Math.min(100, share)}%` }} /></span>
-      <span className="stat-foot">{rack.used_u} dari {rack.height_u} U terisi</span></div>
-    <div className="stat"><span className="stat-label">Ruang tersedia</span><strong>{free_u} U</strong><span className="stat-foot">Bebas di kedua sisi</span><span className="stat-foot">{rack.reserved_u} U dipesan</span></div>
-    <div className="stat"><span className="stat-label">Perangkat</span><strong>{placements.length}</strong><span className="stat-foot">{byState.map(([n, l]) => `${n} ${l}`).join(' · ') || 'Belum ada perangkat'}</span></div>
-    <div className="stat"><span className="stat-label">{measured ? 'Arus terpantau' : 'Daya terpantau'}</span><strong>{measured ? ampsText(group.amps) : wattsText(group?.watts)}</strong>
+      <span className="stat-foot">{rack.used_u} of {rack.height_u} U occupied</span></div>
+    <div className="stat"><span className="stat-label">Available space</span><strong>{free_u} U</strong><span className="stat-foot">Free on both faces</span><span className="stat-foot">{rack.reserved_u} U reserved</span></div>
+    <div className="stat"><span className="stat-label">Devices</span><strong>{placements.length}</strong><span className="stat-foot">{byState.map(([n, l]) => `${n} ${l}`).join(' · ') || 'No devices yet'}</span></div>
+    <div className="stat"><span className="stat-label">{measured ? 'Monitored current' : 'Monitored power'}</span><strong>{measured ? ampsText(group.amps) : wattsText(group?.watts)}</strong>
       <span className="stat-foot">{measured && `${wattsText(group.watts)} · `}{powerNote(allowed, power)}</span>
       {measured && <LimitNote amps={group.amps} limit={rack.rated_current_a} />}{group && group.fresh > 0 && <span className="stat-foot">{ampsCoverage(group)}</span>}</div>
   </Card>
@@ -169,8 +169,8 @@ export function RackDetailPage() {
     enabled: tab === 'history'
   })
 
-  if (elevation.isPending) return <p className="empty" role="status">Memuat rack…</p>
-  if (elevation.isError) return <div className="empty" role="alert">{errorText(elevation.error)} <Link to="/infrastructure/racks">Kembali ke daftar rack</Link></div>
+  if (elevation.isPending) return <p className="empty" role="status">Loading rack…</p>
+  if (elevation.isError) return <div className="empty" role="alert">{errorText(elevation.error)} <Link to="/infrastructure/racks">Back to racks</Link></div>
   const data = elevation.data
   const rack = data.rack
   const writable = perm.can('inventory.write', rack.site_id)
@@ -182,25 +182,25 @@ export function RackDetailPage() {
     <div className="page-header">
       <div>
         <h1>Rack {rack.code}</h1>
-        <p><span>{rack.name} · ruangan {rack.room_code} · {rack.height_u} U</span>{rack.status === 'archived' && <Status tone="unknown">Diarsipkan</Status>}</p>
+        <p><span>{rack.name} · Room {rack.room_code} · {rack.height_u} U</span>{rack.status === 'archived' && <Status tone="unknown">Archived</Status>}</p>
       </div>
       {writable && <div className="form-actions">
-        <Button variant="outline" onClick={() => setEditing(true)}>Ubah rack</Button>
-        {usable && <Button onClick={() => setPlacing(true)}>Pasang perangkat</Button>}
+        <Button variant="outline" onClick={() => setEditing(true)}>Edit rack</Button>
+        {usable && <Button onClick={() => setPlacing(true)}>Install device</Button>}
       </div>}
     </div>
     <RackMetrics data={data} allowed={monitor} />
     <Tabs value={tab} onValueChange={v => setParams(v === 'overview' ? {} : { tab: v }, { replace: true })}>
-      <TabsList variant="line" className="tabs-line" aria-label="Bagian rack">
-        <TabsTrigger value="overview">Ringkasan</TabsTrigger>
-        <TabsTrigger value="reservations">Reservasi{reserved > 0 && ` (${reserved})`}</TabsTrigger>
-        <TabsTrigger value="history">Riwayat penempatan</TabsTrigger>
-        <TabsTrigger value="power">Daya & energi</TabsTrigger>
+      <TabsList variant="line" className="tabs-line" aria-label="Rack sections">
+        <TabsTrigger value="overview">Summary</TabsTrigger>
+        <TabsTrigger value="reservations">Reservations{reserved > 0 && ` (${reserved})`}</TabsTrigger>
+        <TabsTrigger value="history">Placement history</TabsTrigger>
+        <TabsTrigger value="power">Power & energy</TabsTrigger>
       </TabsList>
       <TabsContent value="overview"><RackExplorer key={rack.id} data={data} canWrite={usable} /></TabsContent>
       <TabsContent value="reservations"><ReservationsPanel rackId={rack.id} items={data.reservations} canWrite={usable} onCreate={() => setReserving(true)} /></TabsContent>
-      <TabsContent value="history"><Section title="Riwayat penempatan" detail="Pemasangan, pemindahan, dan pelepasan yang menyentuh rack ini, terbaru dulu.">
-        <HistoryTable query={history} label="Riwayat penempatan rack" showDevice />
+      <TabsContent value="history"><Section title="Placement history" detail="Installations, moves, and releases involving this rack, newest first.">
+        <HistoryTable query={history} label="Rack placement history" showDevice />
       </Section></TabsContent>
       <TabsContent value="power"><RackPowerTab rack={rack} allowed={monitor} /></TabsContent>
     </Tabs>

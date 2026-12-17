@@ -15,16 +15,16 @@ export function RackAmps({ siteId }: { siteId?: string }) {
   const power = useQuery({ queryKey: ['power', 'overview', siteId ?? ''], queryFn: () => api.monitoringPower({ site_id: siteId }), refetchInterval: MONITOR_REFRESH_MS })
   const siteCode = new Map((sites.data ?? []).map(s => [s.id, s.code]))
   const racks = sortRacksByAmps(power.data?.racks ?? [])
-  return <Section title="Ampere per rack" detail="Arus input terukur dari BMC. Server tanpa data arus tidak dihitung." to="/infrastructure/racks" action="Semua rack">
-    <QueryState query={power} what="arus rack" isEmpty={racks.length === 0} emptyText="Belum ada server di rack.">
-      <div className="table-scroll"><Table aria-label="Ampere per rack">
-        <TableHeader><TableRow><TableHead>Rack</TableHead><TableHead>Arus</TableHead><TableHead>Server terbaca</TableHead><TableHead>Issue</TableHead></TableRow></TableHeader>
+  return <Section title="Current by rack" detail="Measured BMC input current. Servers without current readings are excluded." to="/infrastructure/racks" action="All racks">
+    <QueryState query={power} what="rack current" isEmpty={racks.length === 0} emptyText="No servers in racks yet.">
+      <div className="table-scroll"><Table aria-label="Current by rack">
+        <TableHeader><TableRow><TableHead>Rack</TableHead><TableHead>Current</TableHead><TableHead>Servers reporting</TableHead><TableHead>Issues</TableHead></TableRow></TableHeader>
         <TableBody>{racks.map(r => <TableRow key={r.id}>
           <TableCell><Link className="device-link" to={`/infrastructure/racks/${r.id}`}><strong className="mono">{r.name}</strong></Link>
             {siteCode.has(r.site_id) && <small className="block muted">{siteCode.get(r.site_id)}</small>}</TableCell>
           <TableCell><span className="mono">{ampsText(r.amps)}</span><LimitNote amps={r.amps} limit={r.rated_current_a} /></TableCell>
           <TableCell>{readText(r)}</TableCell>
-          <TableCell>{r.open_alerts > 0 ? <Status tone="critical">{r.open_alerts} issue</Status> : <Status tone="healthy">Tidak ada</Status>}</TableCell>
+          <TableCell>{r.open_alerts > 0 ? <Status tone="critical">{r.open_alerts} {r.open_alerts === 1 ? 'issue' : 'issues'}</Status> : <Status tone="healthy">None</Status>}</TableCell>
         </TableRow>)}</TableBody>
       </Table></div>
     </QueryState>

@@ -24,7 +24,7 @@ function Brand() {
 function SidebarLinks({ onNavigate }: { onNavigate?: () => void }) {
   const { data: me } = useSession()
   const show = visible(me)
-  return <nav aria-label="Navigasi utama" className="nav">
+  return <nav aria-label="Main navigation" className="nav">
     {navigation.map(group => ({ ...group, items: group.items.filter(i => !i.hidden && show(i)) })).filter(g => g.items.length > 0).map(group => <section className="nav-group" key={group.label}>
       {group.label !== 'Workspace' && <h2>{group.label}</h2>}
       {group.items.map(({ label, to, icon: Icon }) =>
@@ -57,8 +57,8 @@ function SidebarAccount({ onNavigate }: { onNavigate?: () => void }) {
 
   return <div className="sidebar-account" onKeyDown={e => { if (e.key === 'Escape') setOpen(false) }}>
     {open && <div className="account-menu" id="account-menu">
-      <Button variant="ghost" asChild className="account-link"><Link to="/settings/account" onClick={() => { setOpen(false); onNavigate?.() }}><UserRound />Akun saya</Link></Button>
-      <Button variant="ghost" className="account-link" onClick={() => void logout()} disabled={busy}><LogOut />{busy ? 'Keluar…' : 'Keluar'}</Button>
+      <Button variant="ghost" asChild className="account-link"><Link to="/settings/account" onClick={() => { setOpen(false); onNavigate?.() }}><UserRound />My Account</Link></Button>
+      <Button variant="ghost" className="account-link" onClick={() => void logout()} disabled={busy}><LogOut />{busy ? 'Signing out…' : 'Sign out'}</Button>
     </div>}
     <Button variant="ghost" className="account" aria-expanded={open} aria-controls="account-menu" onClick={() => setOpen(!open)}>
       <span className="avatar" aria-hidden="true">{initials(me.user.display_name)}</span>
@@ -77,12 +77,12 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
   const matches = navItems.filter(item => item.label.toLowerCase().includes(needle) || item.to.includes(needle)).slice(0, 8)
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay overlay-search" aria-describedby={undefined}>
-      <DialogHeader><DialogTitle>Cari di workspace</DialogTitle></DialogHeader>
+      <DialogHeader><DialogTitle>Search workspace</DialogTitle></DialogHeader>
       <Input type="search" value={query} onChange={e => setQuery(e.target.value)}
-        placeholder="Cari menu…" aria-label="Cari menu" autoFocus />
+        placeholder="Search menus…" aria-label="Search menus" autoFocus />
       <ul className="search-results">{matches.map(item =>
         <li key={item.to}><Link to={item.to} onClick={onClose}><span>{item.label}</span><small>Menu</small></Link></li>)}</ul>
-      {!matches.length && <p className="empty">Tidak ada menu yang cocok.</p>}
+      {!matches.length && <p className="empty">No matching menu items.</p>}
     </DialogContent>
   </Dialog>
 }
@@ -90,7 +90,7 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
 function MobileNavDialog({ onClose }: { onClose: () => void }) {
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay overlay-navigation" aria-describedby={undefined}>
-      <DialogHeader><DialogTitle>Navigasi</DialogTitle></DialogHeader>
+      <DialogHeader><DialogTitle>Navigation</DialogTitle></DialogHeader>
       <div className="mobile-nav"><SidebarLinks onNavigate={onClose} /><SidebarAccount onNavigate={onClose} /></div>
     </DialogContent>
   </Dialog>
@@ -103,7 +103,7 @@ export function AppShell() {
   useLiveEvents(can(me, 'monitoring.read'))
   const [overlay, setOverlay] = useState<null | 'search' | 'navigation'>(null)
   const current = findNavItem(pathname)
-  const title = current?.label ?? 'Halaman tidak tersedia'
+  const title = current?.label ?? 'Page unavailable'
 
   useEffect(() => {
     document.title = `${title} · Invenio - DCIM For Good People`
@@ -121,7 +121,7 @@ export function AppShell() {
   }, [])
 
   return <>
-    <a href="#main" className="skip">Langsung ke konten</a>
+    <a href="#main" className="skip">Skip to content</a>
     <div className="workspace">
       <aside className="sidebar">
         <div className="sidebar-brand"><Brand /></div>
@@ -131,14 +131,14 @@ export function AppShell() {
       <div className="workspace-body">
         <header className="topbar">
           <div className="breadcrumbs">
-            <Button variant="ghost" size="icon-sm" className="mobile-menu" aria-label="Buka navigasi" onClick={() => setOverlay('navigation')}><Menu /></Button>
+            <Button variant="ghost" size="icon-sm" className="mobile-menu" aria-label="Open navigation" onClick={() => setOverlay('navigation')}><Menu /></Button>
             <span>Workspace</span><ChevronRight /><strong>{title}</strong>
           </div>
           <div className="top-actions">
-            <Button variant="outline" className="search-button" aria-label="Cari menu" onClick={() => setOverlay('search')}>
-              <Search /><span>Cari di workspace</span><kbd>Ctrl K</kbd>
+            <Button variant="outline" className="search-button" aria-label="Search menus" onClick={() => setOverlay('search')}>
+              <Search /><span>Search workspace</span><kbd>Ctrl K</kbd>
             </Button>
-            <Button variant="ghost" size="icon-sm" aria-label={theme === 'dark' ? 'Gunakan tema terang' : 'Gunakan tema gelap'} onClick={toggle}>
+            <Button variant="ghost" size="icon-sm" aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} onClick={toggle}>
               {theme === 'dark' ? <Sun /> : <Moon />}
             </Button>
           </div>

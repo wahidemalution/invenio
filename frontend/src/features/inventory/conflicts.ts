@@ -1,4 +1,4 @@
-import { faceLabel } from './elevation'
+import { faceWords } from './elevation'
 
 export interface PlacementConflict {
   face: string
@@ -31,8 +31,7 @@ export function parseConflicts(details: Record<string, unknown> | undefined): Pl
 
 /** One readable line per conflict: which units, which face, and what holds them. */
 export function conflictText(c: PlacementConflict): string {
-  const units = c.start_u === c.end_u ? `U${c.start_u}` : `U${c.start_u} sampai U${c.end_u}`
-  const who = c.device_name ? `perangkat ${c.device_name}` : c.reservation_reason ? `reservasi "${c.reservation_reason}"` : 'penghuni yang tidak diketahui'
-  const face = (faceLabel[c.face] ?? c.face).toLowerCase()
-  return `${units}, sisi ${face}: dipakai oleh ${who}`
+  const units = c.start_u === c.end_u ? `U${c.start_u}` : `U${c.start_u} to U${c.end_u}`
+  const who = c.device_name ? `device ${c.device_name}` : c.reservation_reason ? `reservation "${c.reservation_reason}"` : 'unknown occupant'
+  return `${units}, ${faceWords(c.face)}: occupied by ${who}`
 }

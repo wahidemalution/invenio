@@ -107,14 +107,14 @@ async function send<T>(method: string, path: string, init?: { body?: unknown; ra
       body: init?.form ?? (init?.rawText !== undefined ? init.rawText : init?.body === undefined ? undefined : JSON.stringify(init.body))
     })
   } catch {
-    throw new ApiError(0, 'network_error', 'Server tidak dapat dihubungi.')
+    throw new ApiError(0, 'network_error', 'Unable to reach the server.')
   }
   if (res.status === 204) return undefined as T
   const body: unknown = await res.json().catch(() => null)
   if (res.ok || init?.allowStatus?.includes(res.status)) return body as T
   const err = (body as ErrorBody | null)?.error
   const field = typeof err?.details?.field === 'string' ? err.details.field : undefined
-  throw new ApiError(res.status, err?.code ?? 'http_error', err?.message ?? `Permintaan gagal (HTTP ${res.status}).`, err?.request_id, field, err?.details)
+  throw new ApiError(res.status, err?.code ?? 'http_error', err?.message ?? `Request failed (HTTP ${res.status}).`, err?.request_id, field, err?.details)
 }
 
 export function getJSON<T>(path: string, init?: { signal?: AbortSignal; allowStatus?: number[] }): Promise<T> {

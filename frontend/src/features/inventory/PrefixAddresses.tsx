@@ -16,24 +16,24 @@ export function PrefixAddresses({ prefix, writable }: { prefix: Prefix; writable
   const items = list.data?.items ?? []
   return <div className="prefix-addresses">
     <div className="section-actions">
-      <h4>IP terpakai</h4>
-      {writable && <Button size="sm" variant="outline" aria-label={`Tambah IP ke ${prefix.network}`} onClick={() => setDialog({})}>Tambah IP</Button>}
+      <h4>IPs used</h4>
+      {writable && <Button size="sm" variant="outline" aria-label={`Add IP to ${prefix.network}`} onClick={() => setDialog({})}>Add IP</Button>}
     </div>
-    <QueryState query={list} what="alamat" isEmpty={items.length === 0} emptyText="Belum ada IP yang dicatat di jaringan ini.">
-      <div className="table-scroll"><Table aria-label={`IP terpakai di ${prefix.network}`}>
-        <TableHeader><TableRow><TableHead>IP</TableHead><TableHead>Perangkat</TableHead><TableHead>Status</TableHead><TableHead>Deskripsi</TableHead>
-          {writable && <TableHead className="cell-action">Aksi</TableHead>}</TableRow></TableHeader>
+    <QueryState query={list} what="addresses" isEmpty={items.length === 0} emptyText="No IPs recorded in this network yet.">
+      <div className="table-scroll"><Table aria-label={`IPs used in ${prefix.network}`}>
+        <TableHeader><TableRow><TableHead>IP</TableHead><TableHead>Device</TableHead><TableHead>Status</TableHead><TableHead>Description</TableHead>
+          {writable && <TableHead className="cell-action">Actions</TableHead>}</TableRow></TableHeader>
         <TableBody>{items.map(a => <TableRow key={a.id}>
           <TableCell className="mono">{a.address}</TableCell>
           <TableCell>{a.device_id
             ? <><Link className="device-link" to={`/infrastructure/devices/${a.device_id}`}>{a.device_name}</Link>{a.interface_name && <small className="block muted">{a.interface_name}</small>}</>
-            : <span className="muted">Belum dipakai perangkat</span>}</TableCell>
+            : <span className="muted">Not assigned to a device</span>}</TableCell>
           <TableCell><Status tone={ipamStatusTone[a.status]}>{ipamStatusLabel[a.status]}</Status></TableCell>
           <TableCell className="wrap">{orNone(a.description)}</TableCell>
-          {writable && <TableCell className="cell-action"><Button size="sm" variant="ghost" aria-label={`Ubah ${a.address}`} onClick={() => setDialog({ address: a })}>Ubah</Button></TableCell>}
+          {writable && <TableCell className="cell-action"><Button size="sm" variant="ghost" aria-label={`Edit ${a.address}`} onClick={() => setDialog({ address: a })}>Edit</Button></TableCell>}
         </TableRow>)}</TableBody>
       </Table></div>
-      {list.data?.next_cursor && <p className="field-hint"><Link to={`/ipam/addresses?prefix_id=${prefix.id}`}>Lihat semua IP di {prefix.network}</Link></p>}
+      {list.data?.next_cursor && <p className="field-hint"><Link to={`/ipam/addresses?prefix_id=${prefix.id}`}>View all IPs in {prefix.network}</Link></p>}
     </QueryState>
     {dialog && <AddressDialog address={dialog.address} siteId={prefix.site_id ?? undefined} onClose={() => setDialog(null)} />}
   </div>

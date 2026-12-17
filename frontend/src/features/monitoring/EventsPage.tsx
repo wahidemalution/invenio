@@ -12,7 +12,7 @@ import { formatTime, useDisplayTimezone } from '@/lib/time'
 import { healthView, MONITOR_REFRESH_MS } from './monitoring'
 
 const severities = [
-  { value: 'critical', label: 'Kritis' }, { value: 'warning', label: 'Peringatan' }, { value: 'ok', label: 'Sehat' }, { value: 'unknown', label: 'Tidak diketahui' }
+  { value: 'critical', label: 'Critical' }, { value: 'warning', label: 'Warning' }, { value: 'ok', label: 'Healthy' }, { value: 'unknown', label: 'Unknown' }
 ]
 
 /** Monitoring → Event Log: hardware event-log entries from every BMC the user may monitor. */
@@ -33,19 +33,19 @@ export function EventsPage() {
   const siteOptions = (sites.data ?? []).filter(s => perm.can('monitoring.read', s.id)).map(s => ({ value: s.id, label: `${s.code} · ${s.name}` }))
   return <>
     <div className="page-header">
-      <div><h1>Event Log</h1><p><span>Entri log sistem dari BMC, terbaru di atas. Entri yang sama tidak dicatat dua kali.</span></p></div>
+      <div><h1>Event Log</h1><p><span>BMC system log entries, newest first. Duplicate entries are not recorded.</span></p></div>
     </div>
     <div className="stack">
-      <Section title="Event perangkat keras">
+      <Section title="Hardware events">
         <div>
           <div className="filter-bar">
-            {siteOptions.length > 1 && <SelectField label="Site" value={site} onChange={e => setSite(e.target.value)} options={siteOptions} placeholder="Semua site" />}
-            <SelectField label="Tingkat" value={severity} onChange={e => setSeverity(e.target.value)} options={severities} placeholder="Semua tingkat" />
+            {siteOptions.length > 1 && <SelectField label="Site" value={site} onChange={e => setSite(e.target.value)} options={siteOptions} placeholder="All sites" />}
+            <SelectField label="Severity" value={severity} onChange={e => setSeverity(e.target.value)} options={severities} placeholder="All severities" />
           </div>
-          <QueryState query={events} what="event" isEmpty={items.length === 0}
-            emptyText={severity ? 'Tidak ada event dengan tingkat ini.' : 'Belum ada event dari BMC yang dipantau.'}>
-            <div className="table-scroll"><Table aria-label="Event perangkat keras">
-              <TableHeader><TableRow><TableHead>Waktu kejadian</TableHead><TableHead>Perangkat</TableHead><TableHead>Tingkat</TableHead><TableHead>Pesan</TableHead><TableHead>Diterima</TableHead></TableRow></TableHeader>
+          <QueryState query={events} what="events" isEmpty={items.length === 0}
+            emptyText={severity ? 'No events with this severity.' : 'No events from monitored BMCs yet.'}>
+            <div className="table-scroll"><Table aria-label="Hardware events">
+              <TableHeader><TableRow><TableHead>Event time</TableHead><TableHead>Device</TableHead><TableHead>Severity</TableHead><TableHead>Message</TableHead><TableHead>Received</TableHead></TableRow></TableHeader>
               <TableBody>{items.map(e => {
                 const s = healthView(e.severity)
                 return <TableRow key={e.id}>
@@ -58,7 +58,7 @@ export function EventsPage() {
               })}</TableBody>
             </Table></div>
             {events.hasNextPage && <div className="form-actions"><Button variant="outline" disabled={events.isFetchingNextPage} onClick={() => void events.fetchNextPage()}>
-              {events.isFetchingNextPage ? 'Memuat…' : 'Muat lebih banyak'}</Button></div>}
+              {events.isFetchingNextPage ? 'Loading…' : 'Load more'}</Button></div>}
           </QueryState>
         </div>
       </Section>

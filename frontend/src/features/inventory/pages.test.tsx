@@ -32,9 +32,9 @@ function renderAt(path: string) {
   render(<QueryClientProvider client={client}><RouterProvider router={createMemoryRouter(routes, { initialEntries: [path] })} /></QueryClientProvider>)
 }
 
-const site = { id: 's1', code: 'DC1', name: 'Data Center Satu', timezone: 'Asia/Jakarta', address: null, status: 'active', allow_half_depth: true, row_version: 1, created_at: '2026-12-01T00:00:00Z' }
+const site = { id: 's1', code: 'DC1', name: 'Data Center One', timezone: 'Asia/Jakarta', address: null, status: 'active', allow_half_depth: true, row_version: 1, created_at: '2026-12-01T00:00:00Z' }
 const rack = {
-  id: 'k1', site_id: 's1', room_id: 'r1', room_code: 'R1', room_name: 'Ruang Server', code: 'A01', name: 'Rack A01', height_u: 42, rated_power_w: null, rated_current_a: null as number | null,
+  id: 'k1', site_id: 's1', room_id: 'r1', room_code: 'R1', room_name: 'Server Room', code: 'A01', name: 'Rack A01', height_u: 42, rated_power_w: null, rated_current_a: null as number | null,
   width_mm: null, depth_mm: null, numbering: 'bottom_up', status: 'active', row_version: 1, used_u: 10, reserved_u: 4, device_count: 3, created_at: '2026-12-01T00:00:00Z'
 }
 
@@ -44,20 +44,20 @@ describe('sites page', () => {
   it('hides create and edit controls for a read-only user', async () => {
     mockApi(readOnly, { '/api/v1/sites': { items: [site], next_cursor: null }, '/api/v1/rooms': { items: [], next_cursor: null } })
     renderAt('/infrastructure/sites')
-    expect(await screen.findByRole('heading', { level: 2, name: 'DC1 · Data Center Satu' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Tambah site' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Ubah site/ })).not.toBeInTheDocument()
-    expect(await screen.findByText('Belum ada ruangan di site ini.')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 2, name: 'DC1 · Data Center One' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add site' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Edit site/ })).not.toBeInTheDocument()
+    expect(await screen.findByText('No rooms at this site yet.')).toBeInTheDocument()
   })
   it('offers create, edit and room actions to a writer', async () => {
-    mockApi(writer, { '/api/v1/sites': { items: [site], next_cursor: null }, '/api/v1/rooms': { items: [{ id: 'r1', site_id: 's1', code: 'R1', name: 'Ruang Server', row_version: 1, created_at: '2026-12-01T00:00:00Z' }], next_cursor: null } })
+    mockApi(writer, { '/api/v1/sites': { items: [site], next_cursor: null }, '/api/v1/rooms': { items: [{ id: 'r1', site_id: 's1', code: 'R1', name: 'Server Room', row_version: 1, created_at: '2026-12-01T00:00:00Z' }], next_cursor: null } })
     renderAt('/infrastructure/sites')
-    expect(await screen.findByRole('button', { name: 'Tambah site' })).toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: 'Ubah nama ruangan R1' })).toBeInTheDocument()
-    await userEvent.click(await screen.findByRole('button', { name: 'Ubah site DC1' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Ubah site DC1' })
-    expect(within(dialog).getByLabelText('Izinkan perangkat setengah kedalaman')).toBeChecked()
-    expect(within(dialog).getByRole('button', { name: 'Simpan perubahan' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Add site' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Rename room R1' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit site DC1' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Edit site DC1' })
+    expect(within(dialog).getByLabelText('Allow half-depth devices')).toBeChecked()
+    expect(within(dialog).getByRole('button', { name: 'Save changes' })).toBeInTheDocument()
   })
 })
 
@@ -69,8 +69,8 @@ describe('moving between the user page and the sites page', () => {
       '/api/v1/users/u2': user, '/api/v1/roles': { items: [{ key: 'inventory_admin', name: 'Inventory admin' }] }
     })
     const loaded = (path: string) => path === '/infrastructure/sites'
-      ? screen.findByRole('heading', { level: 2, name: 'DC1 · Data Center Satu' })
-      : screen.findByRole('option', { name: 'DC1 · Data Center Satu' })
+      ? screen.findByRole('heading', { level: 2, name: 'DC1 · Data Center One' })
+      : screen.findByRole('option', { name: 'DC1 · Data Center One' })
     const router = createMemoryRouter(routes, { initialEntries: [from] })
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={router} /></QueryClientProvider>)
     expect(await loaded(from)).toBeInTheDocument()
@@ -85,14 +85,14 @@ describe('racks page', () => {
       '/api/v1/racks': { items: [rack], next_cursor: null }, '/api/v1/sites': { items: [site], next_cursor: null }, '/api/v1/rooms': { items: [], next_cursor: null }
     })
     renderAt('/infrastructure/racks')
-    const table = await screen.findByRole('table', { name: 'Daftar rack' })
-    expect(within(table).getByText(/Terpakai 10 U · Dipesan 4 U · Bebas 28 U/)).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: 'Arus' })).toBeInTheDocument()
-    expect(within(table).getByText('Batas belum diisi')).toBeInTheDocument()
+    const table = await screen.findByRole('table', { name: 'Racks' })
+    expect(within(table).getByText(/Used 10 U · Reserved 4 U · Free 28 U/)).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: 'Current' })).toBeInTheDocument()
+    expect(within(table).getByText('No limit set')).toBeInTheDocument()
     expect(within(table).queryByText('0 A')).not.toBeInTheDocument()
     // Rack codes repeat across datacenters, so each row names its site.
     expect(within(table).getByText('DC1 · R1')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Tambah rack' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add rack' })).not.toBeInTheDocument()
   })
   it('lists the measured ampere of each rack against its limit (ADR-0014 amendment)', async () => {
     const group = { id: 'k1', name: 'Rack A01', site_id: 's1', watts: 1500, fresh: 2, monitored: 2, total: 3, amps: 13.2, amps_fresh: 2, open_alerts: 0, rated_current_a: 16 }
@@ -102,19 +102,19 @@ describe('racks page', () => {
       '/api/v1/monitoring/power': { total: { ...group, id: null }, sites: [], racks: [group], devices: null }
     })
     renderAt('/infrastructure/racks')
-    const table = await screen.findByRole('table', { name: 'Daftar rack' })
+    const table = await screen.findByRole('table', { name: 'Racks' })
     const [first, second] = within(table).getAllByRole('row').slice(1)
-    expect(await within(first!).findByText('13,2 A')).toBeInTheDocument()
-    expect(within(first!).getByText('83% dari 16 A').closest('.status')).toHaveClass('status-warning')
-    expect(within(first!).getByText('2 dari 3 server terbaca')).toBeInTheDocument()
+    expect(await within(first!).findByText('13.2 A')).toBeInTheDocument()
+    expect(within(first!).getByText('83% of 16 A').closest('.status')).toHaveClass('status-warning')
+    expect(within(first!).getByText('2 of 3 servers reporting')).toBeInTheDocument()
     expect(within(second!).getByText('—')).toBeInTheDocument()
-    expect(within(second!).getByText('Batas 32 A')).toBeInTheDocument()
+    expect(within(second!).getByText('Limit 32 A')).toBeInTheDocument()
   })
   it('creates a rack with an ampere limit and asks no watts', async () => {
     const created: unknown[] = []
     mockApi(writer, {
       '/api/v1/racks': { items: [], next_cursor: null }, '/api/v1/sites': { items: [site], next_cursor: null },
-      '/api/v1/rooms': { items: [{ id: 'r1', site_id: 's1', code: 'R1', name: 'Ruang Server', row_version: 1, created_at: '2026-12-01T00:00:00Z' }], next_cursor: null }
+      '/api/v1/rooms': { items: [{ id: 'r1', site_id: 's1', code: 'R1', name: 'Server Room', row_version: 1, created_at: '2026-12-01T00:00:00Z' }], next_cursor: null }
     })
     const base = vi.mocked(fetch).getMockImplementation()!
     vi.mocked(fetch).mockImplementation(async (input, init) => {
@@ -126,14 +126,14 @@ describe('racks page', () => {
     })
     renderAt('/infrastructure/racks')
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Tambah rack' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Tambah rack' })
-    expect(within(dialog).queryByLabelText(/Rating daya/)).not.toBeInTheDocument()
-    await user.selectOptions(within(dialog).getByLabelText('Ruangan'), 'r1')
-    await user.type(within(dialog).getByLabelText('Kode rack'), 'a09')
-    await user.type(within(dialog).getByLabelText('Nama rack'), 'Rack A09')
-    await user.type(within(dialog).getByLabelText('Batas arus (A)'), '16,5')
-    await user.click(within(dialog).getByRole('button', { name: 'Buat rack' }))
+    await user.click(await screen.findByRole('button', { name: 'Add rack' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add rack' })
+    expect(within(dialog).queryByLabelText(/Power rating|Rating/)).not.toBeInTheDocument()
+    await user.selectOptions(within(dialog).getByLabelText('Room'), 'r1')
+    await user.type(within(dialog).getByLabelText('Rack code'), 'a09')
+    await user.type(within(dialog).getByLabelText('Rack name'), 'Rack A09')
+    await user.type(within(dialog).getByLabelText('Current limit (A)'), '16.5')
+    await user.click(within(dialog).getByRole('button', { name: 'Create rack' }))
     await waitFor(() => expect(created).toHaveLength(1))
     expect(created[0]).toMatchObject({ code: 'A09', rated_current_a: 16.5 })
     expect(created[0]).not.toHaveProperty('rated_power_w')
@@ -141,7 +141,7 @@ describe('racks page', () => {
   it('shows an empty state for a filter with no racks', async () => {
     mockApi(readOnly, { '/api/v1/racks': { items: [], next_cursor: null }, '/api/v1/sites': { items: [], next_cursor: null }, '/api/v1/rooms': { items: [], next_cursor: null } })
     renderAt('/infrastructure/racks')
-    expect(await screen.findByText('Tidak ada rack yang cocok dengan filter ini.')).toBeInTheDocument()
+    expect(await screen.findByText('No racks match your filters.')).toBeInTheDocument()
   })
 })
 
@@ -150,26 +150,26 @@ describe('rack detail', () => {
     mockApi(readOnly, {
       '/api/v1/racks/k1/elevation': {
         rack: { ...rack, rated_power_w: 8000, rated_current_a: 16 },
-        placements: [{ placement_id: 'p1', device_id: 'd1', device_name: 'srv-01', lifecycle: 'active', asset_tag: null, manufacturer_name: 'Contoh', type_model: 'M1', category: 'server', start_u: 10, height_u: 2, face: 'full' }],
-        reservations: [], non_rack_devices: [{ device_id: 'd2', device_name: 'pdu-kiri', lifecycle: 'active', mounting_note: 'Vertikal sisi kiri', type_model: 'PDU1', category: 'pdu', manufacturer_name: 'Contoh' }], free_u: 30
+        placements: [{ placement_id: 'p1', device_id: 'd1', device_name: 'srv-01', lifecycle: 'active', asset_tag: null, manufacturer_name: 'Example', type_model: 'M1', category: 'server', start_u: 10, height_u: 2, face: 'full' }],
+        reservations: [], non_rack_devices: [{ device_id: 'd2', device_name: 'pdu-left', lifecycle: 'active', mounting_note: 'Vertical, left side', type_model: 'PDU1', category: 'pdu', manufacturer_name: 'Example' }], free_u: 30
       }
     })
     renderAt('/infrastructure/racks/k1')
     expect(await screen.findByRole('heading', { level: 1, name: 'Rack A01' })).toBeInTheDocument()
-    expect(within(screen.getByLabelText('Ringkasan rack')).getByText('Daya terpantau').nextElementSibling).toHaveTextContent('—')
-    expect(screen.getByRole('list', { name: 'Perangkat non-rack' })).toHaveTextContent('Vertikal sisi kiri')
-    expect(screen.getByText('1 perangkat non-rack')).toBeInTheDocument()
+    expect(within(screen.getByLabelText('Rack summary')).getByText('Monitored power').nextElementSibling).toHaveTextContent('—')
+    expect(screen.getByRole('list', { name: 'Non-rack devices' })).toHaveTextContent('Vertical, left side')
+    expect(screen.getByText('1 non-rack device')).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: /srv-01/ }).length).toBeGreaterThan(0)
-    expect(screen.queryByRole('button', { name: 'Ubah rack' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Pasang perangkat' })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('tab', { name: 'Reservasi' }))
-    expect(screen.getByText('Tidak ada reservasi aktif.')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Tambah reservasi' })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('tab', { name: 'Daya & energi' }))
+    expect(screen.queryByRole('button', { name: 'Edit rack' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Install device' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: 'Reservations' }))
+    expect(screen.getByText('No active reservations.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add reservation' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: 'Power & energy' }))
     expect(screen.getByText('Rating (manual)').nextElementSibling).toHaveTextContent('8000 W')
     // Without a reading the limit is said once, not repeated as a share.
-    expect(screen.getByText('Batas arus (manual)').nextElementSibling).toHaveTextContent(/^16 A$/)
-    expect(within(screen.getByRole('tabpanel', { name: 'Daya & energi' })).getByText(/tidak punya izin melihat pemantauan/)).toBeInTheDocument()
+    expect(screen.getByText('Current limit (manual)').nextElementSibling).toHaveTextContent(/^16 A$/)
+    expect(within(screen.getByRole('tabpanel', { name: 'Power & energy' })).getByText(/do not have permission to view monitoring/)).toBeInTheDocument()
   })
   it('shows the monitored power of this rack with coverage, its history and its energy record', async () => {
     const group = { id: 'k1', name: 'A01', site_id: 's1', watts: 636, fresh: 2, monitored: 2, total: 3, amps: null, amps_fresh: 0 }
@@ -181,56 +181,56 @@ describe('rack detail', () => {
     })
     renderAt('/infrastructure/racks/k1')
     await screen.findByRole('heading', { level: 1, name: 'Rack A01' })
-    const strip = screen.getByLabelText('Ringkasan rack')
-    expect(await within(strip).findByText(/2 dari 3 server terbaca · 1 tidak dipantau/)).toBeInTheDocument()
-    expect(within(strip).getByText('Daya terpantau').nextElementSibling).toHaveTextContent('636 W')
-    expect(within(strip).getByText('Arus tidak dilaporkan server')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('tab', { name: 'Daya & energi' }))
-    expect(await screen.findByText('Belum ada pembacaan daya pada rentang ini.')).toBeInTheDocument()
-    expect(await screen.findByText(/Belum ada catatan energi/)).toBeInTheDocument()
+    const strip = screen.getByLabelText('Rack summary')
+    expect(await within(strip).findByText(/2 of 3 servers reporting · 1 not monitored/)).toBeInTheDocument()
+    expect(within(strip).getByText('Monitored power').nextElementSibling).toHaveTextContent('636 W')
+    expect(within(strip).getByText('No servers report current')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: 'Power & energy' }))
+    expect(await screen.findByText('No power readings in this range.')).toBeInTheDocument()
+    expect(await screen.findByText(/No energy records/)).toBeInTheDocument()
     const urls = vi.mocked(fetch).mock.calls.map(c => String(c[0]))
     expect(urls.some(u => u.includes('/monitoring/power?') && u.includes('rack_id=k1'))).toBe(true)
     expect(urls.some(u => u.includes('/power/history?') && u.includes('rack_id=k1'))).toBe(true)
     expect(urls.some(u => u.includes('/reports/energy?') && u.includes('rack_id=k1'))).toBe(true)
   })
-  const item = (over: object) => ({ placement_id: 'p1', device_id: 'd1', device_name: 'srv-01', lifecycle: 'active', asset_tag: null, manufacturer_name: 'Contoh', type_model: 'M1', category: 'server', start_u: 10, height_u: 2, face: 'full', ...over })
-  const items = [item({}), item({ placement_id: 'p2', device_id: 'd2', device_name: 'sw-atas', category: 'switch', start_u: 42, height_u: 1 }), item({ placement_id: 'p3', device_id: 'd3', device_name: 'srv-belakang', lifecycle: 'maintenance', start_u: 20, height_u: 1, face: 'rear' })]
+  const item = (over: object) => ({ placement_id: 'p1', device_id: 'd1', device_name: 'srv-01', lifecycle: 'active', asset_tag: null, manufacturer_name: 'Example', type_model: 'M1', category: 'server', start_u: 10, height_u: 2, face: 'full', ...over })
+  const items = [item({}), item({ placement_id: 'p2', device_id: 'd2', device_name: 'sw-top', category: 'switch', start_u: 42, height_u: 1 }), item({ placement_id: 'p3', device_id: 'd3', device_name: 'srv-rear', lifecycle: 'maintenance', start_u: 20, height_u: 1, face: 'rear' })]
   const open = async (permissions = readOnly, extra: Record<string, unknown> = {}) => {
     mockApi(permissions, { '/api/v1/racks/k1/elevation': { rack, free_u: 27, reservations: [], non_rack_devices: [], placements: items }, ...extra })
     renderAt('/infrastructure/racks/k1')
-    return screen.findByRole('table', { name: 'Perangkat di rack' })
+    return screen.findByRole('table', { name: 'Devices in rack' })
   }
   const rowOf = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement
 
   it('summarises occupancy with the API numbers, not a sum of both faces', async () => {
     await open()
-    const strip = screen.getByLabelText('Ringkasan rack')
-    expect(within(strip).getByText('23,8%')).toBeInTheDocument()
-    expect(strip).toHaveTextContent('10 dari 42 U terisi')
+    const strip = screen.getByLabelText('Rack summary')
+    expect(within(strip).getByText('23.8%')).toBeInTheDocument()
+    expect(strip).toHaveTextContent('10 of 42 U occupied')
     expect(strip).toHaveTextContent('27 U')
-    expect(strip).toHaveTextContent('4 U dipesan')
-    expect(strip).toHaveTextContent('2 aktif · 1 pemeliharaan')
+    expect(strip).toHaveTextContent('4 U reserved')
+    expect(strip).toHaveTextContent('2 active · 1 maintenance')
   })
   it('lists devices top to bottom beside the elevation, without a second list', async () => {
     const table = await open()
-    expect(within(table).getAllByRole('link').map(l => l.textContent)).toEqual(['sw-atas', 'srv-belakang', 'srv-01'])
+    expect(within(table).getAllByRole('link').map(l => l.textContent)).toEqual(['sw-top', 'srv-rear', 'srv-01'])
     expect(within(table).getByRole('link', { name: 'srv-01' })).toHaveAttribute('href', '/infrastructure/devices/d1')
-    expect(screen.queryByRole('list', { name: 'Penempatan perangkat' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Device placements' })).not.toBeInTheDocument()
   })
   it('selects both ways: block to row, row to block, switching face when needed', async () => {
     await open()
-    await userEvent.click(screen.getByRole('button', { name: /^srv-01, Contoh/ }))
+    await userEvent.click(screen.getByRole('button', { name: /^srv-01, Example/ }))
     expect(rowOf('srv-01')).toHaveAttribute('data-selected', 'true')
     const detail = screen.getByRole('region', { name: 'srv-01' })
-    expect(within(detail).getByRole('link', { name: 'Buka detail perangkat' })).toHaveAttribute('href', '/infrastructure/devices/d1')
-    expect(screen.queryByRole('button', { name: /^srv-belakang, Contoh/ })).not.toBeInTheDocument()
-    await userEvent.click(within(rowOf('srv-belakang')).getByRole('button', { name: 'Sorot srv-belakang di elevasi, U20' }))
-    expect(screen.getByRole('button', { name: 'Belakang' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: /^srv-belakang, Contoh/ })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByText('Elevasi dialihkan ke sisi belakang, tempat srv-belakang terpasang.')).toBeInTheDocument()
+    expect(within(detail).getByRole('link', { name: 'View device details' })).toHaveAttribute('href', '/infrastructure/devices/d1')
+    expect(screen.queryByRole('button', { name: /^srv-rear, Example/ })).not.toBeInTheDocument()
+    await userEvent.click(within(rowOf('srv-rear')).getByRole('button', { name: 'Highlight srv-rear in elevation, U20' }))
+    expect(screen.getByRole('button', { name: 'Rear' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: /^srv-rear, Example/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('Switched to the rear elevation where srv-rear is installed.')).toBeInTheDocument()
     expect(rowOf('srv-01')).not.toHaveAttribute('data-selected')
-    await userEvent.click(screen.getByRole('button', { name: 'Tutup ringkasan' }))
-    expect(screen.queryByRole('region', { name: 'srv-belakang' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Close summary' }))
+    expect(screen.queryByRole('region', { name: 'srv-rear' })).not.toBeInTheDocument()
   })
   it('leads with measured ampere, states its coverage and lists each server', async () => {
     const group = { id: 'k1', name: 'A01', site_id: 's1', watts: 525, fresh: 2, monitored: 2, total: 2, amps: 1.2, amps_fresh: 1 }
@@ -238,52 +238,52 @@ describe('rack detail', () => {
       '/api/v1/monitoring/health': { items: [], next_cursor: null },
       '/api/v1/monitoring/power': { total: group, sites: [], racks: [group], devices: [{ device_id: 'd1', watts: 322, amps: 1.2 }, { device_id: 'd3', watts: 203, amps: null }] }
     })
-    const strip = screen.getByLabelText('Ringkasan rack')
-    await waitFor(() => expect(within(strip).getByText('Arus terpantau').nextElementSibling).toHaveTextContent('1,2 A'))
-    expect(strip).toHaveTextContent('525 W · 2 dari 2 server terbaca')
-    expect(strip).toHaveTextContent('Arus terbaca di 1 dari 2 server')
-    expect(rowOf('srv-01')).toHaveTextContent('1,2 A322 W')
-    expect(rowOf('srv-belakang')).toHaveTextContent('—203 W')
-    expect(rowOf('sw-atas')).not.toHaveTextContent('——')
+    const strip = screen.getByLabelText('Rack summary')
+    await waitFor(() => expect(within(strip).getByText('Monitored current').nextElementSibling).toHaveTextContent('1.2 A'))
+    expect(strip).toHaveTextContent('525 W · 2 of 2 servers reporting')
+    expect(strip).toHaveTextContent('Current reported by 1 of 2 servers')
+    expect(rowOf('srv-01')).toHaveTextContent('1.2 A322 W')
+    expect(rowOf('srv-rear')).toHaveTextContent('—203 W')
+    expect(rowOf('sw-top')).not.toHaveTextContent('——')
   })
   it('searches and filters, and clears both when a hidden device is picked in the elevation', async () => {
     await open()
-    await userEvent.type(screen.getByLabelText('Cari perangkat'), 'sw')
-    expect(screen.getByText('1 dari 3 perangkat ditampilkan')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: /^srv-01, Contoh/ }))
-    expect(screen.getByLabelText('Cari perangkat')).toHaveValue('')
+    await userEvent.type(screen.getByLabelText('Search devices'), 'sw')
+    expect(screen.getByText('1 of 3 devices shown')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^srv-01, Example/ }))
+    expect(screen.getByLabelText('Search devices')).toHaveValue('')
     expect(rowOf('srv-01')).toHaveAttribute('data-selected', 'true')
-    expect(screen.getByText('Pencarian dan filter dihapus supaya srv-01 terlihat.')).toBeInTheDocument()
+    expect(screen.getByText('Search and filters cleared to show srv-01.')).toBeInTheDocument()
     await userEvent.selectOptions(screen.getByLabelText('Status'), 'maintenance')
-    expect(screen.getByText('1 dari 3 perangkat ditampilkan')).toBeInTheDocument()
-    await userEvent.type(screen.getByLabelText('Cari perangkat'), 'zzz')
-    expect(screen.getByText('Tidak ada perangkat yang cocok dengan pencarian atau filter ini.')).toBeInTheDocument()
+    expect(screen.getByText('1 of 3 devices shown')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Search devices'), 'zzz')
+    expect(screen.getByText('No devices match your search or filters.')).toBeInTheDocument()
   })
   it('enlarges the same elevation', async () => {
     await open()
-    const h = () => Number(screen.getByRole('group', { name: /Elevasi rack A01/ }).getAttribute('viewBox')!.split(' ')[3])
+    const h = () => Number(screen.getByRole('group', { name: /Rack A01 elevation/ }).getAttribute('viewBox')!.split(' ')[3])
     const compact = h()
-    await userEvent.click(screen.getByRole('button', { name: 'Perbesar elevasi' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Enlarge elevation' }))
     expect(h()).toBeGreaterThan(compact * 1.4)
-    expect(screen.getByRole('button', { name: 'Perkecil elevasi' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Shrink elevation' })).toBeInTheDocument()
   })
   it('places an unplaced device of the site through the existing dialog, with this rack chosen', async () => {
-    const device = { id: 'd9', name: 'srv-baru', site_id: 's1', category: 'server', manufacturer_name: 'Contoh', type_model: 'M1', type_height_u: 1, type_depth: 'full', placement: null, mounting_note: null, row_version: 1, lifecycle: 'planned' }
+    const device = { id: 'd9', name: 'srv-new', site_id: 's1', category: 'server', manufacturer_name: 'Example', type_model: 'M1', type_height_u: 1, type_depth: 'full', placement: null, mounting_note: null, row_version: 1, lifecycle: 'planned' }
     await open(writer, { '/api/v1/devices': { items: [device], next_cursor: null }, '/api/v1/devices/d9': device, '/api/v1/racks': { items: [rack], next_cursor: null } })
-    await userEvent.click(screen.getByRole('button', { name: 'Pasang perangkat' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Pasang perangkat di rack A01' })
-    await within(dialog).findByRole('option', { name: /srv-baru/ })
-    await userEvent.selectOptions(within(dialog).getByLabelText('Perangkat'), 'd9')
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Lanjutkan' }))
-    const place = await screen.findByRole('dialog', { name: 'Pasang srv-baru di rack' })
+    await userEvent.click(screen.getByRole('button', { name: 'Install device' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Install device in rack A01' })
+    await within(dialog).findByRole('option', { name: /srv-new/ })
+    await userEvent.selectOptions(within(dialog).getByLabelText('Device'), 'd9')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Continue' }))
+    const place = await screen.findByRole('dialog', { name: 'Install srv-new in rack' })
     await within(place).findByRole('option', { name: /A01/ })
-    expect(within(place).getByLabelText('Rack tujuan')).toHaveValue('k1')
+    expect(within(place).getByLabelText('Destination rack')).toHaveValue('k1')
   })
   it('handles an empty rack', async () => {
     mockApi(readOnly, { '/api/v1/racks/k1/elevation': { rack: { ...rack, used_u: 0, reserved_u: 0, device_count: 0 }, free_u: 42, reservations: [], non_rack_devices: [], placements: [] } })
     renderAt('/infrastructure/racks/k1')
-    expect(await screen.findByText('Belum ada perangkat di rack ini.')).toBeInTheDocument()
-    expect(screen.getByLabelText('Ringkasan rack')).toHaveTextContent('0%')
+    expect(await screen.findByText('No devices in this rack yet.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Rack summary')).toHaveTextContent('0%')
   })
 })
 
@@ -292,14 +292,14 @@ describe('device types page', () => {
     mockApi(readOnly, {})
     renderAt('/infrastructure/device-types')
     const alert = await screen.findByRole('alert')
-    expect(within(alert).getByRole('button', { name: 'Coba lagi' })).toBeInTheDocument()
+    expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
   it('lists counts and offers create only to a global writer', async () => {
-    const type = { id: 't1', manufacturer_id: 'm1', manufacturer_name: 'Contoh', model: 'M1', category: 'server', height_u: 2, depth: 'full', notes: null, row_version: 1, device_count: 3, template_count: 0, interface_templates: [] }
+    const type = { id: 't1', manufacturer_id: 'm1', manufacturer_name: 'Example', model: 'M1', category: 'server', height_u: 2, depth: 'full', notes: null, row_version: 1, device_count: 3, template_count: 0, interface_templates: [] }
     mockApi(writer, { '/api/v1/device-types': { items: [type], next_cursor: null } })
     renderAt('/infrastructure/device-types')
-    const table = await screen.findByRole('table', { name: 'Daftar tipe perangkat' })
+    const table = await screen.findByRole('table', { name: 'Device types' })
     expect(within(table).getByText('2 U')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Tambah tipe' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add device type' })).toBeInTheDocument()
   })
 })

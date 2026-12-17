@@ -8,29 +8,29 @@ import { HealthEvents } from './HealthEvents'
 import { HealthSensors } from './HealthSensors'
 import { HealthSummary } from './HealthSummary'
 
-const views = { summary: 'Ikhtisar', sensors: 'Sensor & tren', components: 'Komponen', events: 'Event & riwayat' }
+const views = { summary: 'Overview', sensors: 'Sensors & trends', components: 'Components', events: 'Events & history' }
 type View = keyof typeof views
 
-/** Device → Kesehatan. The view is part of the address, so it can be linked and survives a reload. */
+/** Device → Health. The view is part of the address, so it can be linked and survives a reload. */
 export function HealthTab({ device, mon, comps }: { device: Device; mon: UseQueryResult<DeviceMonitoring>; comps: UseQueryResult<ComponentGroups> }) {
   const tz = useDisplayTimezone()
   const [params, setParams] = useSearchParams()
   const asked = params.get('view') ?? ''
   const view = (Object.hasOwn(views, asked) ? asked : 'summary') as View
   const m = mon.data
-  return <QueryState query={mon} what="status pemantauan" isEmpty={false} emptyText="">
-    {m && !m.endpoint_id && <p className="empty">Perangkat ini belum dipantau karena belum punya BMC. <Link className="device-link" to="?tab=bmc">Daftarkan di tab BMC</Link></p>}
+  return <QueryState query={mon} what="monitoring status" isEmpty={false} emptyText="">
+    {m && !m.endpoint_id && <p className="empty">This device is not monitored because no BMC is registered. <Link className="device-link" to="?tab=bmc">Register in the BMC tab</Link></p>}
     {m?.endpoint_id && <div className="device-stack">
       <div className="health-bar">
-        <div role="group" aria-label="Bagian kesehatan" className="segmented">
+        <div role="group" aria-label="Health sections" className="segmented">
           {(Object.keys(views) as View[]).map(v => <button type="button" key={v} aria-pressed={view === v}
             onClick={() => setParams(v === 'summary' ? { tab: 'health' } : { tab: 'health', view: v }, { replace: true })}>{views[v]}</button>)}
         </div>
-        <span className="field-hint">Diperbarui setiap 15 detik</span>
+        <span className="field-hint">Refreshes every 15 seconds</span>
       </div>
-      {!m.monitoring_enabled && <p className="device-notice">Perangkat ini belum dipantau. <Link className="device-link" to="?tab=bmc">Mulai pemantauan di tab BMC</Link></p>}
-      {m.paused_until && <p className="device-notice" role="status">Pemantauan dijeda hingga {formatTime(m.paused_until, tz)}.</p>}
-      {m.host.freshness === 'stale' && <p className="device-notice" role="status">Data basi. Nilai di bawah berasal dari pembacaan terakhir pada {formatTime(m.host.observed_at, tz)}.</p>}
+      {!m.monitoring_enabled && <p className="device-notice">This device is not monitored yet. <Link className="device-link" to="?tab=bmc">Start monitoring in the BMC tab</Link></p>}
+      {m.paused_until && <p className="device-notice" role="status">Monitoring paused until {formatTime(m.paused_until, tz)}.</p>}
+      {m.host.freshness === 'stale' && <p className="device-notice" role="status">Stale data. Values below are from the last reading at {formatTime(m.host.observed_at, tz)}.</p>}
       {view === 'summary' && <HealthSummary m={m} comps={comps} />}
       {view === 'sensors' && <HealthSensors deviceId={device.id} readings={m.readings} />}
       {view === 'components' && <HealthComponents comps={comps} />}

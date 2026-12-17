@@ -5,8 +5,8 @@ export type Bucket = MetricSeries['buckets'][number]
 export type MetricRange = MetricSeries['range']
 
 export const ranges: { value: MetricRange; short: string; label: string }[] = [
-  { value: '1h', short: '1j', label: '1 jam' }, { value: '6h', short: '6j', label: '6 jam' }, { value: '24h', short: '24j', label: '24 jam' },
-  { value: '7d', short: '7h', label: '7 hari' }, { value: '30d', short: '30h', label: '30 hari' }
+  { value: '1h', short: '1h', label: '1 hour' }, { value: '6h', short: '6h', label: '6 hours' }, { value: '24h', short: '24h', label: '24 hours' },
+  { value: '7d', short: '7d', label: '7 days' }, { value: '30d', short: '30d', label: '30 days' }
 ]
 
 // Raw polls jitter, so they use the same 2.5 intervals as the server's
@@ -62,13 +62,13 @@ export function summarize(buckets: Bucket[]): Summary | null {
   return count === 0 ? null : { ...out, avg: sum / count }
 }
 
-const num = (digits: number) => new Intl.NumberFormat('id-ID', { maximumFractionDigits: digits })
+const num = (digits: number) => new Intl.NumberFormat('en-GB', { maximumFractionDigits: digits })
 
 export function energyText(e: NonNullable<MetricSeries['energy']>): string {
-  if (e.kwh === null) return 'Energi belum dapat diperkirakan'
-  const kwh = e.kwh > 0 && e.kwh < 0.01 ? 'kurang dari 0,01' : num(2).format(e.kwh)
-  const share = e.coverage < 0.01 ? 'kurang dari 1' : String(Math.floor(e.coverage * 100))
-  return `Perkiraan energi ${kwh} kWh dari ${share}% waktu`
+  if (e.kwh === null) return 'Energy cannot be estimated yet'
+  const kwh = e.kwh > 0 && e.kwh < 0.01 ? 'less than 0.01' : num(2).format(e.kwh)
+  const share = e.coverage < 0.01 ? 'less than 1' : String(Math.floor(e.coverage * 100))
+  return `Estimated energy: ${kwh} kWh over ${share}% of the time`
 }
 
 /** Watts below 10 kW, then kilowatts. No reading is "—", never 0. */
@@ -84,9 +84,9 @@ export function ampsText(a: number | null | undefined): string {
 
 /** Share of a rack's hand-entered ampere limit that is drawn (ADR-0014 amendment). */
 export function limitText(amps: number | null | undefined, limit: number | null | undefined): string {
-  if (limit === null || limit === undefined) return 'Batas belum diisi'
-  if (amps === null || amps === undefined) return `Batas ${ampsText(limit)}`
-  return `${Math.round(amps / limit * 100)}% dari ${ampsText(limit)}`
+  if (limit === null || limit === undefined) return 'No limit set'
+  if (amps === null || amps === undefined) return `Limit ${ampsText(limit)}`
+  return `${Math.round(amps / limit * 100)}% of ${ampsText(limit)}`
 }
 
 /** Warning from 80% of the limit, critical from 100%; nothing when either number is missing. */
@@ -97,12 +97,14 @@ export function limitTone(amps: number | null | undefined, limit: number | null 
 }
 
 export function ampsCoverage(g: Pick<PowerGroup, 'amps_fresh' | 'total'>): string {
-  return g.amps_fresh === 0 ? 'Arus tidak dilaporkan server' : `Arus terbaca di ${g.amps_fresh} dari ${g.total} server`
+  return g.amps_fresh === 0 ? 'No servers report current' : `Current reported by ${g.amps_fresh} of ${servers(g.total)}`
 }
+
+const servers = (n: number) => `${n} ${n === 1 ? 'server' : 'servers'}`
 
 /** How many servers the measured current covers. */
 export function readText(g: Pick<PowerGroup, 'amps_fresh' | 'total'>): string {
-  return `${g.amps_fresh} dari ${g.total} server terbaca`
+  return `${g.amps_fresh} of ${servers(g.total)} reporting`
 }
 
 /** Highest measured current first; racks without a reading go last, by name. */
@@ -114,9 +116,9 @@ export function sortRacksByAmps(racks: PowerSummary['racks']): PowerSummary['rac
 }
 
 export function coverageText(g: Pick<PowerGroup, 'fresh' | 'monitored' | 'total'>): string {
-  if (g.total === 0) return 'Belum ada server'
+  if (g.total === 0) return 'No servers yet'
   const rest = g.total - g.monitored
-  return `${g.fresh} dari ${g.total} server terbaca` + (rest > 0 ? ` · ${rest} tidak dipantau` : '')
+  return `${g.fresh} of ${servers(g.total)} reporting` + (rest > 0 ? ` · ${rest} not monitored` : '')
 }
 
 export function niceTicks(min: number, max: number, target = 4): number[] {

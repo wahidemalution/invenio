@@ -40,8 +40,8 @@ function RequirePermission({ anyOf }: { anyOf: string[] }) {
   const { data: me } = useSession()
   if (anyOf.some(p => can(me, p))) return <Outlet />
   return <div className="page-header"><div>
-    <h1>Tidak ada izin</h1>
-    <p><span>Akun Anda tidak memiliki peran untuk halaman ini. Minta administrator keamanan menambahkan peran yang sesuai.</span></p>
+    <h1>Access denied</h1>
+    <p><span>Your account does not have the required role for this page. Ask a security administrator to grant the appropriate role.</span></p>
   </div></div>
 }
 

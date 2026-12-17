@@ -36,21 +36,21 @@ export function AmpsHistory({ siteId }: { siteId?: string }) {
   const data = q.data
   const most = Math.max(0, ...(data?.buckets ?? []).map(b => b.servers))
   const partial = data?.buckets.some(b => b.servers < most) ?? false
-  return <Section title="Ampere dari waktu ke waktu" detail="Jumlah arus input yang dilaporkan BMC. Celah berarti tidak ada data." className="power-section"
-    to="/monitoring/power" action="Daya & Termal">
+  return <Section title="Current over time" detail="Total input current reported by BMCs. Gaps indicate missing data." className="power-section"
+    to="/monitoring/power" action="Power & Thermal">
     <CardContent className="power-content">
       <div className="power-toolbar">
-        <SelectField label="Rack di grafik" value={rackId} onChange={e => setRackId(e.target.value)} options={rackOptions} placeholder="Semua rack" />
+        <SelectField label="Rack in chart" value={rackId} onChange={e => setRackId(e.target.value)} options={rackOptions} placeholder="All racks" />
         <Tabs value={range} onValueChange={v => setRange(v as MetricRange)}>
-          <TabsList aria-label="Rentang grafik ampere">{ranges.map(r => <TabsTrigger key={r.value} value={r.value} aria-label={r.label} title={r.label}>{r.short}</TabsTrigger>)}</TabsList>
+          <TabsList aria-label="Current chart range">{ranges.map(r => <TabsTrigger key={r.value} value={r.value} aria-label={r.label} title={r.label}>{r.short}</TabsTrigger>)}</TabsList>
         </Tabs>
       </div>
-      <QueryState query={q} what="riwayat arus" isEmpty={data?.buckets.length === 0} emptyText="Belum ada pembacaan arus pada rentang ini.">
+      <QueryState query={q} what="current history" isEmpty={data?.buckets.length === 0} emptyText="No current readings in this range.">
         {data && <div className={q.isPlaceholderData ? 'metric-stale' : undefined}>
-          <MetricChart label="ampere" unit="A" timeZone={tz}
+          <MetricChart label="Current" unit="A" timeZone={tz}
             data={{ ...data, buckets: data.buckets.map(b => ({ start: b.start, count: b.servers, min: b.amps, max: b.amps, avg: b.amps, covered_seconds: data.bucket_seconds })) }}
-            partial={b => b.count < most} describe={(b: Bucket) => `${ampsText(b.avg)} (${b.count} server terbaca)`} />
-          {partial && <p className="field-hint">Garis putus-putus: lebih sedikit server terbaca daripada saat terbanyak ({most} server), jadi totalnya lebih rendah.</p>}
+            partial={b => b.count < most} describe={(b: Bucket) => `${ampsText(b.avg)} (${b.count} ${b.count === 1 ? 'server' : 'servers'} reporting)`} />
+          {partial && <p className="field-hint">Dashed line: fewer servers reported than at the busiest point ({most} {most === 1 ? 'server' : 'servers'}), so the total is lower.</p>}
         </div>}
       </QueryState>
     </CardContent>

@@ -5,27 +5,27 @@ import { channelLabel, errorCodeText, formatBytes, volumeLabel } from '@/feature
 import { formatTime } from '@/lib/time'
 
 export const severityView: Record<Alert['severity'], { tone: Tone; label: string }> = {
-  critical: { tone: 'critical', label: 'Kritis' }, warning: { tone: 'warning', label: 'Peringatan' }
+  critical: { tone: 'critical', label: 'Critical' }, warning: { tone: 'warning', label: 'Warning' }
 }
-export const statusLabel: Record<Alert['status'], string> = { open: 'Terbuka', acknowledged: 'Diakui', resolved: 'Selesai' }
+export const statusLabel: Record<Alert['status'], string> = { open: 'Open', acknowledged: 'Acknowledged', resolved: 'Resolved' }
 
 export const ruleLabel: Record<Alert['rule'], string> = {
-  bmc_unreachable: 'BMC tidak terjangkau', bmc_auth_failed: 'Kredensial BMC ditolak', bmc_tls_failed: 'Sertifikat BMC tidak cocok', data_stale: 'Data basi',
-  component_critical: 'Komponen kritis', component_warning: 'Komponen bermasalah', component_missing: 'Komponen diduga hilang',
-  inlet_temperature: 'Suhu inlet tinggi', collector_offline: 'Collector tidak aktif', poll_lag: 'Polling tertunda',
-  backup_overdue: 'Backup bermasalah', partition_missing: 'Partisi data belum siap', retention_stalled: 'Pembersihan data tertunda', storage_low: 'Ruang disk menipis', notify_failed: 'Notifikasi gagal dikirim'
+  bmc_unreachable: 'BMC unreachable', bmc_auth_failed: 'BMC credentials rejected', bmc_tls_failed: 'BMC certificate mismatch', data_stale: 'Stale data',
+  component_critical: 'Critical component', component_warning: 'Component warning', component_missing: 'Component suspected missing',
+  inlet_temperature: 'High inlet temperature', collector_offline: 'Collector offline', poll_lag: 'Polling delayed',
+  backup_overdue: 'Backup issue', partition_missing: 'Data partition not ready', retention_stalled: 'Data cleanup delayed', storage_low: 'Low disk space', notify_failed: 'Notification delivery failed'
 }
 
 export const historyLabel: Record<AlertDetail['history'][number]['kind'], string> = {
-  opened: 'Dibuka', acknowledged: 'Diakui', resolved: 'Diselesaikan', suppressed: 'Ditekan pemeliharaan', unsuppressed: 'Tidak lagi ditekan', severity_changed: 'Tingkat berubah'
+  opened: 'Opened', acknowledged: 'Acknowledged', resolved: 'Resolved', suppressed: 'Suppressed by maintenance', unsuppressed: 'No longer suppressed', severity_changed: 'Severity changed'
 }
 
 const evidenceLabel: Record<string, string> = {
   // Display order: what it is, its state, then where and when it was read.
-  category: 'Kategori', slot: 'Slot', serial: 'Nomor seri', health: 'Kesehatan', presence: 'Keberadaan', state_raw: 'Status dari BMC', uri: 'Sumber Redfish', source: 'Sumber Redfish',
-  sensor: 'Sensor', values_c: 'Pembacaan terakhir', warn_c: 'Ambang peringatan', crit_c: 'Ambang kritis', observed_at: 'Diamati', last_success_at: 'Terakhir berhasil dibaca',
-  last_seen_at: 'Terakhir terlihat', consecutive_failures: 'Gagal berturut-turut', monitored_endpoints: 'BMC yang dipantau', lag_seconds: 'Keterlambatan',
-  last_backup_at: 'Backup berhasil terakhir', error_code: 'Penyebab', oldest_day: 'Data mentah tertua', volume: 'Disk', free_bytes: 'Sisa ruang', total_bytes: 'Ukuran disk', channel: 'Kanal'
+  category: 'Category', slot: 'Slot', serial: 'Serial number', health: 'Health', presence: 'Presence', state_raw: 'BMC-reported state', uri: 'Redfish source', source: 'Redfish source',
+  sensor: 'Sensor', values_c: 'Last readings', warn_c: 'Warning threshold', crit_c: 'Critical threshold', observed_at: 'Observed at', last_success_at: 'Last successful read',
+  last_seen_at: 'Last seen', consecutive_failures: 'Consecutive failures', monitored_endpoints: 'Monitored BMCs', lag_seconds: 'Delay',
+  last_backup_at: 'Last successful backup', error_code: 'Cause', oldest_day: 'Oldest raw data', volume: 'Disk', free_bytes: 'Free space', total_bytes: 'Disk size', channel: 'Channel'
 }
 
 const order = Object.keys(evidenceLabel)
@@ -45,7 +45,7 @@ function evidenceValue(key: string, v: unknown, tz: string): string {
   if (key === 'error_code') return errorCodeText(String(v))
   if (key === 'volume') return volumeLabel[String(v)] ?? String(v)
   if (key === 'channel') return channelLabel[String(v)] ?? String(v)
-  if (key === 'lag_seconds') return `${String(v)} detik`
+  if (key === 'lag_seconds') return `${String(v)} ${Number(v) === 1 ? 'second' : 'seconds'}`
   if (key === 'health') return healthView(v as Health)?.label ?? String(v)
   if (key === 'presence') return presenceLabel[String(v)] ?? String(v)
   if (key === 'category') return categoryLabel[String(v)] ?? String(v)

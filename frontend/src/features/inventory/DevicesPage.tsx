@@ -40,13 +40,13 @@ export function DevicesPage() {
   const writable = perm.can('inventory.write')
 
   let body
-  if (devices.isPending) body = <p className="empty" role="status">Memuat perangkat…</p>
-  else if (devices.isError) body = <div className="empty" role="alert">{errorText(devices.error)} <Button variant="link" onClick={() => void devices.refetch()}>Coba lagi</Button></div>
-  else if (!rows.length) body = <p className="empty">Tidak ada perangkat yang cocok dengan pencarian atau filter ini.</p>
+  if (devices.isPending) body = <p className="empty" role="status">Loading devices…</p>
+  else if (devices.isError) body = <div className="empty" role="alert">{errorText(devices.error)} <Button variant="link" onClick={() => void devices.refetch()}>Try again</Button></div>
+  else if (!rows.length) body = <p className="empty">No devices match your search or filters.</p>
   else body = <>
-    <Table aria-label="Daftar perangkat">
+    <Table aria-label="Devices">
       <TableHeader><TableRow>
-        <TableHead>Nama</TableHead><TableHead>Asset tag</TableHead><TableHead>Tipe</TableHead><TableHead>Site</TableHead><TableHead>Lokasi</TableHead><TableHead>Siklus hidup</TableHead>
+        <TableHead>Name</TableHead><TableHead>Asset tag</TableHead><TableHead>Type</TableHead><TableHead>Site</TableHead><TableHead>Location</TableHead><TableHead>Lifecycle</TableHead>
       </TableRow></TableHeader>
       <TableBody>{rows.map(d => <TableRow key={d.id}>
         <TableCell><Link className="row-link" to={`/infrastructure/devices/${d.id}`}><strong>{d.name}</strong><small>{categoryLabel[d.category] ?? d.category}</small></Link></TableCell>
@@ -54,33 +54,33 @@ export function DevicesPage() {
         <TableCell>{d.manufacturer_name} {d.type_model}</TableCell>
         <TableCell>{d.site_code}</TableCell>
         <TableCell>{deviceLocation(d)}</TableCell>
-        <TableCell>{d.archived_at ? <Status tone="unknown">Diarsipkan</Status> : <LifecycleStatus value={d.lifecycle} />}</TableCell>
+        <TableCell>{d.archived_at ? <Status tone="unknown">Archived</Status> : <LifecycleStatus value={d.lifecycle} />}</TableCell>
       </TableRow>)}</TableBody>
     </Table>
     {devices.hasNextPage && <div className="load-more"><Button variant="outline" onClick={() => void devices.fetchNextPage()} disabled={devices.isFetchingNextPage}>
-      {devices.isFetchingNextPage ? 'Memuat…' : 'Muat lebih banyak perangkat'}</Button></div>}
+      {devices.isFetchingNextPage ? 'Loading…' : 'Load more devices'}</Button></div>}
   </>
 
   return <>
     <div className="page-header">
-      <div><h1>Perangkat</h1><p><span>Inventaris server, switch, PDU, dan storage dengan lokasi fisiknya.</span></p></div>
+      <div><h1>Devices</h1><p><span>Inventory of servers, switches, PDUs, and storage with their physical locations.</span></p></div>
       {writable && <div className="form-actions">
-        <Button variant="outline" onClick={() => setImporting(true)}>Impor CSV</Button>
-        <Button onClick={() => setCreating(true)}>Tambah perangkat</Button>
+        <Button variant="outline" onClick={() => setImporting(true)}>Import CSV</Button>
+        <Button onClick={() => setCreating(true)}>Add device</Button>
       </div>}
     </div>
-    <Section title="Semua perangkat">
-      <form className="filter-bar" role="search" aria-label="Cari dan filter perangkat" onSubmit={e => e.preventDefault()}>
-        <Field label="Cari perangkat" placeholder="Nama, asset tag, atau nomor seri" type="search" value={search} onChange={e => setSearch(e.target.value)} maxLength={100} />
-        <SelectField label="Site" value={f.site_id ?? ''} onChange={e => setF({ ...f, site_id: e.target.value || undefined })} placeholder="Semua site"
+    <Section title="All devices">
+      <form className="filter-bar" role="search" aria-label="Search and filter devices" onSubmit={e => e.preventDefault()}>
+        <Field label="Search devices" placeholder="Name, asset tag, or serial number" type="search" value={search} onChange={e => setSearch(e.target.value)} maxLength={100} />
+        <SelectField label="Site" value={f.site_id ?? ''} onChange={e => setF({ ...f, site_id: e.target.value || undefined })} placeholder="All sites"
           options={(sites.data ?? []).map(s => ({ value: s.id, label: s.code }))} />
-        <SelectField label="Kategori" value={f.category ?? ''} onChange={e => setF({ ...f, category: e.target.value || undefined })} placeholder="Semua kategori"
+        <SelectField label="Category" value={f.category ?? ''} onChange={e => setF({ ...f, category: e.target.value || undefined })} placeholder="All categories"
           options={Object.entries(categoryLabel).map(([value, label]) => ({ value, label }))} />
-        <SelectField label="Siklus hidup" value={f.lifecycle ?? ''} onChange={e => setF({ ...f, lifecycle: e.target.value || undefined })} placeholder="Semua"
+        <SelectField label="Lifecycle" value={f.lifecycle ?? ''} onChange={e => setF({ ...f, lifecycle: e.target.value || undefined })} placeholder="All"
           options={Object.entries(lifecycleLabel).map(([value, label]) => ({ value, label }))} />
         <div className="filter-toggles">
-          <CheckField label="Belum terpasang di rack" checked={!!f.unplaced} onChange={e => setF({ ...f, unplaced: e.target.checked })} />
-          <CheckField label="Tampilkan yang diarsipkan" checked={!!f.include_archived} onChange={e => setF({ ...f, include_archived: e.target.checked })} />
+          <CheckField label="Not installed in a rack" checked={!!f.unplaced} onChange={e => setF({ ...f, unplaced: e.target.checked })} />
+          <CheckField label="Show archived" checked={!!f.include_archived} onChange={e => setF({ ...f, include_archived: e.target.checked })} />
         </div>
       </form>
       {body}

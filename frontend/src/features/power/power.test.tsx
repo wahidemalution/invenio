@@ -27,16 +27,16 @@ describe('summarize', () => {
 describe('energyText', () => {
   const e = (over: Partial<NonNullable<MetricSeries['energy']>>) => ({ kwh: 9.6, covered_seconds: 75_168, expected_seconds: 86_400, coverage: 0.87, ...over })
   it('always says it is an estimate and how much of the time it covers', () => {
-    expect(energyText(e({}))).toBe('Perkiraan energi 9,6 kWh dari 87% waktu')
+    expect(energyText(e({}))).toBe('Estimated energy: 9.6 kWh over 87% of the time')
   })
   it('does not round partial coverage up to 100%', () => {
     expect(energyText(e({ coverage: 0.998 }))).toContain('99%')
   })
   it('never shows a small estimate or coverage as zero', () => {
-    expect(energyText(e({ kwh: 0.0035, coverage: 0.004 }))).toBe('Perkiraan energi kurang dari 0,01 kWh dari kurang dari 1% waktu')
+    expect(energyText(e({ kwh: 0.0035, coverage: 0.004 }))).toBe('Estimated energy: less than 0.01 kWh over less than 1% of the time')
   })
   it('says so when nothing was covered', () => {
-    expect(energyText(e({ kwh: null, coverage: 0 }))).toBe('Energi belum dapat diperkirakan')
+    expect(energyText(e({ kwh: null, coverage: 0 }))).toBe('Energy cannot be estimated yet')
   })
 })
 
@@ -44,24 +44,24 @@ describe('power totals', () => {
   it('shows missing watts as a dash and large totals in kW', () => {
     expect(wattsText(null)).toBe('—')
     expect(wattsText(812)).toBe('812 W')
-    expect(wattsText(12_340)).toBe('12,34 kW')
+    expect(wattsText(12_340)).toBe('12.34 kW')
   })
   it('names fresh, monitored and total devices', () => {
-    expect(coverageText({ fresh: 2, monitored: 3, total: 4 })).toBe('2 dari 4 server terbaca · 1 tidak dipantau')
-    expect(coverageText({ fresh: 4, monitored: 4, total: 4 })).toBe('4 dari 4 server terbaca')
-    expect(coverageText({ fresh: 0, monitored: 0, total: 0 })).toBe('Belum ada server')
+    expect(coverageText({ fresh: 2, monitored: 3, total: 4 })).toBe('2 of 4 servers reporting · 1 not monitored')
+    expect(coverageText({ fresh: 4, monitored: 4, total: 4 })).toBe('4 of 4 servers reporting')
+    expect(coverageText({ fresh: 0, monitored: 0, total: 0 })).toBe('No servers yet')
     expect(ampsText(null)).toBe('—')
-    expect(ampsText(0.9)).toBe('0,9 A')
+    expect(ampsText(0.9)).toBe('0.9 A')
     expect(ampsText(0)).toBe('0 A')
-    expect(ampsCoverage({ amps_fresh: 2, total: 5 })).toBe('Arus terbaca di 2 dari 5 server')
-    expect(ampsCoverage({ amps_fresh: 0, total: 5 })).toBe('Arus tidak dilaporkan server')
+    expect(ampsCoverage({ amps_fresh: 2, total: 5 })).toBe('Current reported by 2 of 5 servers')
+    expect(ampsCoverage({ amps_fresh: 0, total: 5 })).toBe('No servers report current')
   })
 })
 
 describe('niceTicks', () => {
   it('prints enough decimals to tell neighbouring ticks apart', () => {
-    expect(tickText([0, 0.005, 0.01, 0.015, 0.02])).toEqual(['0', '0,005', '0,01', '0,015', '0,02'])
-    expect(tickText([0, 500, 1000])).toEqual(['0', '500', '1.000'])
+    expect(tickText([0, 0.005, 0.01, 0.015, 0.02])).toEqual(['0', '0.005', '0.01', '0.015', '0.02'])
+    expect(tickText([0, 500, 1000])).toEqual(['0', '500', '1,000'])
   })
   it('surrounds the data with round values', () => {
     const t = niceTicks(412, 468)
@@ -84,11 +84,11 @@ describe('niceTicks', () => {
 
 describe('rack ampere limit (ADR-0014 amendment)', () => {
   it('says how much of the limit is drawn, or why it cannot', () => {
-    expect(limitText(7.5, 16)).toBe('47% dari 16 A')
-    expect(limitText(null, 16)).toBe('Batas 16 A')
-    expect(limitText(7.5, null)).toBe('Batas belum diisi')
-    expect(limitText(null, null)).toBe('Batas belum diisi')
-    expect(limitText(16.5, 16)).toBe('103% dari 16 A')
+    expect(limitText(7.5, 16)).toBe('47% of 16 A')
+    expect(limitText(null, 16)).toBe('Limit 16 A')
+    expect(limitText(7.5, null)).toBe('No limit set')
+    expect(limitText(null, null)).toBe('No limit set')
+    expect(limitText(16.5, 16)).toBe('103% of 16 A')
   })
   it('warns from 80% and is critical from 100%, and says nothing without both numbers', () => {
     expect(limitTone(12, 16)).toBeUndefined()

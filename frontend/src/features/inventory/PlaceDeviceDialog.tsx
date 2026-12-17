@@ -13,8 +13,8 @@ import { fetchAll, QueryState } from './shared'
 export function MoveLoader({ deviceId, rackId, onClose }: { deviceId: string; rackId?: string; onClose: () => void }) {
   const device = useQuery({ queryKey: ['device', deviceId], queryFn: () => api.device(deviceId) })
   if (device.isError) return <Dialog open onOpenChange={open => { if (!open) onClose() }}><DialogContent className="overlay">
-    <DialogHeader><DialogTitle>Perangkat tidak dapat dimuat</DialogTitle><DialogDescription>{errorText(device.error)}</DialogDescription></DialogHeader>
-    <Button variant="outline" onClick={onClose}>Tutup</Button>
+    <DialogHeader><DialogTitle>Device could not be loaded</DialogTitle><DialogDescription>{errorText(device.error)}</DialogDescription></DialogHeader>
+    <Button variant="outline" onClick={onClose}>Close</Button>
   </DialogContent></Dialog>
   if (!device.data) return null
   return <MoveDialog device={device.data} rackId={rackId} onClose={onClose} />
@@ -30,17 +30,17 @@ export function PlaceDeviceDialog({ rack, onClose }: { rack: Pick<Rack, 'id' | '
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay">
       <DialogHeader>
-        <DialogTitle>Pasang perangkat di rack {rack.code}</DialogTitle>
-        <DialogDescription>Pilih perangkat di site ini yang belum terpasang di rack. Posisi U dan pemeriksaan konflik ada di langkah berikutnya.</DialogDescription>
+        <DialogTitle>Install device in rack {rack.code}</DialogTitle>
+        <DialogDescription>Select a device at this site that is not installed in a rack. Choose rack units and check conflicts in the next step.</DialogDescription>
       </DialogHeader>
-      <QueryState query={devices} what="perangkat" isEmpty={devices.data?.length === 0}
-        emptyText="Semua perangkat di site ini sudah terpasang. Tambahkan perangkat baru dari halaman Perangkat.">
+      <QueryState query={devices} what="devices" isEmpty={devices.data?.length === 0}
+        emptyText="All devices at this site are already installed. Add a new device from the Devices page.">
         <form className="auth-form" onSubmit={e => { e.preventDefault(); if (chosen) setPlacing(true) }}>
-          <SelectField label="Perangkat" value={chosen} onChange={e => setChosen(e.target.value)} placeholder="Pilih perangkat"
+          <SelectField label="Device" value={chosen} onChange={e => setChosen(e.target.value)} placeholder="Select device"
             options={(devices.data ?? []).map(d => ({ value: d.id, label: `${d.name} · ${categoryLabel[d.category] ?? d.category} ${d.type_height_u} U` }))} />
           <div className="form-actions">
-            <Button type="submit" disabled={!chosen}>Lanjutkan</Button>
-            <Button type="button" variant="ghost" onClick={onClose}>Batal</Button>
+            <Button type="submit" disabled={!chosen}>Continue</Button>
+            <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
           </div>
         </form>
       </QueryState>

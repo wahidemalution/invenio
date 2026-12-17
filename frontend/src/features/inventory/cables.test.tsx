@@ -59,13 +59,13 @@ describe('pure interface logic', () => {
 })
 
 describe('W11 error codes', () => {
-  it.each(['interface_connected', 'cable_cross_site', 'cable_label_taken', 'interface_name_taken', 'device_has_cables', 'device_archived', 'stale_version'])('%s is Indonesian', code => {
+  it.each(['interface_connected', 'cable_cross_site', 'cable_label_taken', 'interface_name_taken', 'device_has_cables', 'device_archived', 'stale_version'])('%s maps to curated English text', code => {
     const text = errorText(new ApiError(409, code, 'English', 'r'))
     expect(text).not.toContain(code)
     expect(text).not.toBe('English')
   })
   it('device_has_cables tells the user to disconnect first', () => {
-    expect(errorText(new ApiError(409, 'device_has_cables', 'x'))).toMatch(/Lepas semua kabel/)
+    expect(errorText(new ApiError(409, 'device_has_cables', 'x'))).toMatch(/Disconnect all cables/)
   })
   it('maps MAC validation by field', () => {
     expect(errorText(new ApiError(422, 'validation_failed', 'x', 'r', 'mac_address'))).toMatch(/MAC/)
@@ -76,42 +76,42 @@ describe('InterfacesTab', () => {
   it('shows loading, then the table with dash for missing MAC and a peer link', async () => {
     stub(() => ({ status: 200, body: { items: [iface({ cable: { id: 'c1', label: 'K-1', status: 'connected', peer: { interface_id: 'i9', interface_name: 'Gi1', device_id: 'd9', device_name: 'sw-01' } } }), iface({ id: 'i2', name: 'eth1', enabled: false, mac_address: 'aa:bb:cc:dd:ee:ff' })], next_cursor: null } }))
     wrap(<InterfacesTab device={device} writable />)
-    expect(screen.getByRole('status')).toHaveTextContent('Memuat antarmuka')
-    const table = await screen.findByRole('table', { name: 'Antarmuka perangkat' })
+    expect(screen.getByRole('status')).toHaveTextContent('Loading interfaces')
+    const table = await screen.findByRole('table', { name: 'Device interfaces' })
     expect(within(table).getByRole('link', { name: 'sw-01:Gi1' })).toHaveAttribute('href', '/infrastructure/devices/d9')
     expect(within(table).getByText('aa:bb:cc:dd:ee:ff')).toHaveClass('mono')
-    expect(within(table).getByText('Nonaktif')).toBeInTheDocument()
-    expect(within(table).getByRole('button', { name: 'Hapus antarmuka eth0' })).toBeDisabled()
-    expect(within(table).getByRole('button', { name: 'Hapus antarmuka eth1' })).toBeEnabled()
+    expect(within(table).getByText('Disabled')).toBeInTheDocument()
+    expect(within(table).getByRole('button', { name: 'Delete interface eth0' })).toBeDisabled()
+    expect(within(table).getByRole('button', { name: 'Delete interface eth1' })).toBeEnabled()
   })
   it('shows the empty state and hides actions for a read-only user', async () => {
     stub(() => ({ status: 200, body: { items: [], next_cursor: null } }))
     wrap(<InterfacesTab device={device} writable={false} />)
-    expect(await screen.findByText('Perangkat ini belum punya antarmuka.')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Tambah antarmuka' })).not.toBeInTheDocument()
+    expect(await screen.findByText('This device has no interfaces yet.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add interface' })).not.toBeInTheDocument()
   })
   it('shows an error state with retry', async () => {
     stub(() => ({ status: 500, body: { error: { code: 'internal_error', message: 'x', request_id: 'r' } } }))
     wrap(<InterfacesTab device={device} writable />)
     const alert = await screen.findByRole('alert')
-    expect(within(alert).getByRole('button', { name: 'Coba lagi' })).toBeInTheDocument()
+    expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
   it('reports how many interfaces the template created', async () => {
     stub(path => path.endsWith('apply-template') ? { status: 200, body: { created: 2 } } : { status: 200, body: { items: [], next_cursor: null } })
     wrap(<InterfacesTab device={device} writable />)
-    await userEvent.click(await screen.findByRole('button', { name: 'Terapkan template tipe' }))
-    expect(await screen.findByText('2 antarmuka dibuat dari template tipe.')).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: /apply.*template/i }))
+    expect(await screen.findByText(/^2 interfaces created from the device type template/)).toBeInTheDocument()
   })
-  it('keeps the dialog open and shows the Indonesian message on stale_version', async () => {
+  it('keeps the dialog open and shows the stale_version message', async () => {
     stub((_path, init) => init.method === 'PATCH'
       ? { status: 409, body: { error: { code: 'stale_version', message: 'x', request_id: 'r' } } }
       : { status: 200, body: { items: [iface()], next_cursor: null } })
     wrap(<InterfacesTab device={device} writable />)
-    await userEvent.click(await screen.findByRole('button', { name: 'Ubah antarmuka eth0' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit interface eth0' }))
     const dialog = await screen.findByRole('dialog')
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Simpan perubahan' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Muat ulang')
-    expect(within(dialog).getByLabelText('Nama antarmuka')).toHaveValue('eth0')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Reload')
+    expect(within(dialog).getByLabelText('Interface name')).toHaveValue('eth0')
   })
 })
 
@@ -123,7 +123,7 @@ describe('EndPicker', () => {
     })
     wrap(<EndPicker end="A" siteId="s1" interfaceId="" takenElsewhere="" onChange={() => {}} />)
     await screen.findByRole('option', { name: 'srv-01' })
-    await userEvent.selectOptions(screen.getByLabelText('Perangkat A'), 'd1')
+    await userEvent.selectOptions(screen.getByLabelText('Device A'), 'd1')
     const connected = await screen.findByRole('option', { name: /eth1.*sw-01:Gi1/ })
     expect(connected).toBeDisabled()
     expect(screen.getByRole('option', { name: 'eth0 (RJ45)' })).toBeEnabled()

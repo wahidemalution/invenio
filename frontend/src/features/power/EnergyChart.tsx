@@ -36,7 +36,7 @@ export function EnergyChart({ data, period }: { data: PeriodTotal[]; period: Ene
 
   return <div className="metric-chart" ref={wrap}>
     <svg width={width} height={HEIGHT} viewBox={`0 0 ${width} ${HEIGHT}`} role="img" tabIndex={0}
-      aria-label="Grafik energi per periode dalam kWh. Gunakan tombol panah kiri dan kanan untuk membaca nilai."
+      aria-label="Energy per period in kWh chart. Use the left and right arrow keys to read values."
       onPointerMove={move} onPointerDown={move} onPointerLeave={() => setActive(null)} onBlur={() => setActive(null)} onKeyDown={key}>
       <defs><pattern id="energy-partial" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
         <rect className="energy-hatch" width="6" height="6" /><line className="energy-hatch-line" x1="0" x2="0" y1="0" y2="6" />
@@ -57,7 +57,7 @@ export function EnergyChart({ data, period }: { data: PeriodTotal[]; period: Ene
       })}
     </svg>
     <p className="chart-readout" role="status">{current
-      ? `${periodText(period, current)} · ${current.kwh === null ? 'tidak ada pembacaan' : kwhText(current.kwh)} · cakupan ${percentText(current.coverage)}${current.in_progress ? ' · masih berjalan' : ''}`
-      : 'Arahkan kursor atau pakai tombol panah untuk membaca nilai.'}</p>
+      ? `${periodText(period, current)} · ${current.kwh === null ? 'No readings' : kwhText(current.kwh)} · Coverage ${percentText(current.coverage)}${current.in_progress ? ' · In progress' : ''}`
+      : 'Hover or use the arrow keys to read values.'}</p>
   </div>
 }

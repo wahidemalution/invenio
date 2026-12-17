@@ -59,26 +59,26 @@ export function AddressDialog({ address, siteId, onClose }: { address?: IpAddres
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay">
       <DialogHeader>
-        <DialogTitle>{address ? `Ubah alamat ${address.address}` : 'Tambah alamat IP'}</DialogTitle>
-        <DialogDescription>{address ? 'Alamat dan VRF tidak dapat diubah.' : 'Alamat harus berada di dalam prefix yang sudah ada di VRF yang dipilih.'}</DialogDescription>
+        <DialogTitle>{address ? `Edit address ${address.address}` : 'Add IP address'}</DialogTitle>
+        <DialogDescription>{address ? 'Address and VRF cannot be changed.' : 'The address must be within an existing prefix in the selected VRF.'}</DialogDescription>
       </DialogHeader>
       <form className="auth-form" onSubmit={submit} noValidate>
         {address
-          ? <dl className="facts"><div><dt>Alamat</dt><dd className="mono">{address.address}</dd></div><div><dt>VRF</dt><dd>{address.vrf_name}</dd></div><div><dt>Prefix</dt><dd className="mono">{address.prefix}</dd></div>
-            <div><dt>Dipakai oleh</dt><dd>{address.device_name ? boundText(address) : 'Belum dipakai perangkat'}</dd></div></dl>
+          ? <dl className="facts"><div><dt>Address</dt><dd className="mono">{address.address}</dd></div><div><dt>VRF</dt><dd>{address.vrf_name}</dd></div><div><dt>Prefix</dt><dd className="mono">{address.prefix}</dd></div>
+            <div><dt>Used by</dt><dd>{address.device_name ? boundText(address) : 'Not assigned to a device'}</dd></div></dl>
           : <>
             <SelectField label="VRF" value={form.vrf_id} onChange={e => setForm({ ...form, vrf_id: e.target.value })}
-              placeholder={defaultVrf ? `${defaultVrf.name} (bawaan)` : 'VRF bawaan'} options={(vrfs.data ?? []).filter(v => !v.is_default).map(v => ({ value: v.id, label: v.name }))} />
-            <Field label="Alamat IP" value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} error={errors.address} autoFocus spellCheck={false} className="mono" hint="Tanpa panjang prefix, misalnya 192.0.2.10." />
+              placeholder={defaultVrf ? `${defaultVrf.name} (default)` : 'Default VRF'} options={(vrfs.data ?? []).filter(v => !v.is_default).map(v => ({ value: v.id, label: v.name }))} />
+            <Field label="IP address" value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} error={errors.address} autoFocus spellCheck={false} className="mono" hint="Without a prefix length, for example 192.0.2.10." />
           </>}
         <SelectField label="Status" value={form.status} onChange={e => setForm({ ...form, status: e.target.value as AddressFormValues['status'] })} options={ipamStatusOptions} />
-        <Field label="Deskripsi" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} error={errors.description} maxLength={200} />
-        {address?.device_id && <CheckField label="Lepaskan dari perangkat sekarang" checked={unbind} onChange={e => setUnbind(e.target.checked)} />}
+        <Field label="Description" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} error={errors.description} maxLength={200} />
+        {address?.device_id && <CheckField label="Release from device now" checked={unbind} onChange={e => setUnbind(e.target.checked)} />}
         {!unbind && <InterfaceBinder siteId={address?.site_id ?? siteId} interfaceId={interfaceId} onChange={setInterfaceId} onDeviceChange={setDeviceId} idPrefix="addr" />}
         <FormError>{error}</FormError>
         <div className="form-actions">
-          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Menyimpan…' : address ? 'Simpan perubahan' : 'Buat alamat'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Batal</Button>
+          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : address ? 'Save changes' : 'Create address'}</Button>
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
         </div>
       </form>
     </DialogContent>
@@ -92,13 +92,13 @@ function DeleteAddressDialog({ address, onClose }: { address: IpAddress; onClose
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay">
       <DialogHeader>
-        <DialogTitle>Hapus alamat {address.address}</DialogTitle>
-        <DialogDescription>Alamat dilepas dari VRF {address.vrf_name} dan kembali tersedia. Tindakan ini tercatat di audit.</DialogDescription>
+        <DialogTitle>Delete address {address.address}</DialogTitle>
+        <DialogDescription>The address is released from VRF {address.vrf_name} and becomes available again. This action is recorded in the audit log.</DialogDescription>
       </DialogHeader>
       <FormError>{error}</FormError>
       <div className="form-actions">
-        <Button variant="destructive" disabled={del.isPending} onClick={() => { setError(''); del.mutate() }}>{del.isPending ? 'Menghapus…' : 'Hapus alamat'}</Button>
-        <Button variant="ghost" onClick={onClose}>Batal</Button>
+        <Button variant="destructive" disabled={del.isPending} onClick={() => { setError(''); del.mutate() }}>{del.isPending ? 'Deleting…' : 'Delete address'}</Button>
+        <Button variant="ghost" onClick={onClose}>Cancel</Button>
       </div>
     </DialogContent>
   </Dialog>
@@ -128,13 +128,13 @@ export function AddressesPage() {
   const writable = (a: IpAddress) => a.site_id ? perm.can('inventory.write', a.site_id) : perm.global('inventory.write')
 
   let body
-  if (list.isPending) body = <p className="empty" role="status">Memuat alamat…</p>
-  else if (list.isError) body = <div className="empty" role="alert">{errorText(list.error)} <Button variant="link" onClick={() => void list.refetch()}>Coba lagi</Button></div>
-  else if (!rows.length) body = <p className="empty">Tidak ada alamat yang cocok dengan filter ini.</p>
+  if (list.isPending) body = <p className="empty" role="status">Loading addresses…</p>
+  else if (list.isError) body = <div className="empty" role="alert">{errorText(list.error)} <Button variant="link" onClick={() => void list.refetch()}>Try again</Button></div>
+  else if (!rows.length) body = <p className="empty">No addresses match your filters.</p>
   else body = <>
-    <Table aria-label="Daftar alamat IP">
+    <Table aria-label="IP address list">
       <TableHeader><TableRow>
-        <TableHead>Alamat</TableHead><TableHead>VRF</TableHead><TableHead>Prefix</TableHead><TableHead>Status</TableHead><TableHead>Terikat ke</TableHead><TableHead>Site</TableHead><TableHead className="cell-action">Aksi</TableHead>
+        <TableHead>Address</TableHead><TableHead>VRF</TableHead><TableHead>Prefix</TableHead><TableHead>Status</TableHead><TableHead>Bound to</TableHead><TableHead>Site</TableHead><TableHead className="cell-action">Actions</TableHead>
       </TableRow></TableHeader>
       <TableBody>{rows.map(a => <TableRow key={a.id}>
         <TableCell><strong className="mono">{a.address}</strong>{a.description && <small className="block muted">{a.description}</small>}</TableCell>
@@ -144,31 +144,31 @@ export function AddressesPage() {
         <TableCell>{a.device_id ? <Link className="device-link" to={`/infrastructure/devices/${a.device_id}`}>{boundText(a)}</Link> : orNone(null)}</TableCell>
         <TableCell>{a.site_code ?? 'Global'}</TableCell>
         <TableCell className="cell-action nowrap">{writable(a) && <>
-          <Button size="sm" variant="ghost" aria-label={`Ubah alamat ${a.address}`} onClick={() => setDialog({ kind: 'edit', address: a })}>Ubah</Button>
-          <Button size="sm" variant="ghost" aria-label={`Hapus alamat ${a.address}`} onClick={() => setDialog({ kind: 'delete', address: a })}>Hapus</Button>
+          <Button size="sm" variant="ghost" aria-label={`Edit address ${a.address}`} onClick={() => setDialog({ kind: 'edit', address: a })}>Edit</Button>
+          <Button size="sm" variant="ghost" aria-label={`Delete address ${a.address}`} onClick={() => setDialog({ kind: 'delete', address: a })}>Delete</Button>
         </>}</TableCell>
       </TableRow>)}</TableBody>
     </Table>
     {list.hasNextPage && <div className="load-more"><Button variant="outline" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage}>
-      {list.isFetchingNextPage ? 'Memuat…' : 'Muat lebih banyak alamat'}</Button></div>}
+      {list.isFetchingNextPage ? 'Loading…' : 'Load more addresses'}</Button></div>}
   </>
 
   return <>
     <div className="page-header">
-      <div><h1>Alamat IP</h1><p><span>Alokasi alamat dan penugasan ke antarmuka atau BMC.</span></p></div>
-      {perm.can('inventory.write') && <Button onClick={() => setDialog({ kind: 'create' })}>Tambah alamat</Button>}
+      <div><h1>IP Addresses</h1><p><span>Address allocation and assignment to interfaces or BMCs.</span></p></div>
+      {perm.can('inventory.write') && <Button onClick={() => setDialog({ kind: 'create' })}>Add IP address</Button>}
     </div>
-    <Section title="Semua alamat">
-      <form className="filter-bar" role="search" aria-label="Filter alamat" onSubmit={e => e.preventDefault()}>
-        <Field label="Cari alamat atau deskripsi" type="search" value={text} onChange={e => setText(e.target.value)} maxLength={100} />
-        <SelectField label="VRF" value={f.vrf_id} onChange={e => setF({ ...f, vrf_id: e.target.value, prefix_id: '' })} placeholder="Semua VRF" options={(vrfs.data ?? []).map(v => ({ value: v.id, label: v.name }))} />
-        <SelectField label="Prefix" value={f.prefix_id} onChange={e => setF({ ...f, prefix_id: e.target.value })} placeholder="Semua prefix" options={(prefixes.data ?? []).map(p => ({ value: p.id, label: p.network }))} />
-        <SelectField label="Site" value={f.site_id} onChange={e => setF({ ...f, site_id: e.target.value })} placeholder="Semua site" options={(sites.data ?? []).map(s => ({ value: s.id, label: s.code }))} />
-        <SelectField label="Status" value={f.status} onChange={e => setF({ ...f, status: e.target.value })} placeholder="Semua status" options={ipamStatusOptions} />
-        {deviceId && <div className="field"><span className="field-label">Perangkat</span>
-          <span>{filterDevice.data?.name ?? 'Memuat…'} <Button type="button" size="sm" variant="outline" onClick={() => setParams({})}>Hapus filter perangkat</Button></span></div>}
+    <Section title="All addresses">
+      <form className="filter-bar" role="search" aria-label="Filter addresses" onSubmit={e => e.preventDefault()}>
+        <Field label="Search address or description" type="search" value={text} onChange={e => setText(e.target.value)} maxLength={100} />
+        <SelectField label="VRF" value={f.vrf_id} onChange={e => setF({ ...f, vrf_id: e.target.value, prefix_id: '' })} placeholder="All VRFs" options={(vrfs.data ?? []).map(v => ({ value: v.id, label: v.name }))} />
+        <SelectField label="Prefix" value={f.prefix_id} onChange={e => setF({ ...f, prefix_id: e.target.value })} placeholder="All prefixes" options={(prefixes.data ?? []).map(p => ({ value: p.id, label: p.network }))} />
+        <SelectField label="Site" value={f.site_id} onChange={e => setF({ ...f, site_id: e.target.value })} placeholder="All sites" options={(sites.data ?? []).map(s => ({ value: s.id, label: s.code }))} />
+        <SelectField label="Status" value={f.status} onChange={e => setF({ ...f, status: e.target.value })} placeholder="All statuses" options={ipamStatusOptions} />
+        {deviceId && <div className="field"><span className="field-label">Device</span>
+          <span>{filterDevice.data?.name ?? 'Loading…'} <Button type="button" size="sm" variant="outline" onClick={() => setParams({})}>Clear device filter</Button></span></div>}
         <div className="filter-toggles">
-          <CheckField label="Belum dipakai perangkat" checked={f.unassigned} onChange={e => setF({ ...f, unassigned: e.target.checked })} />
+          <CheckField label="Not assigned to a device" checked={f.unassigned} onChange={e => setF({ ...f, unassigned: e.target.checked })} />
         </div>
       </form>
       {body}

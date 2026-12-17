@@ -14,11 +14,11 @@ describe('formatBig', () => {
   it('keeps every digit of an IPv6 /32 size and never rounds', () => {
     const b = formatBig('79228162514264337593543950336')
     expect(b.exact.replace(/\D/g, '')).toBe('79228162514264337593543950336')
-    expect(b.compact).toBe('sekitar 7,92 × 10^28')
+    expect(b.compact).toBe('about 7.92 × 10^28')
   })
   it('groups small values without a compact form', () => {
     expect(formatBig('254').exact).toBe('254')
-    expect(formatBig('1048576').exact).toBe('1.048.576')
+    expect(formatBig('1048576').exact).toBe('1,048,576')
     expect(formatBig('1048576').compact).toBeNull()
     expect(formatBig('999999999999999').compact).toBeNull()
     expect(formatBig('1000000000000000').compact).not.toBeNull()
@@ -33,7 +33,7 @@ describe('formatBig', () => {
   })
   it('formats percent and null', () => {
     expect(formatPercent(null)).toBe('—')
-    expect(formatPercent(12.5)).toBe('12,5%')
+    expect(formatPercent(12.5)).toBe('12.5%')
   })
 })
 
@@ -80,7 +80,7 @@ describe('validation', () => {
   })
   it('allows at most one untagged VLAN', () => {
     expect(validateMembership({ a: 'untagged', b: 'tagged', c: 'tagged' })).toBeNull()
-    expect(validateMembership({ a: 'untagged', b: 'untagged' })).toMatch(/satu VLAN untagged/)
+    expect(validateMembership({ a: 'untagged', b: 'untagged' })).toMatch(/at most one untagged VLAN/)
     expect(membershipPayload({ a: 'tagged' })).toEqual([{ vlan_id: 'a', mode: 'tagged' }])
   })
 })
@@ -89,7 +89,7 @@ describe('IPAM error codes', () => {
   const codes = ['prefix_exists', 'address_taken', 'address_no_prefix', 'address_unusable', 'address_site_mismatch', 'prefix_conflicts_addresses', 'prefix_site_conflict',
     'prefix_has_children', 'prefix_has_addresses', 'prefix_not_active', 'prefix_not_leaf', 'prefix_full', 'allocation_contended', 'vrf_name_taken', 'vrf_not_empty',
     'vrf_default_protected', 'vlan_vid_taken', 'vlan_in_use', 'vlan_site_mismatch', 'vlan_not_found', 'interface_has_addresses', 'interface_changed', 'device_has_addresses', 'site_decommissioned']
-  it.each(codes)('%s maps to Indonesian', code => {
+  it.each(codes)('%s maps to curated English text', code => {
     const t = errorText(new ApiError(409, code, 'English text', 'r'))
     expect(t).not.toContain(code)
     expect(t).not.toBe('English text')
@@ -104,7 +104,7 @@ describe('networkTypeLabel (ADR-0014)', () => {
   it('names the three known network types and keeps older free text', () => {
     expect(networkTypeLabel('ipmi')).toBe('IPMI')
     expect(networkTypeLabel('internet')).toBe('Internet')
-    expect(networkTypeLabel('local')).toBe('Lokal')
+    expect(networkTypeLabel('local')).toBe('Local')
     expect(networkTypeLabel('produksi')).toBe('produksi')
     expect(networkTypeLabel(null)).toBe('—')
   })

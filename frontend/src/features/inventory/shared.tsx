@@ -54,8 +54,8 @@ export function QueryState({ query, what, emptyText, isEmpty, children }: {
   isEmpty: boolean
   children: ReactNode
 }) {
-  if (query.isPending) return <p className="empty" role="status">Memuat {what}…</p>
-  if (query.isError) return <div className="empty" role="alert">{errorText(query.error)} <Button variant="link" onClick={() => void query.refetch()}>Coba lagi</Button></div>
+  if (query.isPending) return <p className="empty" role="status">Loading {what}…</p>
+  if (query.isError) return <div className="empty" role="alert">{errorText(query.error)} <Button variant="link" onClick={() => void query.refetch()}>Try again</Button></div>
   if (isEmpty) return <p className="empty">{emptyText}</p>
   return <>{children}</>
 }

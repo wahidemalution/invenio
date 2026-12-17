@@ -33,14 +33,14 @@ export function MetricChart({ data, unit, label, timeZone, partial, describe }: 
   const segments = splitSegments(points, data.bucket_seconds, data.resolution)
 
   const days = to - from > 24 * 3600_000
-  const axis = new Intl.DateTimeFormat('id-ID', days ? { day: 'numeric', month: 'short', timeZone } : { hour: '2-digit', minute: '2-digit', timeZone })
-  const full = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone })
+  const axis = new Intl.DateTimeFormat('en-GB', days ? { day: 'numeric', month: 'short', timeZone } : { hour: '2-digit', minute: '2-digit', timeZone })
+  const full = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone })
   const marks = width < 420 ? 3 : 5
   const tickLabels = tickText(ticks)
 
   // A refetch can return fewer points than the one the pointer was on.
   const current = active === null ? undefined : points[Math.min(active, points.length - 1)]
-  const reading = current && (describe ? describe(current) : `${formatReading(current.avg, unit)}` + (data.resolution === 'raw' ? '' : ` (min ${formatReading(current.min, unit)}, maks ${formatReading(current.max, unit)})`))
+  const reading = current && (describe ? describe(current) : `${formatReading(current.avg, unit)}` + (data.resolution === 'raw' ? '' : ` (min ${formatReading(current.min, unit)}, max ${formatReading(current.max, unit)})`))
   const text = current && `${full.format(new Date(current.start))} · ${reading}`
 
   function move(e: React.PointerEvent<SVGSVGElement>) {
@@ -62,7 +62,7 @@ export function MetricChart({ data, unit, label, timeZone, partial, describe }: 
 
   return <div className="metric-chart" ref={wrap}>
     <svg width={width} height={HEIGHT} viewBox={`0 0 ${width} ${HEIGHT}`} role="img" tabIndex={0}
-      aria-label={`Grafik ${label}. Gunakan tombol panah kiri dan kanan untuk membaca nilai.`}
+      aria-label={`${label} chart. Use the left and right arrow keys to read values.`}
       onPointerMove={move} onPointerDown={move} onPointerLeave={() => setActive(null)} onBlur={() => setActive(null)} onKeyDown={key}>
       {ticks.map((t, i) => <g key={t}>
         <line className="chart-grid" x1={PAD.left} x2={width - PAD.right} y1={y(t)} y2={y(t)} />
@@ -82,6 +82,6 @@ export function MetricChart({ data, unit, label, timeZone, partial, describe }: 
         <circle className="chart-marker" cx={x(time(current))} cy={y(current.avg)} r={4} />
       </>}
     </svg>
-    <p className="chart-readout" role="status">{text ?? 'Arahkan kursor atau pakai tombol panah untuk membaca nilai.'}</p>
+    <p className="chart-readout" role="status">{text ?? 'Hover or use the arrow keys to read values.'}</p>
   </div>
 }

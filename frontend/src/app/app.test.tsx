@@ -6,6 +6,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { built, routes } from './router'
 import { navItems } from './navigation'
 import { safeNext } from '@/features/auth/LoginPage'
+import { formatTime } from '@/lib/time'
 
 function renderAt(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -54,9 +55,9 @@ describe('app shell', () => {
   it('redirects / to overview and renders every navigation entry', async () => {
     mockFetch({ '/health/ready': { status: 200, body: ready }, '/api/v1/meta': { status: 200, body: meta } })
     const router = renderAt('/')
-    expect(await screen.findByRole('heading', { level: 1, name: 'Ikhtisar infrastruktur' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Infrastructure overview' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/overview')
-    const nav = screen.getByRole('navigation', { name: 'Navigasi utama' })
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' })
     for (const item of navItems.filter(i => !i.hidden)) {
       expect(within(nav).getByRole('link', { name: item.label })).toHaveAttribute('href', item.to)
     }
@@ -65,13 +66,13 @@ describe('app shell', () => {
   it('shows only the screens the owner uses, in order (ADR-0014, monitoring restored)', async () => {
     mockFetch({ '/health/ready': { status: 200, body: ready }, '/api/v1/meta': { status: 200, body: meta } })
     renderAt('/overview')
-    const nav = await screen.findByRole('navigation', { name: 'Navigasi utama' })
+    const nav = await screen.findByRole('navigation', { name: 'Main navigation' })
     expect(within(nav).getAllByRole('link').map(a => a.textContent)).toEqual([
-      'Ikhtisar', 'Rack', 'Perangkat', 'Jaringan IP', 'Alert', 'Kesehatan', 'Daya & Termal',
-      'Laporan Energi', 'Event Log', 'Site & Ruangan', 'Tipe Perangkat',
-      'Akun saya', 'Pengguna', 'Audit', 'Collector & Kredensial', 'Sistem'
+      'Overview', 'Racks', 'Devices', 'IP Networks', 'Alerts', 'Health', 'Power & Thermal',
+      'Energy Reports', 'Event Log', 'Sites & Rooms', 'Device Types',
+      'My Account', 'Users', 'Audit', 'Collectors & Credentials', 'System'
     ])
-    for (const label of ['Koneksi', 'Alamat IP', 'VLAN & VRF', 'Pemeliharaan']) {
+    for (const label of ['Connections', 'IP Addresses', 'VLANs & VRFs', 'Maintenance Windows']) {
       expect(within(nav).queryByRole('link', { name: label })).not.toBeInTheDocument()
     }
   })
@@ -79,14 +80,14 @@ describe('app shell', () => {
   it('keeps hidden screens reachable by URL with their title', async () => {
     mockFetch({})
     renderAt('/infrastructure/connections')
-    expect(await screen.findByRole('heading', { level: 1, name: 'Koneksi' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Connections' })).toBeInTheDocument()
   })
 
   it('lists only screens that exist, and no power control (ADR-0012)', async () => {
     expect(navItems.filter(i => !built.has(i.to)).map(i => i.label)).toEqual([])
     mockFetch({})
     renderAt('/operations/power-actions')
-    expect(await screen.findByRole('heading', { name: 'Halaman tidak tersedia' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Page unavailable' })).toBeInTheDocument()
   })
 
   it('every nav route resolves to a page, not the 404 view', async () => {
@@ -102,17 +103,17 @@ describe('app shell', () => {
   it('shows not-found for unknown routes', async () => {
     mockFetch({})
     renderAt('/nope')
-    expect(await screen.findByRole('heading', { name: 'Halaman tidak tersedia' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Page unavailable' })).toBeInTheDocument()
   })
 
   it('toggles theme and keeps it for the session', async () => {
     mockFetch({ '/health/ready': { status: 200, body: ready }, '/api/v1/meta': { status: 200, body: meta } })
     renderAt('/overview')
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Gunakan tema gelap' }))
+    await user.click(await screen.findByRole('button', { name: 'Switch to dark theme' }))
     expect(document.documentElement).toHaveClass('dark')
     expect(sessionStorage.getItem('invenio.theme')).toBe('dark')
-    await user.click(screen.getByRole('button', { name: 'Gunakan tema terang' }))
+    await user.click(screen.getByRole('button', { name: 'Switch to light theme' }))
     expect(document.documentElement).not.toHaveClass('dark')
   })
 
@@ -122,9 +123,9 @@ describe('app shell', () => {
     const user = userEvent.setup()
     await screen.findByRole('heading', { level: 1 })
     await user.keyboard('{Control>}k{/Control}')
-    const dialog = await screen.findByRole('dialog', { name: 'Cari di workspace' })
+    const dialog = await screen.findByRole('dialog', { name: 'Search workspace' })
     await user.type(within(dialog).getByRole('searchbox'), 'rack')
-    expect(within(dialog).getByRole('link', { name: /Rack/ })).toHaveAttribute('href', '/infrastructure/racks')
+    expect(within(dialog).getByRole('link', { name: /Racks/ })).toHaveAttribute('href', '/infrastructure/racks')
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
@@ -134,9 +135,9 @@ describe('overview system status', () => {
   it('shows loading, then real readiness data', async () => {
     mockFetch({ '/health/ready': { status: 200, body: ready }, '/api/v1/meta': { status: 200, body: meta } })
     renderAt('/overview')
-    expect(await screen.findByText('Memeriksa status sistem…')).toBeInTheDocument()
-    const table = await screen.findByRole('table', { name: 'Status sistem' })
-    expect(within(table).getByText('Terhubung')).toBeInTheDocument()
+    expect(await screen.findByText('Checking system status…')).toBeInTheDocument()
+    const table = await screen.findByRole('table', { name: 'System status' })
+    expect(within(table).getByText('Connected')).toBeInTheDocument()
     expect(within(table).getByText('1 / 1')).toBeInTheDocument()
   })
 
@@ -146,21 +147,21 @@ describe('overview system status', () => {
       '/api/v1/meta': { status: 200, body: meta }
     })
     renderAt('/overview')
-    expect(await screen.findByText('Skema perlu migrasi')).toBeInTheDocument()
+    expect(await screen.findByText('Migration required')).toBeInTheDocument()
   })
 
   it('shows an error state with retry when the API is unreachable', async () => {
     mockFetch({ '/health/ready': 'network', '/api/v1/meta': 'network' })
     renderAt('/overview')
-    const alert = (await screen.findByText(/^Status sistem tidak dapat dimuat/)).closest<HTMLElement>('[role="alert"]')!
-    expect(alert).toHaveTextContent('Server tidak dapat dihubungi.')
-    expect(within(alert).getByRole('button', { name: 'Coba lagi' })).toBeInTheDocument()
+    const alert = (await screen.findByText(/^System status could not be loaded/)).closest<HTMLElement>('[role="alert"]')!
+    expect(alert).toHaveTextContent('Unable to reach the server.')
+    expect(within(alert).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 
   it('never renders zero for metrics that have no data yet', async () => {
     mockFetch({ '/health/ready': { status: 200, body: ready }, '/api/v1/meta': { status: 200, body: meta } })
     renderAt('/overview')
-    const stats = await screen.findByLabelText('Ringkasan metrik')
+    const stats = await screen.findByLabelText('Key metrics')
     expect(within(stats).queryByText('0')).not.toBeInTheDocument()
     expect(within(stats).getAllByText('—')).toHaveLength(4)
   })
@@ -170,7 +171,7 @@ describe('authentication', () => {
   it('sends signed-out users to /login and keeps the destination', async () => {
     mockFetch({ '/api/v1/auth/me': { status: 401, body: { error: { code: 'unauthenticated', message: 'x', request_id: 'r' } } } })
     const router = renderAt('/settings/account')
-    expect(await screen.findByRole('heading', { name: 'Masuk ke workspace' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Sign in to your workspace' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/login')
     expect(router.state.location.search).toBe('?next=%2Fsettings%2Faccount')
   })
@@ -191,26 +192,26 @@ describe('authentication', () => {
     const user = userEvent.setup()
     await user.type(await screen.findByLabelText('Username'), 'admin')
     await user.type(screen.getByLabelText('Password'), 'wrong-password')
-    await user.click(screen.getByRole('button', { name: 'Masuk' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Username atau password salah')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Incorrect username or password')
     await user.clear(screen.getByLabelText('Password'))
     await user.type(screen.getByLabelText('Password'), 'FAKE_PASSWORD_1x')
-    await user.click(screen.getByRole('button', { name: 'Masuk' }))
-    expect(await screen.findByRole('heading', { level: 1, name: 'Akun saya' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'My Account' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/settings/account')
   })
 
   it('asks for the second factor when the session is MFA-pending', async () => {
     mockFetch({ '/api/v1/auth/me': { status: 200, body: meBody({ mfa_pending: true }) } })
     const router = renderAt('/overview')
-    expect(await screen.findByRole('heading', { name: 'Verifikasi dua langkah' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Two-step verification' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/login')
   })
 
   it('forces a password change before the workspace', async () => {
     mockFetch({ '/api/v1/auth/me': { status: 200, body: meBody({ must_change_password: true }) } })
     const router = renderAt('/overview')
-    expect(await screen.findByRole('heading', { name: 'Buat password baru' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Set a new password' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/ganti-password')
   })
 
@@ -220,11 +221,11 @@ describe('authentication', () => {
       '/health/ready': { status: 200, body: ready }, '/api/v1/meta': { status: 200, body: meta }
     })
     renderAt('/settings/users')
-    expect(await screen.findByRole('heading', { name: 'Tidak ada izin' })).toBeInTheDocument()
-    const nav = screen.getByRole('navigation', { name: 'Navigasi utama' })
-    expect(within(nav).queryByRole('link', { name: 'Pengguna' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument()
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' })
+    expect(within(nav).queryByRole('link', { name: 'Users' })).not.toBeInTheDocument()
     expect(within(nav).queryByRole('link', { name: 'Audit' })).not.toBeInTheDocument()
-    expect(within(nav).getByRole('link', { name: 'Akun saya' })).toBeInTheDocument()
+    expect(within(nav).getByRole('link', { name: 'My Account' })).toBeInTheDocument()
   })
 
   it('logs out with the CSRF token and returns to /login', async () => {
@@ -237,8 +238,8 @@ describe('authentication', () => {
     const router = renderAt('/overview')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: /Admin Satu/ }))
-    await user.click(screen.getByRole('button', { name: 'Keluar' }))
-    expect(await screen.findByRole('heading', { name: 'Masuk ke workspace' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(await screen.findByRole('heading', { name: 'Sign in to your workspace' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/login')
     const call = fetchMock.mock.calls.find(([url, init]) => url === '/api/v1/auth/logout' && init?.method === 'POST')
     expect((call?.[1]?.headers as Record<string, string>)['X-CSRF-Token']).toBe('csrf-123')
@@ -249,5 +250,15 @@ describe('authentication', () => {
     for (const bad of [null, '', 'https://evil.example', '//evil.example', '/\\evil.example', '/login']) {
       expect(safeNext(bad)).toBe('/overview')
     }
+  })
+})
+
+describe('English locale (ADR-0015)', () => {
+  it('formats instants in en-GB: day first, English month, 24-hour clock, display zone kept', () => {
+    const text = formatTime('2026-12-01T13:05:00Z', 'Asia/Jakarta')
+    expect(text).toMatch(/^1 Dec 2026/)
+    expect(text).toContain('20:05')
+    expect(text).not.toMatch(/Des|PM/)
+    expect(formatTime(null)).toBe('—')
   })
 })

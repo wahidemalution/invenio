@@ -87,14 +87,22 @@ export function layoutLane(rack: { height_u: number; numbering: Numbering }, pla
 }
 
 export const lifecycleLabel: Record<string, string> = {
-  planned: 'Direncanakan', active: 'Aktif', maintenance: 'Pemeliharaan', decommissioned: 'Dinonaktifkan'
+  planned: 'Planned', active: 'Active', maintenance: 'Maintenance', decommissioned: 'Decommissioned'
 }
-export const faceLabel: Record<string, string> = { front: 'Depan', rear: 'Belakang', full: 'Penuh (depan dan belakang)' }
-export const categoryLabel: Record<string, string> = { server: 'Server', switch: 'Switch', pdu: 'PDU', storage: 'Storage', other: 'Lainnya' }
+export const faceLabel: Record<string, string> = { front: 'Front', rear: 'Rear', full: 'Full (front and rear)' }
+export const categoryLabel: Record<string, string> = { server: 'Server', switch: 'Switch', pdu: 'PDU', storage: 'Storage', other: 'Other' }
 
-/** "U12" or "U12 sampai U14" in the rack's own numbering. */
+/** "U12" or "U12 to U14" in the rack's own numbering. */
 export function unitRange(startU: number, size: number): string {
-  return size <= 1 ? `U${startU}` : `U${startU} sampai U${startU + size - 1}`
+  return size <= 1 ? `U${startU}` : `U${startU} to U${startU + size - 1}`
+}
+
+/** Face in a sentence: "front face", "rear face" or "front and rear faces". */
+export function faceWords(face: string): string {
+  if (face === 'front') return 'front face'
+  if (face === 'rear') return 'rear face'
+  if (face === 'full') return 'front and rear faces'
+  return `${face} face`
 }
 
 export function truncate(text: string, max: number): string {
@@ -110,7 +118,7 @@ export function placementText(p: ElevationPlacement, maxChars = 34): { title: st
 }
 
 export function placementLabel(p: ElevationPlacement): string {
-  return `${p.device_name}, ${p.manufacturer_name} ${p.type_model}, ${lifecycleLabel[p.lifecycle] ?? p.lifecycle}, ${unitRange(p.start_u, p.height_u)}, sisi ${faceLabel[p.face]?.toLowerCase() ?? p.face}`
+  return `${p.device_name}, ${p.manufacturer_name} ${p.type_model}, ${lifecycleLabel[p.lifecycle] ?? p.lifecycle}, ${unitRange(p.start_u, p.height_u)}, ${faceWords(p.face)}`
 }
 
 export interface Utilization { used: number; reserved: number; free: number }

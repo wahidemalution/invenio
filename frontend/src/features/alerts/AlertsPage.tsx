@@ -11,10 +11,10 @@ import { AlertDialog } from './AlertDialog'
 import { AlertTable } from './AlertTable'
 import { EvaluatorNotice } from './EvaluatorNotice'
 
-const statuses = [{ value: 'active', label: 'Aktif' }, { value: 'resolved', label: 'Selesai' }, { value: 'all', label: 'Semua' }]
-const severities = [{ value: 'critical', label: 'Kritis' }, { value: 'warning', label: 'Peringatan' }]
+const statuses = [{ value: 'active', label: 'Active' }, { value: 'resolved', label: 'Resolved' }, { value: 'all', label: 'All' }]
+const severities = [{ value: 'critical', label: 'Critical' }, { value: 'warning', label: 'Warning' }]
 
-/** Monitoring → Alert. `?alert=<id>` opens one alert, so it can be linked. */
+/** Monitoring → Alerts. `?alert=<id>` opens one alert, so it can be linked. */
 export function AlertsPage() {
   const perm = usePermission()
   const sites = useSites()
@@ -35,21 +35,21 @@ export function AlertsPage() {
   const filtered = !!severity || !!site || status !== 'active'
   return <>
     <div className="page-header">
-      <div><h1>Alert</h1><p><span>Dibuka dan ditutup otomatis dari data pemantauan setiap 30 detik. Data yang hilang tidak pernah menutup alert.</span></p></div>
+      <div><h1>Alerts</h1><p><span>Alerts open and resolve automatically from monitoring data every 30 seconds. Missing data never resolves an alert.</span></p></div>
     </div>
     <EvaluatorNotice />
-    <Section title="Antrean alert">
+    <Section title="Alert queue">
       <div>
         <div className="filter-bar">
           <SelectField label="Status" value={status} onChange={e => setStatus(e.target.value)} options={statuses} />
-          <SelectField label="Tingkat" value={severity} onChange={e => setSeverity(e.target.value)} options={severities} placeholder="Semua tingkat" />
-          {siteOptions.length > 1 && <SelectField label="Site" value={site} onChange={e => setSite(e.target.value)} options={siteOptions} placeholder="Semua site" />}
+          <SelectField label="Severity" value={severity} onChange={e => setSeverity(e.target.value)} options={severities} placeholder="All severities" />
+          {siteOptions.length > 1 && <SelectField label="Site" value={site} onChange={e => setSite(e.target.value)} options={siteOptions} placeholder="All sites" />}
         </div>
-        <QueryState query={alerts} what="alert" isEmpty={items.length === 0}
-          emptyText={filtered ? 'Tidak ada alert yang cocok dengan filter ini.' : 'Tidak ada alert aktif.'}>
+        <QueryState query={alerts} what="alerts" isEmpty={items.length === 0}
+          emptyText={filtered ? 'No alerts match these filters.' : 'No active alerts.'}>
           <AlertTable items={items} onOpen={id => setParams({ alert: id })} />
           {alerts.hasNextPage && <div className="form-actions"><Button variant="outline" disabled={alerts.isFetchingNextPage} onClick={() => void alerts.fetchNextPage()}>
-            {alerts.isFetchingNextPage ? 'Memuat…' : 'Muat lebih banyak'}</Button></div>}
+            {alerts.isFetchingNextPage ? 'Loading…' : 'Load more'}</Button></div>}
         </QueryState>
       </div>
     </Section>

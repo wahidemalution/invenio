@@ -7,7 +7,7 @@ import { formatTime, useDisplayTimezone } from '@/lib/time'
 import { faceLabel, unitRange } from './elevation'
 import { orNone } from './shared'
 
-const kindLabel: Record<string, string> = { place: 'Dipasang', move: 'Dipindahkan', release: 'Dilepas' }
+const kindLabel: Record<string, string> = { place: 'Installed', move: 'Moved', release: 'Released' }
 
 function where(rack: string | null, start: number | null, size: number | null, face: string | null) {
   if (rack === null || start === null || size === null) return orNone(null)
@@ -26,13 +26,13 @@ export function historyRow(e: PlacementHistoryEntry) {
 export function HistoryTable({ query, label, showDevice }: { query: UseInfiniteQueryResult<InfiniteData<Page<PlacementHistoryEntry>>>; label: string; showDevice: boolean }) {
   const tz = useDisplayTimezone()
   const rows = query.data?.pages.flatMap(p => p.items) ?? []
-  if (query.isPending) return <p className="empty" role="status">Memuat riwayat…</p>
-  if (query.isError) return <div className="empty" role="alert">{errorText(query.error)} <Button variant="link" onClick={() => void query.refetch()}>Coba lagi</Button></div>
-  if (!rows.length) return <p className="empty">Belum ada riwayat penempatan.</p>
+  if (query.isPending) return <p className="empty" role="status">Loading history…</p>
+  if (query.isError) return <div className="empty" role="alert">{errorText(query.error)} <Button variant="link" onClick={() => void query.refetch()}>Try again</Button></div>
+  if (!rows.length) return <p className="empty">No placement history yet.</p>
   return <>
     <Table aria-label={label}>
       <TableHeader><TableRow>
-        <TableHead>Waktu</TableHead>{showDevice && <TableHead>Perangkat</TableHead>}<TableHead>Aksi</TableHead><TableHead>Dari</TableHead><TableHead>Ke</TableHead><TableHead>Alasan</TableHead><TableHead>Oleh</TableHead>
+        <TableHead>Time</TableHead>{showDevice && <TableHead>Device</TableHead>}<TableHead>Action</TableHead><TableHead>From</TableHead><TableHead>To</TableHead><TableHead>Reason</TableHead><TableHead>By</TableHead>
       </TableRow></TableHeader>
       <TableBody>{rows.map(e => {
         const h = historyRow(e)
@@ -45,6 +45,6 @@ export function HistoryTable({ query, label, showDevice }: { query: UseInfiniteQ
       })}</TableBody>
     </Table>
     {query.hasNextPage && <div className="load-more"><Button variant="outline" onClick={() => void query.fetchNextPage()} disabled={query.isFetchingNextPage}>
-      {query.isFetchingNextPage ? 'Memuat…' : 'Muat riwayat lebih lama'}</Button></div>}
+      {query.isFetchingNextPage ? 'Loading…' : 'Load older history'}</Button></div>}
   </>
 }

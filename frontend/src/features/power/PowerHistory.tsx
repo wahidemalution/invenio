@@ -12,7 +12,7 @@ import { MetricChart } from './MetricChart'
 import { coverageText, ranges, wattsText, type Bucket, type MetricRange } from './power'
 
 /** Summed server power over time for all sites, one site or one rack. */
-export function PowerHistory({ siteId, rackId, current, title = 'Daya server', link = true }: {
+export function PowerHistory({ siteId, rackId, current, title = 'Server power', link = true }: {
   siteId?: string; rackId?: string; current?: PowerGroup; title?: string; link?: boolean
 }) {
   const tz = useDisplayTimezone()
@@ -28,22 +28,22 @@ export function PowerHistory({ siteId, rackId, current, title = 'Daya server', l
   const data = q.data
   const most = Math.max(0, ...(data?.buckets ?? []).map(b => b.servers))
   const partial = data?.buckets.some(b => b.servers < most) ?? false
-  return <Section title={title} detail="Jumlah pembacaan BMC semua server. Celah berarti tidak ada data." className="power-section"
-    {...(link ? { to: '/monitoring/energy', action: 'Laporan energi' } : {})}>
+  return <Section title={title} detail="Sum of BMC readings across servers. Gaps indicate missing data." className="power-section"
+    {...(link ? { to: '/monitoring/energy', action: 'Energy Reports' } : {})}>
     <CardContent className="power-content">
       <div className="power-toolbar">
-        <div><strong>{wattsText(current?.watts)}</strong><span>Pembacaan terakhir</span></div>
+        <div><strong>{wattsText(current?.watts)}</strong><span>Latest reading</span></div>
         <Tabs value={range} onValueChange={v => setRange(v as MetricRange)}>
-          <TabsList aria-label={`Rentang ${title.toLowerCase()}`}>{ranges.map(r => <TabsTrigger key={r.value} value={r.value} aria-label={r.label} title={r.label}>{r.short}</TabsTrigger>)}</TabsList>
+          <TabsList aria-label={`${title} range`}>{ranges.map(r => <TabsTrigger key={r.value} value={r.value} aria-label={r.label} title={r.label}>{r.short}</TabsTrigger>)}</TabsList>
         </Tabs>
       </div>
-      <QueryState query={q} what="riwayat daya" isEmpty={data?.buckets.length === 0} emptyText="Belum ada pembacaan daya pada rentang ini.">
+      <QueryState query={q} what="power history" isEmpty={data?.buckets.length === 0} emptyText="No power readings in this range.">
         {data && <div className={q.isPlaceholderData ? 'metric-stale' : undefined}>
-          <MetricChart label={title.toLowerCase()} unit="W" timeZone={tz}
+          <MetricChart label={title} unit="W" timeZone={tz}
             data={{ ...data, buckets: data.buckets.map(b => ({ start: b.start, count: b.servers, min: b.watts, max: b.watts, avg: b.watts, covered_seconds: data.bucket_seconds })) }}
-            partial={b => b.count < most} describe={(b: Bucket) => `${wattsText(b.avg)} (${b.count} server terbaca)`} />
-          {partial && <p className="field-hint">Garis putus-putus: lebih sedikit server terbaca daripada saat terbanyak ({most} server), jadi totalnya lebih rendah.</p>}
-          {data.kwh !== null && <p className="metric-energy">Perkiraan energi yang terbaca: {kwhText(data.kwh)}</p>}
+            partial={b => b.count < most} describe={(b: Bucket) => `${wattsText(b.avg)} (${b.count} ${b.count === 1 ? 'server' : 'servers'} reporting)`} />
+          {partial && <p className="field-hint">Dashed line: fewer servers reported than at the busiest point ({most} {most === 1 ? 'server' : 'servers'}), so the total is lower.</p>}
+          {data.kwh !== null && <p className="metric-energy">Estimated observed energy: {kwhText(data.kwh)}</p>}
         </div>}
       </QueryState>
       {current && <p className="chart-coverage"><Radio aria-hidden="true" />{coverageText(current)}</p>}

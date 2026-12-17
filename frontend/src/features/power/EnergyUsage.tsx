@@ -49,6 +49,7 @@ export function EnergyUsage({ rack }: { rack?: { id: string; site_id: string } }
   const read = byPeriod.filter(p => p.kwh !== null)
   const top = read.reduce<typeof read[number] | undefined>((a, b) => !a || (b.kwh ?? 0) > (a.kwh ?? 0) ? b : a, undefined)
   const noun = periods.find(p => p.value === data?.period)?.noun ?? ''
+  const nouns = periods.find(p => p.value === data?.period)?.plural ?? ''
   const head = groups.find(g => g.value === data?.group)?.head ?? ''
   const change = (fn: () => void) => { fn(); setShown(PAGE) }
   // Newest period first; within a period the server's order (site, name).
@@ -57,58 +58,58 @@ export function EnergyUsage({ rack }: { rack?: { id: string; site_id: string } }
   return <div className="stack">
     <div className="metric-controls energy-controls">
       <Tabs value={period} onValueChange={v => change(() => { setPeriod(v as EnergyPeriod); setFrom(''); setTo('') })}>
-        <TabsList aria-label="Periode laporan">{periods.map(p => <TabsTrigger key={p.value} value={p.value}>{p.label}</TabsTrigger>)}</TabsList>
+        <TabsList aria-label="Report period">{periods.map(p => <TabsTrigger key={p.value} value={p.value}>{p.label}</TabsTrigger>)}</TabsList>
       </Tabs>
-      {data && rows.length > 0 && !badRange && !q.isError && !q.isPlaceholderData && <Button variant="outline" asChild><a href={api.energyReportFile(filters)} download><Download />Unduh Excel</a></Button>}
+      {data && rows.length > 0 && !badRange && !q.isError && !q.isPlaceholderData && <Button variant="outline" asChild><a href={api.energyReportFile(filters)} download><Download />Download Excel</a></Button>}
     </div>
     <div className="filter-bar filter-bar-plain energy-filters">
-      <SelectField label="Kelompok" value={group} onChange={e => change(() => { const g = e.target.value as EnergyGroup; setGroup(g); if (g === 'site') setRackId('') })}
-        options={rack ? [{ value: 'rack', label: 'Seluruh rack' }, { value: 'device', label: 'Per server' }] : groups} />
-      {!rack && siteOptions.length > 1 && <SelectField label="Site" value={site} onChange={e => change(() => { setSite(e.target.value); setRackId('') })} options={siteOptions} placeholder="Semua site" />}
-      {!rack && inventory && <SelectField label="Rack" value={rackId} onChange={e => change(() => { setRackId(e.target.value); if (e.target.value && group === 'site') setGroup('rack') })} placeholder="Semua rack"
+      <SelectField label="Group by" value={group} onChange={e => change(() => { const g = e.target.value as EnergyGroup; setGroup(g); if (g === 'site') setRackId('') })}
+        options={rack ? [{ value: 'rack', label: 'Whole rack' }, { value: 'device', label: 'By server' }] : groups} />
+      {!rack && siteOptions.length > 1 && <SelectField label="Site" value={site} onChange={e => change(() => { setSite(e.target.value); setRackId('') })} options={siteOptions} placeholder="All sites" />}
+      {!rack && inventory && <SelectField label="Rack" value={rackId} onChange={e => change(() => { setRackId(e.target.value); if (e.target.value && group === 'site') setGroup('rack') })} placeholder="All racks"
         options={(racks.data ?? []).map(r => ({ value: r.id, label: `${r.code} · ${r.room_code} · ${r.name}` }))} />}
-      <Field label="Dari" type="date" value={from || (data?.from ?? '')} onChange={e => change(() => setFrom(e.target.value))} />
-      <Field label="Sampai" type="date" value={to || (data?.to ?? '')} onChange={e => change(() => setTo(e.target.value))} error={badRange ? 'Tanggal akhir sebelum tanggal awal.' : undefined} />
+      <Field label="From" type="date" value={from || (data?.from ?? '')} onChange={e => change(() => setFrom(e.target.value))} />
+      <Field label="To" type="date" value={to || (data?.to ?? '')} onChange={e => change(() => setTo(e.target.value))} error={badRange ? 'End date is before the start date.' : undefined} />
     </div>
-    <QueryState query={q} what="catatan energi" isEmpty={rows.length === 0}
-      emptyText="Belum ada catatan energi pada rentang ini. Catatan dimulai sejak server masuk inventaris dan diperbarui setiap 5 menit.">
+    <QueryState query={q} what="energy records" isEmpty={rows.length === 0}
+      emptyText="No energy records in this range yet. Records start when servers enter inventory and are updated every 5 minutes.">
       {data && <div className={q.isPlaceholderData ? 'stack metric-stale' : 'stack'}>
-        <Section title="Pemakaian energi" detail={`${dayText(data.from)} sampai ${dayText(data.to)}`}>
+        <Section title="Energy usage" detail={`${dayText(data.from)} to ${dayText(data.to)}`}>
           <div className="section-body">
             <dl className="metric-summary energy-summary">
-              <div><dt>Total terbaca</dt><dd>{kwhText(sum.kwh)}</dd></div>
-              <div><dt>Cakupan waktu</dt><dd>{percentText(sum.coverage)}</dd></div>
-              <div><dt>Rata-rata per {noun}</dt><dd>{kwhText(finishedAverage(byPeriod))}<small className="block muted">Hanya {noun} yang sudah selesai</small></dd></div>
-              <div><dt>Tertinggi</dt><dd>{kwhText(top?.kwh ?? null)}{top && <small className="block muted">{periodText(data.period, top)}</small>}</dd></div>
+              <div><dt>Total reported</dt><dd>{kwhText(sum.kwh)}</dd></div>
+              <div><dt>Time coverage</dt><dd>{percentText(sum.coverage)}</dd></div>
+              <div><dt>Average per {noun}</dt><dd>{kwhText(finishedAverage(byPeriod))}<small className="block muted">Completed {nouns} only</small></dd></div>
+              <div><dt>Highest</dt><dd>{kwhText(top?.kwh ?? null)}{top && <small className="block muted">{periodText(data.period, top)}</small>}</dd></div>
             </dl>
             {read.length > 0 && <EnergyChart data={byPeriod} period={data.period} />}
-            {byPeriod.some(p => p.kwh !== null && p.coverage < FULL_COVERAGE) && <p className="field-hint">Batang bergaris: server terbaca kurang dari 95% waktu, jadi pemakaian sebenarnya lebih tinggi.</p>}
-            <p className="field-hint">Perkiraan dari pembacaan BMC server. Bukan angka meteran listrik; switch, storage, PDU, dan pendingin tidak termasuk.</p>
+            {byPeriod.some(p => p.kwh !== null && p.coverage < FULL_COVERAGE) && <p className="field-hint">Striped bars: servers reported data for less than 95% of the time, so actual usage is higher.</p>}
+            <p className="field-hint">Estimated from server BMC readings, not utility meter readings. Switches, storage, PDUs, and cooling are excluded.</p>
           </div>
         </Section>
-        {byGroup.length > 1 && <Section title={`Total per ${head.toLowerCase()}`} detail="Seluruh rentang, pemakaian tertinggi di atas.">
-          <div className="table-scroll"><Table aria-label={`Total per ${head.toLowerCase()}`}>
-            <TableHeader><TableRow><TableHead>{head}</TableHead><TableHead>Lokasi</TableHead><TableHead>Energi</TableHead><TableHead>Puncak</TableHead><TableHead>Cakupan</TableHead></TableRow></TableHeader>
+        {byGroup.length > 1 && <Section title={`Total by ${head.toLowerCase()}`} detail="Entire date range, highest usage first.">
+          <div className="table-scroll"><Table aria-label={`Total by ${head.toLowerCase()}`}>
+            <TableHeader><TableRow><TableHead>{head}</TableHead><TableHead>Location</TableHead><TableHead>Energy</TableHead><TableHead>Peak</TableHead><TableHead>Coverage</TableHead></TableRow></TableHeader>
             <TableBody>{byGroup.slice(0, PAGE).map(g => <TableRow key={g.id ?? g.site_id}>
               <TableCell><Name row={g} group={data.group} inventory={inventory} /></TableCell><TableCell className="mono">{placeText(g)}</TableCell>
               <TableCell className="mono">{kwhText(g.kwh)}</TableCell><TableCell className="mono">{wattsText(g.peak_w)}</TableCell><TableCell className="mono">{percentText(g.coverage)}</TableCell>
             </TableRow>)}</TableBody>
           </Table></div>
-          {byGroup.length > PAGE && <p className="field-hint section-body">Menampilkan {PAGE} dari {byGroup.length}. Semua baris ada di file Excel.</p>}
+          {byGroup.length > PAGE && <p className="field-hint section-body">Showing {PAGE} of {byGroup.length}. All rows are included in the Excel file.</p>}
         </Section>}
-        <Section title="Rincian" detail={`Satu baris per ${head.toLowerCase()} per ${noun}, terbaru di atas.`}>
-          <div className="table-scroll"><Table aria-label="Rincian energi">
-            <TableHeader><TableRow><TableHead>Periode</TableHead><TableHead>{head}</TableHead><TableHead>Energi</TableHead><TableHead>Puncak</TableHead><TableHead>Server terbaca</TableHead><TableHead>Cakupan</TableHead></TableRow></TableHeader>
+        <Section title="Details" detail={`One row per ${head.toLowerCase()} per ${noun}, newest first.`}>
+          <div className="table-scroll"><Table aria-label="Energy details">
+            <TableHeader><TableRow><TableHead>Period</TableHead><TableHead>{head}</TableHead><TableHead>Energy</TableHead><TableHead>Peak</TableHead><TableHead>Servers reporting</TableHead><TableHead>Coverage</TableHead></TableRow></TableHeader>
             <TableBody>{detail.slice(0, shown).map(r => <TableRow key={`${r.period_start}/${r.id ?? r.site_id}`}>
-              <TableCell>{periodText(data.period, r)}{r.in_progress && ' '}{r.in_progress && <Status tone="unknown">Berjalan</Status>}</TableCell>
+              <TableCell>{periodText(data.period, r)}{r.in_progress && ' '}{r.in_progress && <Status tone="unknown">In progress</Status>}</TableCell>
               <TableCell><Name row={r} group={data.group} inventory={inventory} /><small className="block muted mono">{placeText(r)}</small></TableCell>
               <TableCell className="mono">{kwhText(r.kwh)}</TableCell>
               <TableCell className="mono">{wattsText(r.peak_w)}{r.peak_at && <small className="block muted">{formatTime(r.peak_at, tz)}</small>}</TableCell>
-              <TableCell className="mono">{r.servers_read} dari {r.servers}</TableCell>
+              <TableCell className="mono">{r.servers_read} of {r.servers}</TableCell>
               <TableCell className="mono">{percentText(r.coverage)}</TableCell>
             </TableRow>)}</TableBody>
           </Table></div>
-          {detail.length > shown && <div className="form-actions section-body"><Button variant="outline" onClick={() => setShown(n => n + PAGE)}>Tampilkan {Math.min(PAGE, detail.length - shown)} baris berikutnya</Button></div>}
+          {detail.length > shown && <div className="form-actions section-body"><Button variant="outline" onClick={() => setShown(n => n + PAGE)}>Show next {Math.min(PAGE, detail.length - shown)} {Math.min(PAGE, detail.length - shown) === 1 ? 'row' : 'rows'}</Button></div>}
         </Section>
       </div>}
     </QueryState>

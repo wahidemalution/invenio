@@ -12,9 +12,9 @@ import { validatePlacement, type FieldErrors, type PlacementFormValues } from '.
 import { fetchAll } from './shared'
 
 const faceOptions = [
-  { value: 'full', label: 'Penuh (depan dan belakang)' },
-  { value: 'front', label: 'Depan saja' },
-  { value: 'rear', label: 'Belakang saja' }
+  { value: 'full', label: 'Full (front and rear)' },
+  { value: 'front', label: 'Front only' },
+  { value: 'rear', label: 'Rear only' }
 ]
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -26,7 +26,7 @@ function useDebounced<T>(value: T, ms: number): T {
 export function Conflicts({ error }: { error: unknown }) {
   const list = error instanceof ApiError ? parseConflicts(error.details) : []
   if (!list.length) return null
-  return <ul className="conflict-list" aria-label="Konflik posisi">{list.map((c, i) => <li key={i}>{conflictText(c)}</li>)}</ul>
+  return <ul className="conflict-list" aria-label="Position conflicts">{list.map((c, i) => <li key={i}>{conflictText(c)}</li>)}</ul>
 }
 
 function invalidateAll(client: ReturnType<typeof useQueryClient>) {
@@ -49,7 +49,7 @@ export function MoveDialog({ device, rackId = '', onClose }: { device: Device; r
     queryFn: () => fetchAll(c => api.racks({ site_id: device.site_id }, c))
   })
 
-  const check = validatePlacement({ ...form, reason: 'Pratinjau' })
+  const check = validatePlacement({ ...form, reason: 'Preview' })
   const debounced = useDebounced(check.ok ? check.value : null, 400)
   const preview = useQuery({
     queryKey: ['placement-preview', device.id, device.row_version, debounced],
@@ -76,17 +76,17 @@ export function MoveDialog({ device, rackId = '', onClose }: { device: Device; r
     if (v.ok && previewOk) commit.mutate(v.value)
   }
   const set = (k: 'start_u' | 'reason') => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm({ ...form, [k]: e.target.value })
-  const title = moving ? `Pindahkan ${device.name}` : `Pasang ${device.name} di rack`
+  const title = moving ? `Move ${device.name}` : `Install ${device.name} in rack`
 
   let previewBlock
-  if (!check.ok) previewBlock = <p className="preview-note" role="status">Pilih rack dan isi U awal untuk melihat pratinjau konflik.</p>
-  else if (!settled || preview.isPending || preview.isFetching) previewBlock = <p className="preview-note" role="status">Memeriksa posisi…</p>
+  if (!check.ok) previewBlock = <p className="preview-note" role="status">Select a rack and enter the start U to preview conflicts.</p>
+  else if (!settled || preview.isPending || preview.isFetching) previewBlock = <p className="preview-note" role="status">Checking position…</p>
   else if (preview.isError) previewBlock = <div className="preview-note preview-bad" role="alert">
     <strong>{errorText(preview.error)}</strong>
     <Conflicts error={preview.error} />
   </div>
   else previewBlock = <p className="preview-note preview-ok" role="status">
-    Pratinjau: tidak ada konflik. {moving ? 'Perangkat akan dipindahkan' : 'Perangkat akan dipasang'} di {unitRange(debounced!.start_u, device.type_height_u)}. Belum ada yang disimpan.
+    Preview: no conflicts. {moving ? 'The device will be moved' : 'The device will be installed'} at {unitRange(debounced!.start_u, device.type_height_u)}. No changes have been saved.
   </p>
 
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
@@ -94,26 +94,26 @@ export function MoveDialog({ device, rackId = '', onClose }: { device: Device; r
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>
-          Tinggi perangkat {device.type_height_u} U, kedalaman {device.type_depth === 'full' ? 'penuh' : 'setengah'}.
-          {moving && device.placement && ` Posisi sekarang: rack ${device.placement.rack_code}, ${unitRange(device.placement.start_u, device.placement.height_u)}.`}
+          Device height: {device.type_height_u} U, depth: {device.type_depth === 'full' ? 'full' : 'half'}.
+          {moving && device.placement && ` Current position: rack ${device.placement.rack_code}, ${unitRange(device.placement.start_u, device.placement.height_u)}.`}
         </DialogDescription>
       </DialogHeader>
       <form className="auth-form" onSubmit={submit} noValidate>
-        <SelectField label="Rack tujuan" value={form.rack_id} onChange={e => setForm({ ...form, rack_id: e.target.value })}
-          placeholder={racks.isPending ? 'Memuat rack…' : 'Pilih rack'} error={errors.rack_id}
+        <SelectField label="Destination rack" value={form.rack_id} onChange={e => setForm({ ...form, rack_id: e.target.value })}
+          placeholder={racks.isPending ? 'Loading racks…' : 'Select rack'} error={errors.rack_id}
           options={(racks.data ?? []).map(r => ({ value: r.id, label: `${r.code} · ${r.name} (${r.height_u} U)` }))} />
         {racks.isError && <p className="form-error" role="alert">{errorText(racks.error)}</p>}
         <div className="field-row">
-          <Field label="U awal (U terendah)" inputMode="numeric" value={form.start_u} onChange={set('start_u')} error={errors.start_u} />
-          <SelectField label="Sisi" value={form.face} onChange={e => setForm({ ...form, face: e.target.value as PlacementFormValues['face'] })} options={faceOptions}
-            hint="Perangkat berkedalaman penuh memakai sisi penuh." />
+          <Field label="Start U (lowest U)" inputMode="numeric" value={form.start_u} onChange={set('start_u')} error={errors.start_u} />
+          <SelectField label="Face" value={form.face} onChange={e => setForm({ ...form, face: e.target.value as PlacementFormValues['face'] })} options={faceOptions}
+            hint="Full-depth devices occupy both rack faces." />
         </div>
-        <TextAreaField label="Alasan" value={form.reason} onChange={set('reason')} error={errors.reason} hint="Tersimpan di riwayat penempatan." />
+        <TextAreaField label="Reason" value={form.reason} onChange={set('reason')} error={errors.reason} hint="Saved in the placement history." />
         {previewBlock}
         <FormError>{error}</FormError>
         <div className="form-actions">
-          <Button type="submit" disabled={commit.isPending || !previewOk}>{commit.isPending ? 'Menyimpan…' : moving ? 'Konfirmasi pemindahan' : 'Konfirmasi pemasangan'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Batal</Button>
+          <Button type="submit" disabled={commit.isPending || !previewOk}>{commit.isPending ? 'Saving…' : moving ? 'Confirm move' : 'Confirm installation'}</Button>
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
         </div>
       </form>
     </DialogContent>
@@ -132,15 +132,15 @@ export function ReleaseDialog({ device, onClose }: { device: Device; onClose: ()
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay">
       <DialogHeader>
-        <DialogTitle>Lepaskan {device.name} dari rack</DialogTitle>
-        <DialogDescription>Perangkat tetap ada di inventaris dan unit rack yang dipakainya menjadi kosong.</DialogDescription>
+        <DialogTitle>Release {device.name} from rack</DialogTitle>
+        <DialogDescription>The device remains in inventory and its rack units become available.</DialogDescription>
       </DialogHeader>
-      <form className="auth-form" noValidate onSubmit={e => { e.preventDefault(); if (!reason.trim()) { setError('Alasan wajib diisi.'); return } setError(''); release.mutate() }}>
-        <TextAreaField label="Alasan" value={reason} onChange={e => setReason(e.target.value)} maxLength={500} />
+      <form className="auth-form" noValidate onSubmit={e => { e.preventDefault(); if (!reason.trim()) { setError('Reason is required.'); return } setError(''); release.mutate() }}>
+        <TextAreaField label="Reason" value={reason} onChange={e => setReason(e.target.value)} maxLength={500} />
         <FormError>{error}</FormError>
         <div className="form-actions">
-          <Button type="submit" variant="destructive" disabled={release.isPending}>{release.isPending ? 'Menyimpan…' : 'Lepaskan dari rack'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Batal</Button>
+          <Button type="submit" variant="destructive" disabled={release.isPending}>{release.isPending ? 'Saving…' : 'Release from rack'}</Button>
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
         </div>
       </form>
     </DialogContent>

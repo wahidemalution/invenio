@@ -57,30 +57,30 @@ export function DeviceDialog({ device, onClose, onSaved }: { device?: Device; on
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay">
       <DialogHeader>
-        <DialogTitle>{device ? `Ubah ${device.name}` : 'Tambah perangkat'}</DialogTitle>
-        <DialogDescription>{device ? 'Site, tipe, dan lokasi rack tidak diubah di sini. Gunakan Pindahkan untuk lokasi.' : 'Perangkat baru belum berada di rack. Pasang di rack setelah dibuat.'}</DialogDescription>
+        <DialogTitle>{device ? `Edit ${device.name}` : 'Add device'}</DialogTitle>
+        <DialogDescription>{device ? 'Site, type, and rack location cannot be changed here. Use Move device to change its location.' : 'New devices are not assigned to a rack. Install the device in a rack after creating it.'}</DialogDescription>
       </DialogHeader>
       <form className="auth-form" onSubmit={submit} noValidate>
         {!device && <SelectField label="Site" value={form.site_id} onChange={e => setForm({ ...form, site_id: e.target.value })}
-          placeholder={sites.isPending ? 'Memuat site…' : 'Pilih site'} error={errors.site_id} options={(sites.data ?? []).map(s => ({ value: s.id, label: `${s.code} · ${s.name}` }))} />}
-        {!device && <SelectField label="Tipe perangkat" value={form.type_id} onChange={e => setForm({ ...form, type_id: e.target.value })}
-          placeholder={types.isPending ? 'Memuat tipe…' : 'Pilih tipe'} error={errors.type_id} options={typeOptions}
-          hint={types.data && !types.data.length ? 'Belum ada tipe perangkat. Buat dulu di halaman Tipe Perangkat.' : undefined} />}
-        <Field label="Nama perangkat" value={form.name} onChange={set('name')} error={errors.name} autoFocus />
+          placeholder={sites.isPending ? 'Loading sites…' : 'Select site'} error={errors.site_id} options={(sites.data ?? []).map(s => ({ value: s.id, label: `${s.code} · ${s.name}` }))} />}
+        {!device && <SelectField label="Device type" value={form.type_id} onChange={e => setForm({ ...form, type_id: e.target.value })}
+          placeholder={types.isPending ? 'Loading device types…' : 'Select device type'} error={errors.type_id} options={typeOptions}
+          hint={types.data && !types.data.length ? 'No device types yet. Create one on the Device Types page.' : undefined} />}
+        <Field label="Device name" value={form.name} onChange={set('name')} error={errors.name} autoFocus />
         <div className="field-row">
           <Field label="Asset tag" value={form.asset_tag} onChange={set('asset_tag')} error={errors.asset_tag} spellCheck={false} />
-          <Field label="Nomor seri" value={form.serial_number} onChange={set('serial_number')} error={errors.serial_number} spellCheck={false} />
+          <Field label="Serial number" value={form.serial_number} onChange={set('serial_number')} error={errors.serial_number} spellCheck={false} />
         </div>
-        <CheckField label="Nomor seri sudah diverifikasi" checked={form.serial_verified} onChange={e => setForm({ ...form, serial_verified: e.target.checked })}
-          hint="Centang hanya jika nomor seri sudah dicocokkan dengan label fisik atau dokumen pembelian." />
-        <SelectField label="Siklus hidup" value={form.lifecycle} onChange={e => setForm({ ...form, lifecycle: e.target.value })} options={lifecycleOptions} error={errors.lifecycle} />
-        <Field label="Pemilik" value={form.owner_label} onChange={set('owner_label')} error={errors.owner_label} />
-        <Field label="Catatan pemasangan" value={form.mounting_note} onChange={set('mounting_note')} error={errors.mounting_note} hint="Untuk perangkat 0U atau non-rack, misalnya &quot;PDU vertikal sisi kiri&quot;." />
-        <TextAreaField label="Catatan" value={form.notes} onChange={set('notes')} error={errors.notes} />
+        <CheckField label="Serial number verified" checked={form.serial_verified} onChange={e => setForm({ ...form, serial_verified: e.target.checked })}
+          hint="Select only if the serial number has been checked against the physical label or purchase documentation." />
+        <SelectField label="Lifecycle" value={form.lifecycle} onChange={e => setForm({ ...form, lifecycle: e.target.value })} options={lifecycleOptions} error={errors.lifecycle} />
+        <Field label="Owner" value={form.owner_label} onChange={set('owner_label')} error={errors.owner_label} />
+        <Field label="Mounting notes" value={form.mounting_note} onChange={set('mounting_note')} error={errors.mounting_note} hint="For 0U or non-rack devices, for example &quot;Vertical PDU, left side&quot;." />
+        <TextAreaField label="Notes" value={form.notes} onChange={set('notes')} error={errors.notes} />
         <FormError>{error}</FormError>
         <div className="form-actions">
-          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Menyimpan…' : device ? 'Simpan perubahan' : 'Buat perangkat'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Batal</Button>
+          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : device ? 'Save changes' : 'Create device'}</Button>
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
         </div>
       </form>
     </DialogContent>

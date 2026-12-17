@@ -19,7 +19,7 @@ import { RackElevationSvg } from './RackElevationSvg'
 import { fetchAll, LifecycleStatus, orNone, usePermission } from './shared'
 
 type View = 'front' | 'rear' | 'both'
-const viewLabel: Record<View, string> = { front: 'Depan', rear: 'Belakang', both: 'Keduanya' }
+const viewLabel: Record<View, string> = { front: 'Front', rear: 'Rear', both: 'Both' }
 
 function Face({ data, lane, caption, rowHeight, selectedId, onSelect }: {
   data: RackElevation; lane: Lane; caption: boolean; rowHeight: number; selectedId: string | null; onSelect: (p: ElevationPlacement) => void
@@ -33,7 +33,7 @@ function Face({ data, lane, caption, rowHeight, selectedId, onSelect }: {
 
 /** Health as the BMC reported it. A stale or missing reading says so instead of showing an old colour. */
 function Health({ row }: { row: HealthRow | undefined }) {
-  if (!row) return <span className="muted">Tidak dipantau</span>
+  if (!row) return <span className="muted">Not monitored</span>
   const v = row.freshness === 'fresh' ? healthView(row.worst_component_health ?? row.health) : freshnessView(row.freshness)
   return <Status tone={v.tone}>{v.label}</Status>
 }
@@ -50,18 +50,18 @@ function DetailPanel({ item, health, monitored, canWrite, onMove, onClose }: {
   return <section className="rack-panel" aria-labelledby="rack-selected">
     <div className="rack-panel-head">
       <h2 id="rack-selected">{item.device_name}</h2>
-      <Button variant="ghost" size="icon" className="icon-small" aria-label="Tutup ringkasan" title="Tutup ringkasan" onClick={onClose}><X /></Button>
+      <Button variant="ghost" size="icon" className="icon-small" aria-label="Close summary" title="Close summary" onClick={onClose}><X /></Button>
     </div>
     <dl className="facts rack-facts">
-      <div><dt>Tipe</dt><dd>{item.manufacturer_name} {item.type_model}</dd></div>
-      <div><dt>Posisi</dt><dd>{unitRange(item.start_u, item.height_u)}</dd></div>
-      <div><dt>Sisi</dt><dd>{faceLabel[item.face]}</dd></div>
+      <div><dt>Type</dt><dd>{item.manufacturer_name} {item.type_model}</dd></div>
+      <div><dt>Position</dt><dd>{unitRange(item.start_u, item.height_u)}</dd></div>
+      <div><dt>Face</dt><dd>{faceLabel[item.face]}</dd></div>
       <div><dt>Asset tag</dt><dd>{orNone(item.asset_tag)}</dd></div>
-      {monitored && <div><dt>Kesehatan</dt><dd><Health row={health} /></dd></div>}
+      {monitored && <div><dt>Health</dt><dd><Health row={health} /></dd></div>}
     </dl>
     <div className="form-actions rack-panel-actions">
-      <Button size="sm" asChild><Link to={`/infrastructure/devices/${item.device_id}`}>Buka detail perangkat</Link></Button>
-      {canWrite && <Button size="sm" variant="outline" onClick={onMove}>Pindahkan perangkat</Button>}
+      <Button size="sm" asChild><Link to={`/infrastructure/devices/${item.device_id}`}>View device details</Link></Button>
+      {canWrite && <Button size="sm" variant="outline" onClick={onMove}>Move device</Button>}
     </div>
   </section>
 }
@@ -100,69 +100,69 @@ export function RackExplorer({ data, canWrite }: { data: RackElevation; canWrite
     setSelectedId(p.device_id)
     const hidden = !matches(p)
     if (hidden) { setSearch(''); setLifecycle('') }
-    setNotice(hidden ? `Pencarian dan filter dihapus supaya ${p.device_name} terlihat.` : '')
+    setNotice(hidden ? `Search and filters cleared to show ${p.device_name}.` : '')
   }
   function pickRow(p: ElevationPlacement) {
     setSelectedId(p.device_id)
     const hidden = view !== 'both' && !onLane(p.face, view)
     if (hidden) setView(p.face as Lane)
-    setNotice(hidden ? `Elevasi dialihkan ke sisi ${viewLabel[p.face as Lane].toLowerCase()}, tempat ${p.device_name} terpasang.` : '')
+    setNotice(hidden ? `Switched to the ${viewLabel[p.face as Lane].toLowerCase()} elevation where ${p.device_name} is installed.` : '')
   }
 
   return <div className={view === 'both' ? 'rack-split rack-split-both' : 'rack-split'}>
     <Card className="section">
       <div className="rack-panel-head">
-        <h2>Elevasi rack</h2>
-        <Button variant="ghost" size="icon" className="icon-small" aria-label={expanded ? 'Perkecil elevasi' : 'Perbesar elevasi'} title={expanded ? 'Perkecil elevasi' : 'Perbesar elevasi'}
+        <h2>Rack elevation</h2>
+        <Button variant="ghost" size="icon" className="icon-small" aria-label={expanded ? 'Shrink elevation' : 'Enlarge elevation'} title={expanded ? 'Shrink elevation' : 'Enlarge elevation'}
           onClick={() => setExpanded(e => !e)}>{expanded ? <Minimize2 /> : <Maximize2 />}</Button>
       </div>
       <div className="rack-panel-body">
-        <div role="group" aria-label="Sisi rack" className="segmented">
+        <div role="group" aria-label="Rack face" className="segmented">
           {(Object.keys(viewLabel) as View[]).map(v => <button type="button" key={v} aria-pressed={view === v} onClick={() => { setView(v); setNotice('') }}>{viewLabel[v]}</button>)}
         </div>
         <div className={view === 'both' ? 'elev-grid elev-grid-both' : 'elev-grid'}>
           {(view === 'both' ? ['front', 'rear'] as const : [view] as const).map(lane => <Face key={lane} data={data} lane={lane} caption={view === 'both'}
             rowHeight={expanded ? ROW_EXPANDED : ROW_COMPACT} selectedId={selectedId} onSelect={pickBlock} />)}
         </div>
-        <ul className="elev-legend" aria-label="Keterangan elevasi">
-          <li><i className="sw sw-device" />Terisi</li><li><i className="sw sw-free" />Kosong</li><li><i className="sw sw-reserved" />Dipesan</li><li><i className="sw sw-ghost" />Terisi di sisi lain</li>
+        <ul className="elev-legend" aria-label="Elevation legend">
+          <li><i className="sw sw-device" />Occupied</li><li><i className="sw sw-free" />Free</li><li><i className="sw sw-reserved" />Reserved</li><li><i className="sw sw-ghost" />Occupied on opposite face</li>
         </ul>
-        <p className="field-hint">Nomor U dihitung {rack.numbering === 'bottom_up' ? 'dari bawah' : 'dari atas'}.</p>
+        <p className="field-hint">Rack units are numbered from the {rack.numbering === 'bottom_up' ? 'bottom' : 'top'}.</p>
       </div>
     </Card>
     <div className="rack-side">
       <p className="rack-notice" role="status" hidden={!notice}>{notice}</p>
       <Card className="section">
-        <div className="rack-panel-head"><h2>Perangkat <small>{placements.length}</small></h2></div>
-        {placements.length === 0 ? <p className="empty">Belum ada perangkat di rack ini.</p> : <>
-          <form className="rack-tools" role="search" aria-label="Cari perangkat di rack" onSubmit={e => e.preventDefault()}>
-            <Field label="Cari perangkat" type="search" placeholder="Nama, tipe, asset tag, atau posisi" value={search} maxLength={100} onChange={e => { setSearch(e.target.value); setNotice('') }} />
-            <SelectField label="Status" value={lifecycle} onChange={e => { setLifecycle(e.target.value); setNotice('') }} placeholder="Semua status"
+        <div className="rack-panel-head"><h2>Devices <small>{placements.length}</small></h2></div>
+        {placements.length === 0 ? <p className="empty">No devices in this rack yet.</p> : <>
+          <form className="rack-tools" role="search" aria-label="Search devices in rack" onSubmit={e => e.preventDefault()}>
+            <Field label="Search devices" type="search" placeholder="Name, type, asset tag, or position" value={search} maxLength={100} onChange={e => { setSearch(e.target.value); setNotice('') }} />
+            <SelectField label="Status" value={lifecycle} onChange={e => { setLifecycle(e.target.value); setNotice('') }} placeholder="All statuses"
               options={Object.entries(lifecycleLabel).filter(([v]) => states.includes(v as ElevationPlacement['lifecycle'])).map(([value, label]) => ({ value, label }))} />
           </form>
-          <div className="table-scroll"><Table aria-label="Perangkat di rack" className="rack-devices">
-            <TableHeader><TableRow><TableHead>Perangkat</TableHead><TableHead>Posisi</TableHead><TableHead>Status</TableHead>{monitored && <><TableHead>Beban</TableHead><TableHead>Kesehatan</TableHead></>}</TableRow></TableHeader>
+          <div className="table-scroll"><Table aria-label="Devices in rack" className="rack-devices">
+            <TableHeader><TableRow><TableHead>Device</TableHead><TableHead>Position</TableHead><TableHead>Status</TableHead>{monitored && <><TableHead>Load</TableHead><TableHead>Health</TableHead></>}</TableRow></TableHeader>
             <TableBody ref={rows}>{visible.map(p => <TableRow key={p.placement_id} data-selected={p.device_id === selectedId ? true : undefined} onClick={() => pickRow(p)}>
               <TableCell><Link className="device-link" to={`/infrastructure/devices/${p.device_id}`} onClick={e => e.stopPropagation()}>{p.device_name}</Link>
                 <small className="block muted">{categoryLabel[p.category] ?? p.category} · {p.manufacturer_name} {p.type_model}</small></TableCell>
-              <TableCell><button type="button" className="unit-button" aria-pressed={p.device_id === selectedId} aria-label={`Sorot ${p.device_name} di elevasi, ${unitRange(p.start_u, p.height_u)}`}
+              <TableCell><button type="button" className="unit-button" aria-pressed={p.device_id === selectedId} aria-label={`Highlight ${p.device_name} in elevation, ${unitRange(p.start_u, p.height_u)}`}
                 onClick={e => { e.stopPropagation(); pickRow(p) }}>{unitRange(p.start_u, p.height_u)}</button>
                 {p.face !== 'full' && <small className="block muted">{faceLabel[p.face]}</small>}</TableCell>
               <TableCell><LifecycleStatus value={p.lifecycle} /></TableCell>
               {monitored && <TableCell className="nowrap"><Load power={powerOf(p.device_id)} /></TableCell>}
-              {monitored && <TableCell>{health.isPending ? <span className="muted">Memuat…</span> : health.isError ? <span className="muted">Tidak dapat dimuat</span> : <Health row={healthOf(p.device_id)} />}</TableCell>}
+              {monitored && <TableCell>{health.isPending ? <span className="muted">Loading…</span> : health.isError ? <span className="muted">Could not be loaded</span> : <Health row={healthOf(p.device_id)} />}</TableCell>}
             </TableRow>)}</TableBody>
           </Table></div>
-          {visible.length === 0 && <p className="empty">Tidak ada perangkat yang cocok dengan pencarian atau filter ini.</p>}
+          {visible.length === 0 && <p className="empty">No devices match your search or filters.</p>}
         </>}
-        <p className="rack-foot"><span>{visible.length} dari {placements.length} perangkat ditampilkan</span><span>{nonRack.length} perangkat non-rack</span></p>
+        <p className="rack-foot"><span>{visible.length} of {placements.length} {placements.length === 1 ? 'device' : 'devices'} shown</span><span>{nonRack.length} non-rack {nonRack.length === 1 ? 'device' : 'devices'}</span></p>
       </Card>
       {selected && <Card className="section rack-selected"><DetailPanel item={selected} health={healthOf(selected.device_id)} monitored={monitored && health.isSuccess} canWrite={canWrite}
         onMove={() => setMoving(selected.device_id)} onClose={() => { setSelectedId(null); setNotice('') }} /></Card>}
       {nonRack.length > 0 && <Card className="section">
-        <div className="rack-panel-head"><h2>Non-rack dan 0U <small>{nonRack.length}</small></h2></div>
-        <p className="field-hint rack-panel-note">Perangkat di site ini yang tidak memakai unit rack dan punya catatan pemasangan.</p>
-        <ul className="plain-list section-body" aria-label="Perangkat non-rack">{nonRack.map(d => <li key={d.device_id}>
+        <div className="rack-panel-head"><h2>Non-rack and 0U <small>{nonRack.length}</small></h2></div>
+        <p className="field-hint rack-panel-note">Devices at this site that do not occupy rack units and have mounting notes.</p>
+        <ul className="plain-list section-body" aria-label="Non-rack devices">{nonRack.map(d => <li key={d.device_id}>
           <Link className="row-link" to={`/infrastructure/devices/${d.device_id}`}><strong>{d.device_name}</strong>
             <small>{d.manufacturer_name} {d.type_model} · {lifecycleLabel[d.lifecycle] ?? d.lifecycle}</small></Link>
           <span className="muted">{orNone(d.mounting_note)}</span>

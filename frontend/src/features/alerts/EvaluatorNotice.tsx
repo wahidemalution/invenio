@@ -10,6 +10,6 @@ export function EvaluatorNotice() {
   const a = overview.data?.alerts
   if (!a?.evaluation_late) return null
   return <p className="page-notice" role="alert">
-    {a.evaluated_at ? `Evaluasi alert berhenti sejak ${formatTime(a.evaluated_at, zone)}.` : 'Evaluasi alert belum pernah berjalan.'} Daftar alert bisa tidak lengkap. Periksa layanan worker.
+    {a.evaluated_at ? `Alert evaluation stopped at ${formatTime(a.evaluated_at, zone)}.` : 'Alert evaluation has not run yet.'} The alert list may be incomplete. Check the worker service.
   </p>
 }

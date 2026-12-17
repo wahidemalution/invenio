@@ -16,9 +16,9 @@ export const MAX_BMC_CSV_BYTES = 10 * 1024 * 1024
 
 function PreviewTable({ batch }: { batch: BmcImportBatch }) {
   const done = batch.status === 'committed'
-  return <div className="table-scroll"><Table aria-label={done ? 'Hasil impor BMC' : 'Pratinjau impor BMC'}>
+  return <div className="table-scroll"><Table aria-label={done ? 'BMC import results' : 'BMC import preview'}>
     <TableHeader><TableRow>
-      <TableHead>Baris</TableHead><TableHead>Hasil</TableHead><TableHead>Perangkat</TableHead><TableHead>Alamat BMC</TableHead><TableHead>Username</TableHead><TableHead>Keterangan</TableHead>
+      <TableHead>Row</TableHead><TableHead>Result</TableHead><TableHead>Device</TableHead><TableHead>BMC address</TableHead><TableHead>Username</TableHead><TableHead>Details</TableHead>
     </TableRow></TableHeader>
     <TableBody>{batch.rows.map(r => {
       const o = outcomeView[r.outcome]
@@ -80,10 +80,10 @@ export function BmcImportPage() {
 
   function submit(e: FormEvent) {
     e.preventDefault()
-    if (!site) { setError('Pilih site.'); return }
-    if (!file) { setError('Pilih berkas CSV.'); return }
-    if (file.size > MAX_BMC_CSV_BYTES) { setError('Berkas terlalu besar. Batasnya 10 MB.'); clearFile(); return }
-    if (tlsMode === 'ca' && !caPem.includes('BEGIN CERTIFICATE')) { setError('Tempel sertifikat CA dalam format PEM.'); return }
+    if (!site) { setError('Select a site.'); return }
+    if (!file) { setError('Select a CSV file.'); return }
+    if (file.size > MAX_BMC_CSV_BYTES) { setError('File exceeds the 10 MB limit.'); clearFile(); return }
+    if (tlsMode === 'ca' && !caPem.includes('BEGIN CERTIFICATE')) { setError('Paste the CA certificate in PEM format.'); return }
     setError('')
     upload.mutate()
   }
@@ -91,42 +91,42 @@ export function BmcImportPage() {
 
   return <>
     <div className="page-header">
-      <div><h1>Impor BMC dari CSV</h1><p><span>Satu kredensial unik per BMC. Berkas diperiksa dulu; endpoint baru dibuat setelah Anda menyetujui pratinjau.</span></p></div>
-      <div className="form-actions"><Button asChild variant="outline"><Link to="/settings/collectors">Kembali ke Collector &amp; Kredensial</Link></Button></div>
+      <div><h1>Import BMCs from CSV</h1><p><span>One unique credential per BMC. The file is checked first; endpoints are created only after you approve the preview.</span></p></div>
+      <div className="form-actions"><Button asChild variant="outline"><Link to="/settings/collectors">Back to Collectors &amp; Credentials</Link></Button></div>
     </div>
     <div className="stack">
-      {!batch && <Section title="Berkas">
+      {!batch && <Section title="File">
         <form className="auth-form section-body" onSubmit={submit} noValidate>
-          {sites.isError && <p className="form-error" role="alert">Daftar site tidak dapat dimuat.</p>}
-          <SelectField label="Site" value={site} onChange={e => setSite(e.target.value)} options={options} placeholder={sites.isPending ? 'Memuat site…' : 'Pilih site'}
-            hint="Hanya site tempat Anda boleh mengelola kredensial." />
-          <SelectField label="Kepercayaan TLS" value={tlsMode} onChange={e => setTlsMode(e.target.value as 'pin' | 'ca')}
-            options={[{ value: 'pin', label: 'Sidik jari per baris (kolom pin_sha256)' }, { value: 'ca', label: 'Satu sertifikat CA untuk semua baris' }]} />
-          {tlsMode === 'ca' && <TextAreaField label="Sertifikat CA (PEM)" value={caPem} onChange={e => setCaPem(e.target.value)} rows={5} spellCheck={false} />}
+          {sites.isError && <p className="form-error" role="alert">The site list could not be loaded.</p>}
+          <SelectField label="Site" value={site} onChange={e => setSite(e.target.value)} options={options} placeholder={sites.isPending ? 'Loading sites…' : 'Select site'}
+            hint="Only sites where you can manage credentials." />
+          <SelectField label="TLS trust" value={tlsMode} onChange={e => setTlsMode(e.target.value as 'pin' | 'ca')}
+            options={[{ value: 'pin', label: 'Fingerprint per row (pin_sha256 column)' }, { value: 'ca', label: 'One CA certificate for all rows' }]} />
+          {tlsMode === 'ca' && <TextAreaField label="CA certificate (PEM)" value={caPem} onChange={e => setCaPem(e.target.value)} rows={5} spellCheck={false} />}
           <div className="field">
-            <label htmlFor="bmc-csv">Berkas CSV</label>
+            <label htmlFor="bmc-csv">CSV file</label>
             <input id="bmc-csv" ref={fileRef} type="file" accept=".csv,text/csv" onChange={e => setFile(e.target.files?.[0] ?? null)} disabled={upload.isPending} />
-            <p className="field-hint">Kolom: asset_tag, site_code, rack_code, hostname, bmc_ip, bmc_port, username, password, dan pin_sha256 untuk mode sidik jari. Maksimal 10 MB dan 5.000 baris. Jangan menempel isi berkas ke chat atau tiket.</p>
+            <p className="field-hint">Columns: asset_tag, site_code, rack_code, hostname, bmc_ip, bmc_port, username, password, and pin_sha256 for fingerprint mode. Maximum 10 MB and 5,000 rows. Do not paste the file contents into chats or tickets.</p>
           </div>
           <FormError>{error}</FormError>
-          <div className="form-actions"><Button type="submit" disabled={upload.isPending}>{upload.isPending ? 'Memeriksa…' : 'Periksa berkas'}</Button></div>
+          <div className="form-actions"><Button type="submit" disabled={upload.isPending}>{upload.isPending ? 'Checking…' : 'Check file'}</Button></div>
         </form>
       </Section>}
-      {batch && <Section title={batch.status === 'committed' ? 'Hasil impor' : 'Pratinjau'}
-        detail={batch.status === 'preview' ? `Berlaku sampai ${formatTime(batch.expires_at, tz)}. Setelah itu kredensial yang tertahan dicabut otomatis.` : 'Uji koneksi tiap BMC berjalan di latar belakang; lihat statusnya di daftar endpoint.'}>
+      {batch && <Section title={batch.status === 'committed' ? 'Import results' : 'Preview'}
+        detail={batch.status === 'preview' ? `Valid until ${formatTime(batch.expires_at, tz)}. After expiry, staged credentials are revoked automatically.` : 'Each BMC connection test runs in the background; see its status in the endpoint list.'}>
         <div className="section-body">
           <p role="status" className="import-summary">
-            {batch.rows.length} baris: {Object.entries(batch.counts).map(([k, n]) => `${n} ${outcomeView[k as keyof typeof outcomeView]?.label.toLowerCase() ?? k}`).join(', ')}.
+            {batch.rows.length} {batch.rows.length === 1 ? 'row' : 'rows'}: {Object.entries(batch.counts).map(([k, n]) => `${n} ${outcomeView[k as keyof typeof outcomeView]?.label.toLowerCase() ?? k}`).join(', ')}.
           </p>
           <PreviewTable batch={batch} />
           <FormError>{error}</FormError>
           <div className="form-actions">
             {batch.status === 'preview' && <>
               <Button disabled={accepted === 0 || commit.isPending} onClick={() => { setError(''); commit.mutate() }}>
-                {commit.isPending ? 'Membuat endpoint…' : `Buat ${accepted} endpoint dan uji`}</Button>
-              <Button variant="ghost" disabled={cancel.isPending} onClick={() => { setError(''); cancel.mutate() }}>Batalkan impor</Button>
+                {commit.isPending ? 'Creating endpoints…' : `Create and test ${accepted} ${accepted === 1 ? 'endpoint' : 'endpoints'}`}</Button>
+              <Button variant="ghost" disabled={cancel.isPending} onClick={() => { setError(''); cancel.mutate() }}>Cancel import</Button>
             </>}
-            {batch.status !== 'preview' && <Button variant="outline" onClick={() => { setBatch(null); setError('') }}>Impor berkas lain</Button>}
+            {batch.status !== 'preview' && <Button variant="outline" onClick={() => { setBatch(null); setError('') }}>Import another file</Button>}
           </div>
         </div>
       </Section>}

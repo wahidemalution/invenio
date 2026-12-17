@@ -45,8 +45,8 @@ describe('rack ampere helpers', () => {
     expect(sortRacksByAmps([r2, r3, r1]).map(r => r.name)).toEqual(['A01', 'C03', 'B02'])
   })
   it('says how many servers were read', () => {
-    expect(readText(r1)).toBe('2 dari 3 server terbaca')
-    expect(readText(r2)).toBe('0 dari 3 server terbaca')
+    expect(readText(r1)).toBe('2 of 3 servers reporting')
+    expect(readText(r2)).toBe('0 of 3 servers reporting')
   })
 })
 
@@ -55,40 +55,40 @@ describe('overview leads with ampere per rack (ADR-0014)', () => {
 
   it('lists racks by measured ampere with read count and issues', async () => {
     renderOverview(power)
-    const table = await screen.findByRole('table', { name: 'Ampere per rack' })
+    const table = await screen.findByRole('table', { name: 'Current by rack' })
     const rows = within(table).getAllByRole('row').slice(1)
     expect(rows.map(r => within(r).getByRole('link').textContent)).toEqual(['A01', 'C03', 'B02'])
     expect(within(rows[0]!).getByRole('link')).toHaveAttribute('href', '/infrastructure/racks/r1')
-    expect(rows[0]).toHaveTextContent('7,5 A')
-    expect(rows[0]).toHaveTextContent('2 dari 3 server terbaca')
+    expect(rows[0]).toHaveTextContent('7.5 A')
+    expect(rows[0]).toHaveTextContent('2 of 3 servers reporting')
     expect(rows[0]).toHaveTextContent('1 issue')
     expect(rows[2]).toHaveTextContent('—')
-    expect(rows[2]).toHaveTextContent('0 dari 3 server terbaca')
-    expect(rows[2]).toHaveTextContent('Tidak ada')
+    expect(rows[2]).toHaveTextContent('0 of 3 servers reporting')
+    expect(rows[2]).toHaveTextContent('None')
   })
 
   it('shows each rack against its ampere limit and flags one near it', async () => {
     renderOverview(power)
-    const table = await screen.findByRole('table', { name: 'Ampere per rack' })
+    const table = await screen.findByRole('table', { name: 'Current by rack' })
     const rows = within(table).getAllByRole('row').slice(1)
-    expect(rows[0]).toHaveTextContent('47% dari 16 A')
-    expect(within(rows[1]!).getByText('80% dari 4 A').closest('.status')).toHaveClass('status-warning')
-    expect(rows[2]).toHaveTextContent('Batas belum diisi')
+    expect(rows[0]).toHaveTextContent('47% of 16 A')
+    expect(within(rows[1]!).getByText('80% of 4 A').closest('.status')).toHaveClass('status-warning')
+    expect(rows[2]).toHaveTextContent('No limit set')
   })
 
   it('shows measured current, not watts, as the headline number', async () => {
     renderOverview(power)
-    const stats = await screen.findByLabelText('Ringkasan metrik')
-    const amps = await within(stats).findByText('Arus terpantau')
+    const stats = await screen.findByLabelText('Key metrics')
+    const amps = await within(stats).findByText('Monitored current')
     const stat = amps.closest('a')!
-    expect(stat).toHaveTextContent('10,7 A')
-    expect(stat).toHaveTextContent('3 dari 7 server terbaca')
-    expect(screen.queryByText('Daya terpantau')).not.toBeInTheDocument()
+    expect(stat).toHaveTextContent('10.7 A')
+    expect(stat).toHaveTextContent('3 of 7 servers reporting')
+    expect(screen.queryByText('Monitored power')).not.toBeInTheDocument()
   })
 
   it('says so when no rack holds a server', async () => {
     renderOverview({ ...power, racks: [] })
-    expect(await screen.findByText('Belum ada server di rack.')).toBeInTheDocument()
+    expect(await screen.findByText('No servers in racks yet.')).toBeInTheDocument()
   })
 })
 
@@ -102,26 +102,26 @@ describe('ampere over time on the overview (ADR-0014 amendment)', () => {
 
   it('draws summed ampere for the last 24 hours and reads each point by keyboard', async () => {
     renderOverview(power, history)
-    const chart = await screen.findByRole('img', { name: /Grafik ampere/ })
+    const chart = await screen.findByRole('img', { name: /Current chart/ })
     expect(calls.some(c => c.includes('/monitoring/current/history?range=24h'))).toBe(true)
     const user = userEvent.setup()
     chart.focus()
     await user.keyboard('{End}')
-    expect(screen.getByText(/1,25 A \(2 server terbaca\)/)).toBeInTheDocument()
-    expect(screen.getByText(/Garis putus-putus/)).toBeInTheDocument()
+    expect(screen.getByText(/1.25 A \(2 servers reporting\)/)).toBeInTheDocument()
+    expect(screen.getByText(/Dashed line/)).toBeInTheDocument()
   })
 
   it('narrows the chart to one rack', async () => {
     renderOverview(power, history)
-    await screen.findByRole('img', { name: /Grafik ampere/ })
+    await screen.findByRole('img', { name: /Current chart/ })
     const user = userEvent.setup()
-    await user.selectOptions(screen.getByLabelText('Rack di grafik'), 'TVI · A01')
+    await user.selectOptions(screen.getByLabelText('Rack in chart'), 'TVI · A01')
     await waitFor(() => expect(calls.some(c => c.includes('/monitoring/current/history') && c.includes('rack_id=r1'))).toBe(true))
   })
 
   it('says so when nothing was read, instead of drawing zero', async () => {
     renderOverview(power)
-    expect(await screen.findByText('Belum ada pembacaan arus pada rentang ini.')).toBeInTheDocument()
-    expect(screen.queryByRole('img', { name: /Grafik ampere/ })).not.toBeInTheDocument()
+    expect(await screen.findByText('No current readings in this range.')).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: /Current chart/ })).not.toBeInTheDocument()
   })
 })

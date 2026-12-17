@@ -50,21 +50,21 @@ function ArchiveDialog({ device, onClose }: { device: Device; onClose: () => voi
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay">
       <DialogHeader>
-        <DialogTitle>Arsipkan {device.name}</DialogTitle>
-        <DialogDescription>Perangkat ditandai dinonaktifkan dan disembunyikan dari daftar. Riwayatnya tetap tersimpan.</DialogDescription>
+        <DialogTitle>Archive {device.name}</DialogTitle>
+        <DialogDescription>The device is marked as decommissioned and hidden from the list. Its history is retained.</DialogDescription>
       </DialogHeader>
       <form className="auth-form" noValidate onSubmit={e => { e.preventDefault(); setError(''); if (ready) archive.mutate() }}>
-        <TextAreaField label="Alasan pengarsipan" value={reason} onChange={e => setReason(e.target.value)} maxLength={500} />
-        {placed && <CheckField label="Lepaskan penempatan di rack saat mengarsipkan" checked={release} onChange={e => setRelease(e.target.checked)}
-          hint={`Perangkat sekarang di rack ${device.placement?.rack_code}, ${unitRange(device.placement?.start_u ?? 0, device.placement?.height_u ?? 0)}. Unit itu akan dikosongkan.`} />}
-        <Field label={`Ketik "${device.name}" untuk mengonfirmasi`} value={typed} onChange={e => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
+        <TextAreaField label="Archive reason" value={reason} onChange={e => setReason(e.target.value)} maxLength={500} />
+        {placed && <CheckField label="Release the rack placement when archiving" checked={release} onChange={e => setRelease(e.target.checked)}
+          hint={`The device is currently in rack ${device.placement?.rack_code}, ${unitRange(device.placement?.start_u ?? 0, device.placement?.height_u ?? 0)}. Those units will become available.`} />}
+        <Field label={`Type "${device.name}" to confirm`} value={typed} onChange={e => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
         <FormError>{error}</FormError>
-        {blocked === 'cables' && <p><Link className="device-link" to={`/infrastructure/connections?device_id=${device.id}`}>Lihat kabel perangkat ini di halaman Koneksi</Link></p>}
-        {blocked === 'bmc' && <p>Hapus BMC perangkat ini dulu dari tab BMC.</p>}
-        {blocked === 'addresses' && <p><Link className="device-link" to={`/ipam/addresses?device_id=${device.id}`}>Lihat alamat IP perangkat ini dan lepaskan dulu</Link></p>}
+        {blocked === 'cables' && <p><Link className="device-link" to={`/infrastructure/connections?device_id=${device.id}`}>Disconnect the device's cables first. View them on the Connections page.</Link></p>}
+        {blocked === 'bmc' && <p>Remove the BMC first, from the BMC tab.</p>}
+        {blocked === 'addresses' && <p><Link className="device-link" to={`/ipam/addresses?device_id=${device.id}`}>Release the device's IP addresses first. View them on the IP addresses page.</Link></p>}
         <div className="form-actions">
-          <Button type="submit" variant="destructive" disabled={!ready || archive.isPending}>{archive.isPending ? 'Mengarsipkan…' : 'Arsipkan perangkat'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Batal</Button>
+          <Button type="submit" variant="destructive" disabled={!ready || archive.isPending}>{archive.isPending ? 'Archiving…' : 'Archive device'}</Button>
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
         </div>
       </form>
     </DialogContent>
@@ -86,33 +86,33 @@ function LocationTab({ device: d, writable, onDialog }: { device: Device; writab
   const rackable = d.type_height_u > 0
   return <div className="device-stack">
     <div className="device-grid">
-      <Section title="Lokasi sekarang">
+      <Section title="Current location">
         <div className="section-body">
           <PlacementFacts device={d} />
           {(d.placement || (writable && rackable)) && <div className="form-actions fact-divider">
-            {writable && rackable && <Button onClick={() => onDialog('move')}>{d.placement ? 'Pindahkan perangkat' : 'Pasang di rack'}</Button>}
-            {writable && d.placement && <Button variant="outline" onClick={() => onDialog('release')}>Lepaskan dari rack</Button>}
-            {d.placement && <Button variant="outline" asChild><Link to={`/infrastructure/racks/${d.placement.rack_id}`}>Buka rack</Link></Button>}
+            {writable && rackable && <Button onClick={() => onDialog('move')}>{d.placement ? 'Move device' : 'Install in rack'}</Button>}
+            {writable && d.placement && <Button variant="outline" onClick={() => onDialog('release')}>Release from rack</Button>}
+            {d.placement && <Button variant="outline" asChild><Link to={`/infrastructure/racks/${d.placement.rack_id}`}>View rack</Link></Button>}
           </div>}
         </div>
       </Section>
-      {latest && move && <Section title="Aktivitas terakhir">
-        <div className="section-body"><Facts label="Aktivitas penempatan terakhir">
-          <Fact label="Aksi">{move.kind}</Fact>
-          <Fact label="Waktu">{formatTime(latest.occurred_at, tz)}</Fact>
-          <Fact label="Dari">{move.from}</Fact>
-          <Fact label="Ke">{move.to}</Fact>
-          <Fact label="Oleh">{orNone(latest.actor_username)}</Fact>
+      {latest && move && <Section title="Latest activity">
+        <div className="section-body"><Facts label="Latest placement activity">
+          <Fact label="Action">{move.kind}</Fact>
+          <Fact label="Time">{formatTime(latest.occurred_at, tz)}</Fact>
+          <Fact label="From">{move.from}</Fact>
+          <Fact label="To">{move.to}</Fact>
+          <Fact label="By">{orNone(latest.actor_username)}</Fact>
         </Facts></div>
       </Section>}
     </div>
-    <Section title="Riwayat penempatan" detail="Terbaru dulu.">
-      <HistoryTable query={history} label="Riwayat penempatan perangkat" showDevice={false} />
+    <Section title="Placement history" detail="Newest first.">
+      <HistoryTable query={history} label="Device placement history" showDevice={false} />
     </Section>
   </div>
 }
 
-const tabs = { summary: 'Ringkasan', location: 'Lokasi & riwayat', interfaces: 'Antarmuka', health: 'Kesehatan', bmc: 'BMC' }
+const tabs = { summary: 'Summary', location: 'Location & history', interfaces: 'Interfaces', health: 'Health', bmc: 'BMC' }
 
 export function DeviceDetailPage() {
   const { deviceId = '' } = useParams()
@@ -131,7 +131,7 @@ export function DeviceDetailPage() {
   const comps = useQuery({ queryKey: ['device-components', deviceId], queryFn: () => api.deviceComponents(deviceId), refetchInterval: MONITOR_REFRESH_MS, enabled: monitored && !!mon.data?.endpoint_id })
   const sync = useMutation({
     mutationFn: () => api.syncDeviceMonitoring(deviceId),
-    onSuccess: () => { setNotice('Permintaan terkirim. Collector membaca ulang perangkat ini dalam beberapa detik.'); void client.invalidateQueries({ queryKey: ['device-monitoring', deviceId] }) },
+    onSuccess: () => { setNotice('Request sent. The collector will read this device again in a few seconds.'); void client.invalidateQueries({ queryKey: ['device-monitoring', deviceId] }) },
     onError: err => setError(errorText(err))
   })
   // On a phone the tabs scroll sideways; keep the open one in sight.
@@ -140,13 +140,13 @@ export function DeviceDetailPage() {
     const active = list?.querySelector<HTMLElement>('[data-state="active"]')
     if (list && active) list.scrollLeft = active.offsetLeft - (list.clientWidth - active.offsetWidth) / 2
   }, [tab, device.isSuccess])
-  if (device.isPending) return <p className="empty" role="status">Memuat perangkat…</p>
-  if (device.isError) return <div className="empty" role="alert">{errorText(device.error)} <Link to="/infrastructure/devices">Kembali ke daftar perangkat</Link></div>
+  if (device.isPending) return <p className="empty" role="status">Loading device…</p>
+  if (device.isError) return <div className="empty" role="alert">{errorText(device.error)} <Link to="/infrastructure/devices">Back to devices</Link></div>
   const d = device.data
   const writable = perm.can('inventory.write', d.site_id) && !d.archived_at
   const canSync = !!mon.data?.endpoint_id && mon.data.monitoring_enabled && perm.can('monitoring.sync', d.site_id)
   const Icon = categoryIcon[d.category] ?? Box
-  const place = d.placement ? `${d.site_code} / ${d.placement.room_code} / ${d.placement.rack_code} / ${unitRange(d.placement.start_u, d.placement.height_u)}` : `${d.site_code}, tidak di rack`
+  const place = d.placement ? `${d.site_code} / ${d.placement.room_code} / ${d.placement.rack_code} / ${unitRange(d.placement.start_u, d.placement.height_u)}` : `${d.site_code}, not in rack`
 
   return <div className="device-page">
     <div className="page-header">
@@ -154,15 +154,15 @@ export function DeviceDetailPage() {
         <span className="device-icon" aria-hidden="true"><Icon /></span>
         <div>
           <h1>{d.name}</h1>
-          <p>{d.archived_at ? <Status tone="unknown">Diarsipkan</Status> : <LifecycleStatus value={d.lifecycle} />}<span>{d.manufacturer_name} {d.type_model} · {categoryLabel[d.category] ?? d.category} · {place}</span></p>
+          <p>{d.archived_at ? <Status tone="unknown">Archived</Status> : <LifecycleStatus value={d.lifecycle} />}<span>{d.manufacturer_name} {d.type_model} · {categoryLabel[d.category] ?? d.category} · {place}</span></p>
         </div>
       </div>
       {(writable || canSync) && <div className="form-actions">
-        {writable && <Button variant="outline" onClick={() => setDialog('edit')}>Ubah perangkat</Button>}
-        {canSync && <Button disabled={sync.isPending} onClick={() => { setError(''); setNotice(''); sync.mutate() }}><RefreshCw />{sync.isPending ? 'Mengirim permintaan…' : 'Sinkronkan sekarang'}</Button>}
+        {writable && <Button variant="outline" onClick={() => setDialog('edit')}>Edit device</Button>}
+        {canSync && <Button disabled={sync.isPending} onClick={() => { setError(''); setNotice(''); sync.mutate() }}><RefreshCw />{sync.isPending ? 'Sending request…' : 'Sync now'}</Button>}
         {writable && <DropdownMenu>
-          <DropdownMenuTrigger asChild><Button variant="outline" size="icon" aria-label="Tindakan lain" title="Tindakan lain"><Ellipsis /></Button></DropdownMenuTrigger>
-          <DropdownMenuContent align="end"><DropdownMenuItem variant="destructive" onSelect={() => setDialog('archive')}><Archive />Arsipkan perangkat</DropdownMenuItem></DropdownMenuContent>
+          <DropdownMenuTrigger asChild><Button variant="outline" size="icon" aria-label="More actions" title="More actions"><Ellipsis /></Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="end"><DropdownMenuItem variant="destructive" onSelect={() => setDialog('archive')}><Archive />Archive device</DropdownMenuItem></DropdownMenuContent>
         </DropdownMenu>}
       </div>}
     </div>
@@ -170,13 +170,13 @@ export function DeviceDetailPage() {
     {error && <div className="device-message"><FormError>{error}</FormError></div>}
     <DeviceStatusStrip query={mon} components={comps.data} allowed={monitored} />
     <Tabs value={tab} onValueChange={v => setParams(v === 'summary' ? {} : { tab: v }, { replace: true })}>
-      <TabsList ref={tabList} variant="line" className="tabs-line" aria-label="Bagian perangkat">
+      <TabsList ref={tabList} variant="line" className="tabs-line" aria-label="Device sections">
         {Object.entries(tabs).map(([value, label]) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}
       </TabsList>
       <TabsContent value="summary"><DeviceOverview device={d} mon={mon} monitored={monitored} /></TabsContent>
       <TabsContent value="location"><LocationTab device={d} writable={writable} onDialog={setDialog} /></TabsContent>
       <TabsContent value="interfaces"><InterfacesTab device={d} writable={writable} /></TabsContent>
-      <TabsContent value="health">{monitored ? <HealthTab device={d} mon={mon} comps={comps} /> : <p className="empty">Anda tidak punya izin melihat pemantauan di site ini.</p>}</TabsContent>
+      <TabsContent value="health">{monitored ? <HealthTab device={d} mon={mon} comps={comps} /> : <p className="empty">You do not have permission to view monitoring at this site.</p>}</TabsContent>
       <TabsContent value="bmc"><BmcTab device={d} /></TabsContent>
     </Tabs>
     {dialog === 'edit' && <DeviceDialog device={d} onClose={() => setDialog(null)} />}

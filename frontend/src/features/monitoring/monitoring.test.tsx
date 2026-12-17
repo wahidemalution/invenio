@@ -67,72 +67,72 @@ async function openHealthTab(permissions = viewer, over: Record<string, Handler>
   mockApi(permissions, { '/api/v1/devices/d1': device, '/api/v1/devices/d1/monitoring': monitoring(), '/api/v1/devices/d1/components': components,
     '/api/v1/devices/d1/events': empty, '/api/v1/devices/d1/power-transitions': empty, '/api/v1/devices/d1/component-changes': empty, ...over })
   renderAt('/infrastructure/devices/d1')
-  await userEvent.click(await screen.findByRole('tab', { name: 'Kesehatan' }))
+  await userEvent.click(await screen.findByRole('tab', { name: 'Health' }))
   if (view) await userEvent.click(await screen.findByRole('button', { name: view }))
 }
 
 describe('pure monitoring presentation', () => {
-  it('labels every axis in Indonesian with a tone', () => {
-    expect(healthView('critical')).toEqual({ tone: 'critical', label: 'Kritis' })
+  it('labels every axis in English with a tone', () => {
+    expect(healthView('critical')).toEqual({ tone: 'critical', label: 'Critical' })
     expect(healthView(null).label).toBe('—')
-    expect(powerView('powering_on').label).toBe('Sedang menyala')
-    expect(freshnessView('stale')).toEqual({ tone: 'warning', label: 'Basi' })
-    expect(freshnessView('never_observed').label).toBe('Belum pernah terbaca')
+    expect(powerView('powering_on').label).toBe('Powering on')
+    expect(freshnessView('stale')).toEqual({ tone: 'warning', label: 'Stale' })
+    expect(freshnessView('never_observed').label).toBe('Never observed')
   })
   it('missing reading is a dash, explicit 0 W is 0 W', () => {
     expect(formatReading(null, 'W')).toBe('—')
     expect(formatReading(0, 'W')).toBe('0 W')
-    expect(formatReading(23.5, 'Cel')).toBe('23,5 °C')
-    expect(formatReading(4200, 'RPM')).toBe('4.200 RPM')
+    expect(formatReading(23.5, 'Cel')).toBe('23.5 °C')
+    expect(formatReading(4200, 'RPM')).toBe('4,200 RPM')
   })
 })
 
-describe('Kesehatan tab', () => {
+describe('Health tab', () => {
   it('axes render independently: host on, BMC unreachable, data stale with its time', async () => {
     await openHealthTab(viewer, { '/api/v1/devices/d1/monitoring': monitoring({
       connectivity: 'unreachable',
       host: { power: 'on', power_raw: 'On', health: 'ok', health_raw: 'OK', observed_at: old, freshness: 'stale' }
     }) })
-    const facts = await screen.findByRole('list', { name: 'Status perangkat' })
-    expect(within(facts).getByText('Menyala')).toBeInTheDocument()
-    expect(within(facts).getByText('Tidak terjangkau').closest('.status')).toHaveClass('status-critical')
-    expect(within(facts).getByText('Basi')).toBeInTheDocument()
-    expect(screen.getByText(/Data basi\. Nilai di bawah berasal dari pembacaan terakhir pada 11 Des 2026/)).toBeInTheDocument()
+    const facts = await screen.findByRole('list', { name: 'Device status' })
+    expect(within(facts).getByText('On')).toBeInTheDocument()
+    expect(within(facts).getByText('Unreachable').closest('.status')).toHaveClass('status-critical')
+    expect(within(facts).getByText('Stale')).toBeInTheDocument()
+    expect(screen.getByText(/Stale data\. Values below are from the last reading at 11 Dec 2026/)).toBeInTheDocument()
   })
   it('missing reading shows a dash, explicit 0 W shows 0 W', async () => {
     await openHealthTab(viewer, { '/api/v1/devices/d1/monitoring': monitoring({ readings: [
       { key: 'power_consumed_w', scope: '', role: null, value: 0, unit: 'W', quality: 'ok', sample_at: old, freshness: 'fresh' },
       { key: 'temperature_c', scope: 'Inlet', role: 'inlet', value: null, unit: 'Cel', quality: 'invalid', sample_at: old, freshness: 'fresh' }
-    ] }) }, 'Sensor & tren')
-    const table = await screen.findByRole('table', { name: 'Pembacaan sensor' })
+    ] }) }, 'Sensors & trends')
+    const table = await screen.findByRole('table', { name: 'Sensor readings' })
     expect(within(table).getByText('0 W')).toBeInTheDocument()
     const inlet = within(table).getAllByText('Inlet')[0]!.closest('tr')!
     expect(within(inlet).getByText('—')).toBeInTheDocument()
-    expect(within(inlet).getByText('Tidak valid')).toBeInTheDocument()
+    expect(within(inlet).getByText('Invalid')).toBeInTheDocument()
   })
   it('components grouped by category with the suspected missing label', async () => {
-    await openHealthTab(viewer, {}, 'Komponen')
+    await openHealthTab(viewer, {}, 'Components')
     const mem = await screen.findByRole('table', { name: 'RAM' })
-    expect(within(mem).getByText('DIMM_A1').closest('tr')!).toHaveTextContent('Kritis')
-    expect(within(mem).getByText('DIMM_A2').closest('tr')!).toHaveTextContent('Diduga hilang')
+    expect(within(mem).getByText('DIMM_A1').closest('tr')!).toHaveTextContent('Critical')
+    expect(within(mem).getByText('DIMM_A2').closest('tr')!).toHaveTextContent('Suspected missing')
     expect(within(mem).getByText('DIMM_A1').closest('tr')!).toHaveTextContent('32 GiBSYNTH-DIMM-1')
   })
   it('sync button hidden without permission; shows the rate limit message', async () => {
     await openHealthTab(viewer)
-    await screen.findByRole('list', { name: 'Status perangkat' })
-    expect(screen.queryByRole('button', { name: 'Sinkronkan sekarang' })).toBeNull()
+    await screen.findByRole('list', { name: 'Device status' })
+    expect(screen.queryByRole('button', { name: 'Sync now' })).toBeNull()
     cleanup(); vi.unstubAllGlobals()
     await openHealthTab(noc, { 'POST /api/v1/devices/d1/monitoring/sync': () => errorResponse(429, 'sync_rate_limited') })
-    await userEvent.click(await screen.findByRole('button', { name: 'Sinkronkan sekarang' }))
-    expect(await screen.findByText(/kurang dari 60 detik/)).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Sync now' }))
+    expect(await screen.findByText(/less than 60 seconds/)).toBeInTheDocument()
   })
   it('device without a BMC says so; loading error offers a retry', async () => {
     await openHealthTab(viewer, { '/api/v1/devices/d1/monitoring': monitoring({ endpoint_id: null, monitoring_enabled: false, connectivity: null,
       host: { power: null, power_raw: null, health: null, health_raw: null, observed_at: null, freshness: 'never_observed' }, groups: [] }) })
-    expect(await screen.findByText(/belum dipantau/)).toBeInTheDocument()
+    expect(await screen.findByText(/not monitored because no BMC/)).toBeInTheDocument()
     cleanup(); vi.unstubAllGlobals()
     await openHealthTab(viewer, { '/api/v1/devices/d1/monitoring': 500 })
-    expect(await screen.findByRole('button', { name: 'Coba lagi' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 })
 
@@ -142,30 +142,30 @@ describe('monitoring pages', () => {
   it('health page lists devices with freshness, power and health', async () => {
     mockApi(viewer, { '/api/v1/monitoring/health': { items: [row], next_cursor: null }, '/api/v1/sites': { items: [], next_cursor: null } })
     renderAt('/monitoring/health')
-    const table = await screen.findByRole('table', { name: 'Kesehatan perangkat' })
+    const table = await screen.findByRole('table', { name: 'Device health' })
     const tr = within(table).getByText('srv-01').closest('tr')!
-    expect(tr).toHaveTextContent('Mati')
-    expect(tr).toHaveTextContent('Basi')
-    expect(tr).toHaveTextContent('Kritis')
+    expect(tr).toHaveTextContent('Off')
+    expect(tr).toHaveTextContent('Stale')
+    expect(tr).toHaveTextContent('Critical')
     expect(within(tr).getByRole('link', { name: 'srv-01' })).toHaveAttribute('href', '/infrastructure/devices/d1')
   })
   it('health page empty and error states', async () => {
     mockApi(viewer, { '/api/v1/monitoring/health': empty, '/api/v1/sites': empty })
     renderAt('/monitoring/health')
-    expect(await screen.findByText(/Belum ada perangkat yang dipantau/)).toBeInTheDocument()
+    expect(await screen.findByText(/No monitored devices yet/)).toBeInTheDocument()
     cleanup(); vi.unstubAllGlobals()
     mockApi(viewer, { '/api/v1/monitoring/health': 500, '/api/v1/sites': empty })
     renderAt('/monitoring/health')
-    expect(await screen.findByRole('button', { name: 'Coba lagi' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
   it('events page filters by severity', async () => {
     const ev = { id: 'v1', device_id: 'd1', device_name: 'srv-01', site_id: 's1', entry_id: '3', severity: 'critical', severity_raw: 'Critical',
       message_id: 'MEM0001', message: 'Multi-bit memory errors detected', occurred_at: old, received_at: old }
     mockApi(viewer, { '/api/v1/monitoring/events': { items: [ev], next_cursor: null }, '/api/v1/sites': empty })
     renderAt('/monitoring/events')
-    const table = await screen.findByRole('table', { name: 'Event perangkat keras' })
-    expect(within(table).getByText('Multi-bit memory errors detected').closest('tr')!).toHaveTextContent('Kritis')
-    await userEvent.selectOptions(screen.getByLabelText('Tingkat'), 'critical')
+    const table = await screen.findByRole('table', { name: 'Hardware events' })
+    expect(within(table).getByText('Multi-bit memory errors detected').closest('tr')!).toHaveTextContent('Critical')
+    await userEvent.selectOptions(screen.getByLabelText('Severity'), 'critical')
     await vi.waitFor(() => expect(urls.some(u => u.startsWith('GET /api/v1/monitoring/events') && u.includes('severity=critical'))).toBe(true))
   })
 })

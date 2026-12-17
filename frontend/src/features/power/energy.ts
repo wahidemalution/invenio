@@ -3,15 +3,15 @@ import type { EnergyReport, EnergyRow } from '@/api/client'
 export type EnergyPeriod = EnergyReport['period']
 export type EnergyGroup = EnergyReport['group']
 
-export const periods: { value: EnergyPeriod; label: string; noun: string }[] = [
-  { value: 'day', label: 'Harian', noun: 'hari' }, { value: 'week', label: 'Mingguan', noun: 'minggu' },
-  { value: 'month', label: 'Bulanan', noun: 'bulan' }, { value: 'year', label: 'Tahunan', noun: 'tahun' }
+export const periods: { value: EnergyPeriod; label: string; noun: string; plural: string }[] = [
+  { value: 'day', label: 'Daily', noun: 'day', plural: 'days' }, { value: 'week', label: 'Weekly', noun: 'week', plural: 'weeks' },
+  { value: 'month', label: 'Monthly', noun: 'month', plural: 'months' }, { value: 'year', label: 'Yearly', noun: 'year', plural: 'years' }
 ]
 export const groups: { value: EnergyGroup; label: string; head: string }[] = [
-  { value: 'rack', label: 'Per rack', head: 'Rack' }, { value: 'site', label: 'Per site', head: 'Site' }, { value: 'device', label: 'Per server', head: 'Server' }
+  { value: 'rack', label: 'By rack', head: 'Rack' }, { value: 'site', label: 'By site', head: 'Site' }, { value: 'device', label: 'By server', head: 'Server' }
 ]
 
-const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('id-ID', { ...o, timeZone: 'UTC' })
+const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { ...o, timeZone: 'UTC' })
 const dayFmt = fmt({ day: 'numeric', month: 'short', year: 'numeric' })
 const shortDay = fmt({ day: 'numeric', month: 'short' })
 const monthFmt = fmt({ month: 'long', year: 'numeric' })
@@ -24,7 +24,7 @@ export const dayText = (iso: string) => dayFmt.format(date(iso))
 export function periodText(period: EnergyPeriod, r: Pick<EnergyRow, 'period_start' | 'period_end'>): string {
   switch (period) {
     case 'day': return dayText(r.period_start)
-    case 'week': return `${shortDay.format(date(r.period_start))} sampai ${dayText(r.period_end)}`
+    case 'week': return `${shortDay.format(date(r.period_start))} to ${dayText(r.period_end)}`
     case 'month': return monthFmt.format(date(r.period_start))
     case 'year': return r.period_start.slice(0, 4)
   }
@@ -34,19 +34,19 @@ export function periodTick(period: EnergyPeriod, start: string): string {
   return period === 'year' ? start.slice(0, 4) : period === 'month' ? shortMonth.format(date(start)) : shortDay.format(date(start))
 }
 
-const kwhFmt = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 })
+const kwhFmt = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 })
 /** No reading is "—", never 0. */
 export function kwhText(v: number | null): string {
   if (v === null) return '—'
-  return (v > 0 && v < 0.01 ? 'kurang dari 0,01' : kwhFmt.format(v)) + ' kWh'
+  return (v > 0 && v < 0.01 ? 'less than 0.01' : kwhFmt.format(v)) + ' kWh'
 }
 
 /** Rounded down, so incomplete data never reads as 100%. */
 export function percentText(v: number): string {
-  return v > 0 && v < 0.01 ? 'kurang dari 1%' : `${Math.floor(v * 100 + 1e-9)}%`
+  return v > 0 && v < 0.01 ? 'less than 1%' : `${Math.floor(v * 100 + 1e-9)}%`
 }
 
-export const groupName = (r: Pick<EnergyRow, 'id' | 'name'>) => r.id === null ? 'Di luar rack' : r.name
+export const groupName = (r: Pick<EnergyRow, 'id' | 'name'>) => r.id === null ? 'Outside rack' : r.name
 /** Rack codes are unique per room only, so the room belongs to the label. */
 export const placeText = (r: Pick<EnergyRow, 'site_code' | 'room_code'>) => [r.site_code, r.room_code].filter(Boolean).join(' · ')
 

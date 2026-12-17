@@ -41,7 +41,7 @@ function CredentialsStep({ onDone }: { onDone: (mfa: boolean, mustChange: boolea
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!username.trim() || !password) {
-      setError('Isi username dan password.')
+      setError('Enter your username and password.')
       return
     }
     setBusy(true)
@@ -64,7 +64,7 @@ function CredentialsStep({ onDone }: { onDone: (mfa: boolean, mustChange: boolea
     <Field label="Password" name="password" type="password" autoComplete="current-password"
       value={password} onChange={e => setPassword(e.target.value)} required />
     <FormError>{error}</FormError>
-    <Button type="submit" className="auth-submit" disabled={busy}>{busy ? 'Memeriksa…' : 'Masuk'}</Button>
+    <Button type="submit" className="auth-submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
   </form>
 }
 
@@ -77,7 +77,7 @@ export function MfaStep({ onDone, onCancel }: { onDone: () => void; onCancel: ()
     e.preventDefault()
     const value = code.replace(/\s+/g, '')
     if (!value) {
-      setError('Masukkan kode dari aplikasi autentikator atau kode pemulihan.')
+      setError('Enter an authenticator or recovery code.')
       return
     }
     setBusy(true)
@@ -94,12 +94,12 @@ export function MfaStep({ onDone, onCancel }: { onDone: () => void; onCancel: ()
   }
 
   return <form className="auth-form" onSubmit={submit} noValidate>
-    <Field label="Kode verifikasi" name="code" inputMode="text" autoComplete="one-time-code" autoCapitalize="characters"
+    <Field label="Verification code" name="code" inputMode="text" autoComplete="one-time-code" autoCapitalize="characters"
       spellCheck={false} maxLength={32} value={code} onChange={e => setCode(e.target.value)} autoFocus
-      hint="Kode 6 digit dari aplikasi autentikator, atau satu kode pemulihan (XXXXX-XXXXX)." />
+      hint="Enter the 6-digit code from your authenticator app, or a recovery code (XXXXX-XXXXX)." />
     <FormError>{error}</FormError>
-    <Button type="submit" className="auth-submit" disabled={busy}>{busy ? 'Memeriksa…' : 'Verifikasi'}</Button>
-    <Button type="button" variant="link" className="demo-link" onClick={onCancel}>Batal dan masuk dengan akun lain</Button>
+    <Button type="submit" className="auth-submit" disabled={busy}>{busy ? 'Verifying…' : 'Verify'}</Button>
+    <Button type="button" variant="link" className="demo-link" onClick={onCancel}>Cancel and sign in with another account</Button>
   </form>
 }
 
@@ -134,13 +134,13 @@ export function LoginPage() {
   }
 
   if (mfaPending) {
-    return <AuthFrame title="Verifikasi dua langkah" lead="Akun ini memakai kode dari aplikasi autentikator.">
+    return <AuthFrame title="Two-step verification" lead="This account uses codes from an authenticator app.">
       <MfaStep onDone={() => void finish()} onCancel={() => void cancel()} />
     </AuthFrame>
   }
 
-  return <AuthFrame title="Masuk ke workspace" lead="Gunakan akun lokal Invenio yang dibuat oleh administrator."
-    footer={<p className="login-note">Lupa password? Hubungi administrator keamanan untuk password sementara.</p>}>
+  return <AuthFrame title="Sign in to your workspace" lead="Use the local Invenio account created by your administrator."
+    footer={<p className="login-note">Forgot your password? Contact your security administrator for a temporary password.</p>}>
     <CredentialsStep onDone={(mfa, mustChange) => {
       if (mfa) setStep('mfa')
       else void finish(mustChange ? '/ganti-password' : next)
@@ -156,9 +156,9 @@ export function ForcedPasswordPage() {
   if (isPending) return null
   if (!me || me.session.mfa_pending) return <Navigate to="/login" replace />
   if (!me.user.must_change_password) return <Navigate to="/overview" replace />
-  return <AuthFrame title="Buat password baru" lead={`Halo ${me.user.display_name}. Password sementara harus diganti sebelum melanjutkan.`}
-    footer={<Button variant="link" className="demo-link" onClick={() => { void api.logout().finally(clear) }}>Keluar</Button>}>
-    <PasswordForm submitLabel="Simpan password" onDone={() => void client.invalidateQueries({ queryKey: meKey })} />
+  return <AuthFrame title="Set a new password" lead={`Hello ${me.user.display_name}. Change your temporary password before continuing.`}
+    footer={<Button variant="link" className="demo-link" onClick={() => { void api.logout().finally(clear) }}>Sign out</Button>}>
+    <PasswordForm submitLabel="Save password" onDone={() => void client.invalidateQueries({ queryKey: meKey })} />
   </AuthFrame>
 }
 
@@ -174,7 +174,7 @@ export function PasswordForm({ submitLabel, onDone }: { submitLabel: string; onD
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!current || [...next].length < 12 || next !== confirm) {
-      setError('Lengkapi semua kolom. Password baru minimal 12 karakter dan konfirmasinya harus sama.')
+      setError('Complete all fields. Your new password must be at least 12 characters and match the confirmation.')
       return
     }
     setBusy(true)
@@ -191,12 +191,12 @@ export function PasswordForm({ submitLabel, onDone }: { submitLabel: string; onD
   }
 
   return <form className="auth-form" onSubmit={submit} noValidate>
-    <Field label="Password saat ini" type="password" autoComplete="current-password" value={current} onChange={e => setCurrent(e.target.value)} required />
-    <Field label="Password baru" type="password" autoComplete="new-password" value={next} onChange={e => setNext(e.target.value)}
-      hint={PASSWORD_HINT} error={tooShort ? 'Belum 12 karakter.' : undefined} required />
-    <Field label="Ulangi password baru" type="password" autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)}
-      error={mismatch ? 'Tidak sama dengan password baru.' : undefined} required />
+    <Field label="Current password" type="password" autoComplete="current-password" value={current} onChange={e => setCurrent(e.target.value)} required />
+    <Field label="New password" type="password" autoComplete="new-password" value={next} onChange={e => setNext(e.target.value)}
+      hint={PASSWORD_HINT} error={tooShort ? 'Must be at least 12 characters.' : undefined} required />
+    <Field label="Confirm new password" type="password" autoComplete="new-password" value={confirm} onChange={e => setConfirm(e.target.value)}
+      error={mismatch ? 'Does not match the new password.' : undefined} required />
     <FormError>{error}</FormError>
-    <Button type="submit" className="auth-submit" disabled={busy}>{busy ? 'Menyimpan…' : submitLabel}</Button>
+    <Button type="submit" className="auth-submit" disabled={busy}>{busy ? 'Saving…' : submitLabel}</Button>
   </form>
 }

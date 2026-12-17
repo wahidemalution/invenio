@@ -11,10 +11,10 @@ import { formatTime, useDisplayTimezone } from '@/lib/time'
 import { MetricChart } from './MetricChart'
 import { energyText, ranges, seriesId, seriesLabel, summarize, type MetricRange } from './power'
 
-const step: Record<string, string> = { '5m': 'per 5 menit', '1h': 'per jam' }
+const step: Record<string, string> = { '5m': 'per 5 minutes', '1h': 'per hour' }
 
 /** Power, current, temperature and fan history of one device. `prefer` is the reading shown first when the device reports it. */
-export function MetricHistory({ deviceId, title = 'Riwayat daya dan suhu', prefer = 'power_consumed_w' }: { deviceId: string; title?: string; prefer?: SeriesInfo['key'] }) {
+export function MetricHistory({ deviceId, title = 'Power and temperature history', prefer = 'power_consumed_w' }: { deviceId: string; title?: string; prefer?: SeriesInfo['key'] }) {
   const tz = useDisplayTimezone()
   const [range, setRange] = useState<MetricRange>('24h')
   const [chosen, setChosen] = useState('')
@@ -31,31 +31,31 @@ export function MetricHistory({ deviceId, title = 'Riwayat daya dan suhu', prefe
   const data = q.data
   const sum = data ? summarize(data.buckets) : null
   const unit = sel?.unit ?? ''
-  return <Section title={title} detail="Celah pada garis berarti tidak ada data pada waktu itu.">
+  return <Section title={title} detail="Gaps indicate no data at that time.">
     <div className="section-body">
-      <QueryState query={list} what="daftar pembacaan" isEmpty={options.length === 0} emptyText="Belum ada riwayat pembacaan untuk perangkat ini.">
+      <QueryState query={list} what="reading list" isEmpty={options.length === 0} emptyText="No reading history for this device yet.">
         <div className="metric-controls">
           <Tabs value={range} onValueChange={v => setRange(v as MetricRange)}>
-            <TabsList aria-label="Rentang grafik">{ranges.map(r => <TabsTrigger key={r.value} value={r.value} aria-label={r.label} title={r.label}>{r.short}</TabsTrigger>)}</TabsList>
+            <TabsList aria-label="Chart range">{ranges.map(r => <TabsTrigger key={r.value} value={r.value} aria-label={r.label} title={r.label}>{r.short}</TabsTrigger>)}</TabsList>
           </Tabs>
-          <SelectField label="Pembacaan" value={sel ? seriesId(sel) : ''} onChange={e => setChosen(e.target.value)}
+          <SelectField label="Reading" value={sel ? seriesId(sel) : ''} onChange={e => setChosen(e.target.value)}
             options={options.map(s => ({ value: seriesId(s), label: seriesLabel(s) }))} />
         </div>
-        <QueryState query={q} what="riwayat" isEmpty={!sum} emptyText="Tidak ada pembacaan pada rentang ini.">
+        <QueryState query={q} what="history" isEmpty={!sum} emptyText="No readings in this range.">
           {data && sum && sel && <div className={q.isPlaceholderData ? 'metric-stale' : undefined}>
             <dl className="metric-summary">
-              <div><dt>Terakhir</dt><dd>{formatReading(sum.last, unit)}</dd></div>
+              <div><dt>Latest</dt><dd>{formatReading(sum.last, unit)}</dd></div>
               <div><dt>Minimum</dt><dd>{formatReading(sum.min, unit)}</dd></div>
-              <div><dt>Rata-rata</dt><dd>{formatReading(sum.avg, unit)}</dd></div>
-              <div><dt>Maksimum</dt><dd>{formatReading(sum.max, unit)}</dd></div>
+              <div><dt>Average</dt><dd>{formatReading(sum.avg, unit)}</dd></div>
+              <div><dt>Maximum</dt><dd>{formatReading(sum.max, unit)}</dd></div>
             </dl>
             <MetricChart data={data} unit={unit} label={seriesLabel(sel)} timeZone={tz} />
-            <p className="field-hint">{data.resolution === 'raw' ? 'Setiap titik adalah satu pembacaan.' : `Garis: rata-rata ${step[data.resolution]}. Pita: minimum sampai maksimum.`}</p>
+            <p className="field-hint">{data.resolution === 'raw' ? 'Each point is one reading.' : `Line: average ${step[data.resolution]}. Band: minimum to maximum.`}</p>
             {data.energy && <p className="metric-energy">{energyText(data.energy)}</p>}
             <details className="metric-table">
-              <summary>Tampilkan sebagai tabel</summary>
-              <div className="table-scroll"><Table aria-label={`Data ${seriesLabel(sel)}`}>
-                <TableHeader><TableRow><TableHead>Waktu</TableHead><TableHead>Minimum</TableHead><TableHead>Rata-rata</TableHead><TableHead>Maksimum</TableHead></TableRow></TableHeader>
+              <summary>Show as table</summary>
+              <div className="table-scroll"><Table aria-label={`${seriesLabel(sel)} data`}>
+                <TableHeader><TableRow><TableHead>Time</TableHead><TableHead>Minimum</TableHead><TableHead>Average</TableHead><TableHead>Maximum</TableHead></TableRow></TableHeader>
                 <TableBody>{data.buckets.toReversed().map(b => <TableRow key={b.start}>
                   <TableCell>{formatTime(b.start, tz)}</TableCell><TableCell className="mono">{formatReading(b.min, unit)}</TableCell>
                   <TableCell className="mono">{formatReading(b.avg, unit)}</TableCell><TableCell className="mono">{formatReading(b.max, unit)}</TableCell>

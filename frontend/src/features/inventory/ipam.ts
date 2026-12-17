@@ -1,12 +1,12 @@
 import type { InterfaceVlan, IpamStatus, Prefix } from '@/api/client'
 import { type FieldErrors, type Validation } from './forms'
 
-export const ipamStatusLabel: Record<IpamStatus, string> = { active: 'Aktif', reserved: 'Dipesan', deprecated: 'Usang' }
+export const ipamStatusLabel: Record<IpamStatus, string> = { active: 'Active', reserved: 'Reserved', deprecated: 'Deprecated' }
 export const ipamStatusTone = { active: 'healthy', reserved: 'warning', deprecated: 'unknown' } as const
 export const ipamStatusOptions = (Object.keys(ipamStatusLabel) as IpamStatus[]).map(value => ({ value, label: ipamStatusLabel[value] }))
 
 /** Network types the owner records (ADR-0014), stored in the prefix role. */
-export const networkTypes = [{ value: 'ipmi', label: 'IPMI' }, { value: 'internet', label: 'Internet' }, { value: 'local', label: 'Lokal' }]
+export const networkTypes = [{ value: 'ipmi', label: 'IPMI' }, { value: 'internet', label: 'Internet' }, { value: 'local', label: 'Local' }]
 
 /** Known type by its label; older free-text roles as written; none as a dash. */
 export function networkTypeLabel(role: string | null): string {
@@ -14,7 +14,7 @@ export function networkTypeLabel(role: string | null): string {
   return networkTypes.find(t => t.value === role)?.label ?? role
 }
 
-const group = new Intl.NumberFormat('id-ID')
+const group = new Intl.NumberFormat('en-GB')
 
 export interface BigText {
   /** Exact value, digits grouped. Never rounded. */
@@ -35,12 +35,12 @@ export function formatBig(value: string | null | undefined): BigText {
   const exact = group.format(BigInt(digits))
   if (digits.length <= 15) return { exact, compact: null }
   const exp = digits.length - 1
-  const mantissa = `${digits[0]},${digits.slice(1, 3)}`
-  return { exact, compact: `sekitar ${mantissa} × 10^${exp}` }
+  const mantissa = `${digits[0]}.${digits.slice(1, 3)}`
+  return { exact, compact: `about ${mantissa} × 10^${exp}` }
 }
 
 export function formatPercent(p: number | null): string {
-  return p === null ? '—' : `${new Intl.NumberFormat('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(p)}%`
+  return p === null ? '—' : `${new Intl.NumberFormat('en-GB', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(p)}%`
 }
 
 export interface TreeRow { prefix: Prefix; depth: number }
@@ -83,7 +83,7 @@ export function groupByVrf(items: Prefix[], defaultVrfId?: string): { vrfId: str
 }
 
 const nullable = (v: string) => v.trim() === '' ? null : v.trim()
-const tooLong = (e: FieldErrors, k: string, v: string, max: number, label: string) => { if ([...v.trim()].length > max) e[k] = `${label} maksimal ${max} karakter.` }
+const tooLong = (e: FieldErrors, k: string, v: string, max: number, label: string) => { if ([...v.trim()].length > max) e[k] = `${label} must be at most ${max} characters.` }
 
 /** Loose shape check only; the server is the authority on canonical CIDR. */
 export const looksLikeCidr = (s: string) => /^[0-9a-fA-F:.]+\/\d{1,3}$/.test(s.trim()) && (s.includes('.') || s.includes(':'))
@@ -95,9 +95,9 @@ export function validatePrefix(v: PrefixFormValues, mode: 'create' | 'edit'): Va
   vrf_id: string | null; network: string; site_id: string | null; status: IpamStatus; role: string | null; description: string | null
 }> {
   const errors: FieldErrors = {}
-  if (mode === 'create' && !looksLikeCidr(v.network)) errors.network = 'Isi prefix dalam format CIDR, misalnya 192.0.2.0/24 atau 2001:db8::/32.'
-  tooLong(errors, 'role', v.role, 64, 'Peran')
-  tooLong(errors, 'description', v.description, 200, 'Deskripsi')
+  if (mode === 'create' && !looksLikeCidr(v.network)) errors.network = 'Prefix must use CIDR notation, for example 192.0.2.0/24 or 2001:db8::/32.'
+  tooLong(errors, 'role', v.role, 64, 'Role')
+  tooLong(errors, 'description', v.description, 200, 'Description')
   if (Object.keys(errors).length) return { ok: false, errors }
   return { ok: true, value: { vrf_id: v.vrf_id || null, network: v.network.trim(), site_id: v.site_id || null, status: v.status, role: nullable(v.role), description: nullable(v.description) } }
 }
@@ -106,18 +106,18 @@ export interface AddressFormValues { vrf_id: string; address: string; status: Ip
 
 export function validateAddress(v: AddressFormValues, mode: 'create' | 'edit'): Validation<{ vrf_id: string | null; address: string; status: IpamStatus; description: string | null }> {
   const errors: FieldErrors = {}
-  if (mode === 'create' && !looksLikeIp(v.address)) errors.address = 'Isi satu alamat IPv4 atau IPv6 tanpa panjang prefix, misalnya 192.0.2.10.'
-  if (mode === 'create' && v.address.includes('/')) errors.address = 'Tulis alamat tanpa panjang prefix. Prefix dipilih otomatis dari VRF.'
-  tooLong(errors, 'description', v.description, 200, 'Deskripsi')
+  if (mode === 'create' && !looksLikeIp(v.address)) errors.address = 'Enter a single IPv4 or IPv6 address without a prefix length, for example 192.0.2.10.'
+  if (mode === 'create' && v.address.includes('/')) errors.address = 'Enter the address without a prefix length. The prefix is selected automatically from the VRF.'
+  tooLong(errors, 'description', v.description, 200, 'Description')
   if (Object.keys(errors).length) return { ok: false, errors }
   return { ok: true, value: { vrf_id: v.vrf_id || null, address: v.address.trim(), status: v.status, description: nullable(v.description) } }
 }
 
 export function validateVrf(v: { name: string; description: string }): Validation<{ name: string; description: string | null }> {
   const errors: FieldErrors = {}
-  if (!v.name.trim()) errors.name = 'Nama VRF wajib diisi.'
-  tooLong(errors, 'name', v.name, 64, 'Nama')
-  tooLong(errors, 'description', v.description, 200, 'Deskripsi')
+  if (!v.name.trim()) errors.name = 'VRF name is required.'
+  tooLong(errors, 'name', v.name, 64, 'Name')
+  tooLong(errors, 'description', v.description, 200, 'Description')
   if (Object.keys(errors).length) return { ok: false, errors }
   return { ok: true, value: { name: v.name.trim(), description: nullable(v.description) } }
 }
@@ -125,10 +125,10 @@ export function validateVrf(v: { name: string; description: string }): Validatio
 export function validateVlan(v: { vid: string; name: string; description: string }, mode: 'create' | 'edit'): Validation<{ vid: number; name: string; description: string | null }> {
   const errors: FieldErrors = {}
   const vid = /^\d+$/.test(v.vid.trim()) ? Number(v.vid.trim()) : Number.NaN
-  if (mode === 'create' && (Number.isNaN(vid) || vid < 1 || vid > 4094)) errors.vid = 'VLAN ID harus bilangan bulat 1 sampai 4094.'
-  if (!v.name.trim()) errors.name = 'Nama VLAN wajib diisi.'
-  tooLong(errors, 'name', v.name, 64, 'Nama')
-  tooLong(errors, 'description', v.description, 200, 'Deskripsi')
+  if (mode === 'create' && (Number.isNaN(vid) || vid < 1 || vid > 4094)) errors.vid = 'VLAN ID must be a whole number from 1 to 4094.'
+  if (!v.name.trim()) errors.name = 'VLAN name is required.'
+  tooLong(errors, 'name', v.name, 64, 'Name')
+  tooLong(errors, 'description', v.description, 200, 'Description')
   if (Object.keys(errors).length) return { ok: false, errors }
   return { ok: true, value: { vid: mode === 'create' ? vid : 0, name: v.name.trim(), description: nullable(v.description) } }
 }
@@ -138,7 +138,7 @@ export type VlanMembership = Record<string, 'tagged' | 'untagged'>
 /** At most one untagged VLAN per interface (ADR-0006 decision 9). */
 export function validateMembership(m: VlanMembership): string | null {
   const untagged = Object.values(m).filter(x => x === 'untagged').length
-  return untagged > 1 ? 'Satu antarmuka hanya boleh punya satu VLAN untagged.' : null
+  return untagged > 1 ? 'An interface may have at most one untagged VLAN.' : null
 }
 
 export const membershipOf = (vlans: InterfaceVlan[]): VlanMembership => Object.fromEntries(vlans.map(v => [v.vlan_id, v.mode]))

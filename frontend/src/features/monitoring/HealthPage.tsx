@@ -15,16 +15,16 @@ import { freshnessView, healthView, MONITOR_REFRESH_MS, NONE, powerView } from '
 function CollectorLine() {
   const st = useQuery({ queryKey: ['collector-status'], queryFn: () => api.collectorStatus(), refetchInterval: MONITOR_REFRESH_MS })
   if (st.isPending) return null
-  if (st.isError) return <p className="field-hint">Status collector tidak dapat dimuat.</p>
+  if (st.isError) return <p className="field-hint">Collector status could not be loaded.</p>
   const alive = st.data.heartbeats.filter(h => h.role === 'collector' && h.alive).length
   const lag = Math.round(st.data.lag_seconds)
   return <p className="field-hint" role="status">
-    {alive === 0 ? <Status tone="critical">Collector tidak aktif</Status> : <Status tone="healthy">{alive} collector aktif</Status>}
-    {' '}{st.data.overdue === 0 ? 'Tidak ada antrean polling yang terlambat.' : `${st.data.overdue} polling terlambat, paling lama ${lag} detik.`}
+    {alive === 0 ? <Status tone="critical">Collector offline</Status> : <Status tone="healthy">{alive} active {alive === 1 ? 'collector' : 'collectors'}</Status>}
+    {' '}{st.data.overdue === 0 ? 'No overdue polls.' : `${st.data.overdue} overdue ${st.data.overdue === 1 ? 'poll' : 'polls'}, maximum delay ${lag} ${lag === 1 ? 'second' : 'seconds'}.`}
   </p>
 }
 
-/** Monitoring → Kesehatan: one row per monitored device. Stale data is labelled, never shown as current. */
+/** Monitoring → Health: one row per monitored device. Stale data is labelled, never shown as current. */
 export function HealthPage() {
   const tz = useDisplayTimezone()
   const perm = usePermission()
@@ -41,17 +41,17 @@ export function HealthPage() {
   const siteOptions = (sites.data ?? []).filter(s => perm.can('monitoring.read', s.id)).map(s => ({ value: s.id, label: `${s.code} · ${s.name}` }))
   return <>
     <div className="page-header">
-      <div><h1>Kesehatan</h1><p><span>Daya host, kesehatan host, dan koneksi BMC per perangkat yang dipantau, masing-masing dengan waktu pengamatannya.</span></p></div>
+      <div><h1>Health</h1><p><span>Host power, host health, and BMC connectivity for each monitored device, with observation times.</span></p></div>
     </div>
     <div className="stack">
-      <Section title="Perangkat dipantau" detail="Diperbarui setiap 15 detik selama halaman terbuka.">
+      <Section title="Monitored devices" detail="Refreshes every 15 seconds while the page is open.">
         <div className="section-body">
           <CollectorLine />
-          {siteOptions.length > 1 && <div className="filters"><SelectField label="Site" value={site} onChange={e => setSite(e.target.value)} options={siteOptions} placeholder="Semua site" /></div>}
-          <QueryState query={rows} what="kesehatan perangkat" isEmpty={items.length === 0}
-            emptyText="Belum ada perangkat yang dipantau. Aktifkan pemantauan dari tab BMC di halaman perangkat.">
-            <div className="table-scroll"><Table aria-label="Kesehatan perangkat">
-              <TableHeader><TableRow><TableHead>Perangkat</TableHead><TableHead>Site</TableHead><TableHead>Daya host</TableHead><TableHead>Kesehatan host</TableHead><TableHead>Komponen terburuk</TableHead><TableHead>Koneksi BMC</TableHead><TableHead>Kesegaran</TableHead><TableHead>Diamati</TableHead></TableRow></TableHeader>
+          {siteOptions.length > 1 && <div className="filters"><SelectField label="Site" value={site} onChange={e => setSite(e.target.value)} options={siteOptions} placeholder="All sites" /></div>}
+          <QueryState query={rows} what="device health" isEmpty={items.length === 0}
+            emptyText="No monitored devices yet. Enable monitoring from the BMC tab on a device page.">
+            <div className="table-scroll"><Table aria-label="Device health">
+              <TableHeader><TableRow><TableHead>Device</TableHead><TableHead>Site</TableHead><TableHead>Host power</TableHead><TableHead>Host health</TableHead><TableHead>Worst component health</TableHead><TableHead>BMC connection</TableHead><TableHead>Freshness</TableHead><TableHead>Observed</TableHead></TableRow></TableHeader>
               <TableBody>{items.map(r => {
                 const pw = powerView(r.power), hl = healthView(r.health), wc = healthView(r.worst_component_health)
                 const conn = connectivityView(r.connectivity), fr = freshnessView(r.freshness)
@@ -68,7 +68,7 @@ export function HealthPage() {
               })}</TableBody>
             </Table></div>
             {rows.hasNextPage && <div className="form-actions"><Button variant="outline" disabled={rows.isFetchingNextPage} onClick={() => void rows.fetchNextPage()}>
-              {rows.isFetchingNextPage ? 'Memuat…' : 'Muat lebih banyak'}</Button></div>}
+              {rows.isFetchingNextPage ? 'Loading…' : 'Load more'}</Button></div>}
           </QueryState>
         </div>
       </Section>

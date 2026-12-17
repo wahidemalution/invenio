@@ -36,7 +36,7 @@ describe('validateDevice', () => {
   it('rejects a verified serial without a serial number', () => {
     const r = validateDevice({ ...valid, serial_verified: true }, 'create')
     expect(r.ok).toBe(false)
-    if (!r.ok) expect(r.errors.serial_number).toMatch(/Nomor seri/)
+    if (!r.ok) expect(r.errors.serial_number).toMatch(/Serial number/)
   })
   it('enforces length limits and the lifecycle set', () => {
     const r = validateDevice({ ...valid, name: 'a'.repeat(201), asset_tag: 'b'.repeat(65), lifecycle: 'decommissioned' }, 'create')
@@ -66,7 +66,7 @@ describe('validateRack', () => {
     for (const raw of ['0', '-1', '1001', 'x', '1,2,3']) {
       const r = validateRack({ ...base, rated_current_a: raw }, 'create')
       expect(r.ok).toBe(false)
-      if (!r.ok) expect(r.errors.rated_current_a).toBe('Batas arus harus angka di atas 0 sampai 1000 A, atau kosongkan.')
+      if (!r.ok) expect(r.errors.rated_current_a).toBe('Current limit must be greater than 0 and no more than 1,000 A, or left blank.')
     }
   })
   it('requires a room and code on create only', () => {
@@ -78,9 +78,9 @@ describe('validateRack', () => {
 describe('validatePlacement and validateReservation', () => {
   it('requires rack, a positive start U and a reason', () => {
     expect(validatePlacement({ rack_id: '', start_u: '0', face: 'full', reason: '' }).ok).toBe(false)
-    const ok = validatePlacement({ rack_id: 'k', start_u: '12', face: 'front', reason: ' pindah ' })
+    const ok = validatePlacement({ rack_id: 'k', start_u: '12', face: 'front', reason: ' relocated ' })
     expect(ok.ok).toBe(true)
-    if (ok.ok) expect(ok.value).toEqual({ rack_id: 'k', start_u: 12, face: 'front', reason: 'pindah' })
+    if (ok.ok) expect(ok.value).toEqual({ rack_id: 'k', start_u: 12, face: 'front', reason: 'relocated' })
   })
   it('keeps a reservation inside the rack height', () => {
     const base = { start_u: '42', height_u: '2', face: 'full' as const, reason: 'uji', expires_at: '' }
@@ -111,7 +111,7 @@ describe('validateDeviceType', () => {
     expect(r.ok).toBe(false)
     if (!r.ok) {
       expect(r.errors.template_1).toMatch(/Template 2/)
-      expect(r.errors.template_2).toMatch(/nama wajib/)
+      expect(r.errors.template_2).toMatch(/name is required/)
     }
   })
   it('requires a manufacturer only on create', () => {

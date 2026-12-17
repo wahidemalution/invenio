@@ -20,30 +20,30 @@ function Problems({ items }: { items: HardwareComponent[] }) {
   if (!items.length) return null
   const order = (c: HardwareComponent) => c.health === 'critical' ? 0 : c.health === 'warning' ? 1 : 2
   const sorted = items.toSorted((a, b) => order(a) - order(b))
-  return <Section title="Perlu perhatian" detail="Komponen yang dilaporkan bermasalah pada pembacaan terakhir.">
-    <ul className="state-rows problem-rows" aria-label="Perlu perhatian">
+  return <Section title="Requires attention" detail="Components reported with issues in the last reading.">
+    <ul className="state-rows problem-rows" aria-label="Requires attention">
       {sorted.slice(0, SHOWN).map(c => {
         const h = healthView(c.health)
         return <li key={c.id}><Link className="device-link" to={componentsLink(c.category)}>{categoryLabel[c.category] ?? c.category} · <span className="mono">{c.slot_key}</span></Link>
-          <span className="form-actions">{c.suspected_missing && <Status tone="warning">Diduga hilang</Status>}{c.health !== 'ok' && <Status tone={h.tone}>{h.label}</Status>}</span></li>
+          <span className="form-actions">{c.suspected_missing && <Status tone="warning">Suspected missing</Status>}{c.health !== 'ok' && <Status tone={h.tone}>{h.label}</Status>}</span></li>
       })}
     </ul>
-    {sorted.length > SHOWN && <p className="rack-foot">{sorted.length - SHOWN} komponen lain juga bermasalah. Buka grupnya di bawah.</p>}
+    {sorted.length > SHOWN && <p className="rack-foot">{sorted.length - SHOWN} more {sorted.length - SHOWN === 1 ? 'component has' : 'components have'} issues. Open the group below.</p>}
   </Section>
 }
 
 function Hardware({ comps }: { comps: UseQueryResult<ComponentGroups> }) {
   const tz = useDisplayTimezone()
   const data = comps.data
-  return <Section title="Perangkat keras" detail={data?.observed_at ? `Diamati ${formatTime(data.observed_at, tz)}` : undefined}>
-    <QueryState query={comps} what="komponen" isEmpty={!data?.groups.length} emptyText="Belum ada inventaris komponen dari BMC.">
-      <ul className="hardware-list" aria-label="Perangkat keras">{data?.groups.map(g => {
+  return <Section title="Hardware" detail={data?.observed_at ? `Observed ${formatTime(data.observed_at, tz)}` : undefined}>
+    <QueryState query={comps} what="components" isEmpty={!data?.groups.length} emptyText="No component inventory from the BMC yet.">
+      <ul className="hardware-list" aria-label="Hardware">{data?.groups.map(g => {
         const Icon = icons[g.category] ?? Layers
         const h = healthView(g.worst_health)
         const bad = g.items.filter(needsAttention).length
         return <li key={g.category}><Link to={componentsLink(g.category)}>
           <Icon aria-hidden="true" /><strong>{categoryLabel[g.category] ?? g.category}</strong>
-          <span className="muted">{g.items.length} komponen{bad > 0 && `, ${bad} perlu perhatian`}</span>
+          <span className="muted">{g.items.length} {g.items.length === 1 ? 'component' : 'components'}{bad > 0 && `, ${bad} ${bad === 1 ? 'requires' : 'require'} attention`}</span>
           <Status tone={h.tone}>{h.label}</Status><ChevronRight aria-hidden="true" />
         </Link></li>
       })}</ul>
@@ -53,9 +53,9 @@ function Hardware({ comps }: { comps: UseQueryResult<ComponentGroups> }) {
 
 function Groups({ m }: { m: DeviceMonitoring }) {
   const tz = useDisplayTimezone()
-  return <Section title="Cakupan pembacaan" detail="Hasil terakhir collector untuk tiap kelompok data.">
-    <div className="table-scroll"><Table aria-label="Grup pemantauan">
-      <TableHeader><TableRow><TableHead>Grup</TableHead><TableHead>Kesegaran</TableHead><TableHead>Hasil terakhir</TableHead><TableHead>Terakhir berhasil</TableHead><TableHead>Keterangan</TableHead></TableRow></TableHeader>
+  return <Section title="Reading coverage" detail="The collector's latest result for each data group.">
+    <div className="table-scroll"><Table aria-label="Monitoring groups">
+      <TableHeader><TableRow><TableHead>Group</TableHead><TableHead>Freshness</TableHead><TableHead>Last result</TableHead><TableHead>Last successful read</TableHead><TableHead>Details</TableHead></TableRow></TableHeader>
       <TableBody>{m.groups.map(g => {
         const fr = freshnessView(g.freshness)
         return <TableRow key={g.group}>
@@ -76,13 +76,13 @@ function Host({ m }: { m: DeviceMonitoring }) {
   const hl = healthView(m.host.health)
   const conn = connectivityView(m.connectivity)
   const fr = freshnessView(m.host.freshness)
-  return <Section title="Status host" detail="Daya, kesehatan, dan koneksi BMC adalah tiga hal terpisah.">
-    <div className="section-body"><Facts label="Status perangkat">
-      <Fact label="Daya host">{m.host.power ? <Status tone={pw.tone}>{pw.label}</Status> : NONE}</Fact>
-      <Fact label="Kesehatan host">{m.host.health ? <Status tone={hl.tone}>{hl.label}</Status> : NONE}</Fact>
-      <Fact label="Koneksi BMC">{m.connectivity ? <Status tone={conn.tone}>{conn.label}</Status> : NONE}</Fact>
-      <Fact label="Kesegaran data"><Status tone={fr.tone}>{fr.label}</Status></Fact>
-      <Fact label="Diamati" wide>{formatTime(m.host.observed_at, tz)}</Fact>
+  return <Section title="Host status" detail="Host power, health, and BMC connectivity are independent.">
+    <div className="section-body"><Facts label="Device status">
+      <Fact label="Host power">{m.host.power ? <Status tone={pw.tone}>{pw.label}</Status> : NONE}</Fact>
+      <Fact label="Host health">{m.host.health ? <Status tone={hl.tone}>{hl.label}</Status> : NONE}</Fact>
+      <Fact label="BMC connection">{m.connectivity ? <Status tone={conn.tone}>{conn.label}</Status> : NONE}</Fact>
+      <Fact label="Data freshness"><Status tone={fr.tone}>{fr.label}</Status></Fact>
+      <Fact label="Observed" wide>{formatTime(m.host.observed_at, tz)}</Fact>
     </Facts></div>
   </Section>
 }
@@ -91,12 +91,12 @@ function PowerThermal({ m }: { m: DeviceMonitoring }) {
   const value = (r: DeviceMonitoring['readings'][number] | undefined) => r ? formatReading(r.value, r.unit) : NONE
   const total = (key: string) => value(m.readings.find(r => r.key === key && r.scope === ''))
   const temp = (role: string) => value(m.readings.find(r => r.key === 'temperature_c' && r.role === role))
-  return <Section title="Daya dan suhu" to="?tab=health&view=sensors" action="Lihat sensor dan tren">
+  return <Section title="Power and temperature" to="?tab=health&view=sensors" action="View sensors and trends">
     <div className="section-body"><dl className="metric-summary snapshot">
-      <div><dt>Arus</dt><dd>{total('current_a')}</dd></div>
-      <div><dt>Daya</dt><dd>{total('power_consumed_w')}</dd></div>
-      <div><dt>Udara masuk</dt><dd>{temp('inlet')}</dd></div>
-      <div><dt>Udara keluar</dt><dd>{temp('exhaust')}</dd></div>
+      <div><dt>Current</dt><dd>{total('current_a')}</dd></div>
+      <div><dt>Power</dt><dd>{total('power_consumed_w')}</dd></div>
+      <div><dt>Inlet air</dt><dd>{temp('inlet')}</dd></div>
+      <div><dt>Exhaust air</dt><dd>{temp('exhaust')}</dd></div>
     </dl></div>
   </Section>
 }
@@ -109,8 +109,8 @@ export function HealthSummary({ m, comps }: { m: DeviceMonitoring; comps: UseQue
       <div className="device-stack">
         <Host m={m} />
         <PowerThermal m={m} />
-        <Section title="Log event" to="?tab=health&view=events" action="Lihat event dan riwayat">
-          <p className="section-body field-hint">Kejadian lama di log BMC tidak berarti gangguan masih berlangsung. Kondisi sekarang ada di Status host dan Perangkat keras.</p>
+        <Section title="Event log" to="?tab=health&view=events" action="View events and history">
+          <p className="section-body field-hint">Older BMC log events do not mean a fault is still active. See Host status and Hardware for the current condition.</p>
         </Section>
       </div>
     </div>

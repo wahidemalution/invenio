@@ -13,10 +13,10 @@ const failed = { status: 'failed' as const, file_name: null, size_bytes: null, e
 
 describe('system helpers', () => {
   it('judges backups like the alert rule', () => {
-    expect(backupView({ last_good_backup_at: ago(60), backups: [run()] }, now)).toEqual({ tone: 'healthy', label: 'Aman', age: '1 jam lalu' })
-    expect(backupView({ last_good_backup_at: ago(60 * 27), backups: [run()] }, now).label).toBe('Terlambat')
+    expect(backupView({ last_good_backup_at: ago(60), backups: [run()] }, now)).toEqual({ tone: 'healthy', label: 'Healthy', age: '1 hour ago' })
+    expect(backupView({ last_good_backup_at: ago(60 * 27), backups: [run()] }, now).label).toBe('Overdue')
     expect(backupView({ last_good_backup_at: ago(60), backups: [run({ status: 'running' }), run(failed), run()] }, now).tone).toBe('warning')
-    expect(backupView({ last_good_backup_at: null, backups: [] }, now)).toEqual({ tone: 'unknown', label: 'Belum ada backup', age: 'Belum pernah' })
+    expect(backupView({ last_good_backup_at: null, backups: [] }, now)).toEqual({ tone: 'unknown', label: 'No backup yet', age: 'Never' })
     expect(backupView({ last_good_backup_at: null, backups: [run(failed)] }, now).tone).toBe('critical')
   })
   it('does not trust an old disk measurement', () => {
@@ -25,17 +25,18 @@ describe('system helpers', () => {
   })
   it('shows a failing channel until it works again', () => {
     const c = (over = {}) => channelView({ channel: 'webhook', enabled: true, target: 'x', min_severity: 'warning', pending: 0, last_success_at: null, last_failure_at: null, last_error: null, ...over })
-    expect(c({ enabled: false }).label).toBe('Mati')
-    expect(c().label).toBe('Aktif, belum pernah mengirim')
+    expect(c({ enabled: false }).label).toBe('Disabled')
+    expect(c().label).toBe('Enabled, never sent')
     expect(c({ last_success_at: ago(9), last_failure_at: ago(3) }).tone).toBe('critical')
     expect(c({ last_success_at: ago(2), last_failure_at: ago(3) }).tone).toBe('healthy')
   })
   it('formats sizes, ages and codes', () => {
-    expect(formatBytes(289298)).toBe('282,5 KB')
+    expect(formatBytes(289298)).toBe('282.5 KB')
     expect(formatBytes(0)).toBe('0 B')
-    expect(dayText('2026-12-01')).toBe('1 Des 2026')
-    expect([ageText(0), ageText(5 * 60_000), ageText(47 * 3600_000), ageText(72 * 3600_000)]).toEqual(['Baru saja', '5 menit lalu', '47 jam lalu', '3 hari lalu'])
-    expect(errorCodeText('http_403')).toBe('Ditolak tujuan (kode 403)')
+    expect(dayText('2026-12-01')).toBe('1 Dec 2026')
+    expect([ageText(0), ageText(60_000), ageText(5 * 60_000), ageText(3600_000), ageText(47 * 3600_000), ageText(72 * 3600_000)])
+      .toEqual(['Just now', '1 minute ago', '5 minutes ago', '1 hour ago', '47 hours ago', '3 days ago'])
+    expect(errorCodeText('http_403')).toBe('Rejected by destination (code 403)')
     expect(errorCodeText('sesuatu_baru')).toBe('sesuatu_baru')
   })
 })
@@ -74,12 +75,12 @@ describe('system page', () => {
 
   it('names the failed backup, the missing collector and the channels', async () => {
     open(['system.read'], { 'GET /api/v1/system/status': () => Response.json(status()) })
-    const sum = await screen.findByRole('group', { name: 'Ringkasan sistem' })
-    expect(sum).toHaveTextContent('1 jam lalu')
-    expect(sum).toHaveTextContent('Percobaan terakhir gagal')
-    expect(sum).toHaveTextContent('Collector tidak aktif')
-    expect(screen.getByRole('table', { name: 'Riwayat backup' })).toHaveTextContent('Berkas tidak bisa ditulis, periksa ruang disk')
-    const ch = screen.getByRole('table', { name: 'Kanal notifikasi' })
+    const sum = await screen.findByRole('group', { name: 'System summary' })
+    expect(sum).toHaveTextContent('1 hour ago')
+    expect(sum).toHaveTextContent('Last attempt failed')
+    expect(sum).toHaveTextContent('Collector not running')
+    expect(screen.getByRole('table', { name: 'Backup history' })).toHaveTextContent('Could not write file; check disk space')
+    const ch = screen.getByRole('table', { name: 'Notification channels' })
     expect(ch).toHaveTextContent('hook.example')
     // Reading is not managing.
     expect(within(ch).queryByRole('button')).not.toBeInTheDocument()
@@ -93,18 +94,18 @@ describe('system page', () => {
       'POST /api/v1/system/notifications/test': () => t({}),
       'GET /api/v1/system/notifications/test/7': () => ++polls < 2 ? t({}) : t({ status: 'failed', last_error: 'http_403' })
     })
-    const buttons = await screen.findAllByRole('button', { name: /Kirim pesan uji/ })
+    const buttons = await screen.findAllByRole('button', { name: /Send test message/ })
     expect(buttons).toHaveLength(1) // the channel that is off has none
     await userEvent.click(buttons[0]!)
-    expect(await screen.findByRole('alert', undefined, { timeout: 4000 })).toHaveTextContent('Gagal: Ditolak tujuan (kode 403).')
+    expect(await screen.findByRole('alert', undefined, { timeout: 4000 })).toHaveTextContent('Failed: Rejected by destination (code 403).')
   })
 
   it('is closed without the permission and shows a load error', async () => {
     const calls = open(['inventory.read'], {})
-    expect(await screen.findByRole('heading', { name: 'Tidak ada izin' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument()
     expect(calls).not.toContain('GET /api/v1/system/status')
     cleanup()
     open(['system.read'], { 'GET /api/v1/system/status': () => Response.json({ error: { code: 'internal_error', message: 'x', request_id: 'r' } }, { status: 500 }) })
-    expect(await screen.findByRole('button', { name: 'Coba lagi' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 })

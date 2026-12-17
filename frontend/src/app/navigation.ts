@@ -23,40 +23,41 @@ export interface NavGroup {
   items: NavItem[]
 }
 
-// Labels follow the approved mockup in /mockup. Hidden items keep their route
+// Labels follow the layout of the approved mockup in /mockup, in English
+// (ADR-0015). Hidden items keep their route
 // and page title but are left out of the menu and search (ADR-0014).
 export const navigation: NavGroup[] = [
   { label: 'Workspace', items: [
-    { label: 'Ikhtisar', to: '/overview', icon: LayoutDashboard, milestone: 'M0', summary: 'Ampere per rack, perangkat bermasalah, dan status sistem.' }
+    { label: 'Overview', to: '/overview', icon: LayoutDashboard, milestone: 'M0', summary: 'Input current by rack, devices requiring attention, and system status.' }
   ] },
-  { label: 'Infrastruktur', items: [
-    { label: 'Rack', to: '/infrastructure/racks', icon: PanelsTopLeft, milestone: 'M2', summary: 'Elevasi rack depan/belakang, okupansi U, dan riwayat perpindahan.' },
-    { label: 'Perangkat', to: '/infrastructure/devices', icon: Server, milestone: 'M2', summary: 'Inventaris server, switch, PDU, dan storage dengan lokasi fisiknya.' },
-    { label: 'Koneksi', to: '/infrastructure/connections', icon: Cable, milestone: 'M2', summary: 'Kabel, endpoint, label, dan status.', hidden: true }
+  { label: 'Infrastructure', items: [
+    { label: 'Racks', to: '/infrastructure/racks', icon: PanelsTopLeft, milestone: 'M2', summary: 'Front and rear rack elevations, rack unit occupancy, and placement history.' },
+    { label: 'Devices', to: '/infrastructure/devices', icon: Server, milestone: 'M2', summary: 'Inventory of servers, switches, PDUs, and storage with their physical locations.' },
+    { label: 'Connections', to: '/infrastructure/connections', icon: Cable, milestone: 'M2', summary: 'Cables, endpoints, labels, and status.', hidden: true }
   ] },
-  { label: 'Jaringan', items: [
-    { label: 'Jaringan IP', to: '/ipam/prefixes', icon: Network, milestone: 'M3', summary: 'Jaringan IPMI, Internet dan Lokal per site, dengan IP yang dipakai perangkat.' },
-    { label: 'Alamat IP', to: '/ipam/addresses', icon: Waypoints, milestone: 'M3', summary: 'Alokasi alamat dan penugasan ke perangkat.', hidden: true },
-    { label: 'VLAN & VRF', to: '/ipam/vlans', icon: Layers3, milestone: 'M3', summary: 'VLAN per site dan VRF termasuk VRF global.', hidden: true }
+  { label: 'Network', items: [
+    { label: 'IP Networks', to: '/ipam/prefixes', icon: Network, milestone: 'M3', summary: 'IPMI, Internet, and local networks by site, including device IP assignments.' },
+    { label: 'IP Addresses', to: '/ipam/addresses', icon: Waypoints, milestone: 'M3', summary: 'IP address allocation and device assignments.', hidden: true },
+    { label: 'VLANs & VRFs', to: '/ipam/vlans', icon: Layers3, milestone: 'M3', summary: 'Site VLANs and VRFs, including global VRFs.', hidden: true }
   ] },
   { label: 'Monitoring', items: [
-    { label: 'Alert', to: '/monitoring/alerts', icon: Bell, milestone: 'M6', summary: 'Antrean alert, pengakuan, dan riwayat resolusi.' },
-    { label: 'Kesehatan', to: '/monitoring/health', icon: HeartPulse, milestone: 'M5', summary: 'Kesehatan komponen dari Redfish, dipisahkan dari status data basi.' },
-    { label: 'Daya & Termal', to: '/monitoring/power', icon: Zap, milestone: 'M6', summary: 'Riwayat daya dan suhu dengan cakupan; celah data tidak diisi.' },
-    { label: 'Laporan Energi', to: '/monitoring/energy', icon: ChartColumn, milestone: 'M6', summary: 'Pemakaian listrik per rack: harian, mingguan, bulanan, tahunan.' },
-    { label: 'Event Log', to: '/monitoring/events', icon: ScrollText, milestone: 'M5', summary: 'Log event perangkat keras dari BMC.' }
+    { label: 'Alerts', to: '/monitoring/alerts', icon: Bell, milestone: 'M6', summary: 'Alert queue, acknowledgments, and resolution history.' },
+    { label: 'Health', to: '/monitoring/health', icon: HeartPulse, milestone: 'M5', summary: 'Redfish component health, separate from data freshness.' },
+    { label: 'Power & Thermal', to: '/monitoring/power', icon: Zap, milestone: 'M6', summary: 'Power and temperature history with data coverage; gaps are not filled.' },
+    { label: 'Energy Reports', to: '/monitoring/energy', icon: ChartColumn, milestone: 'M6', summary: 'Daily, weekly, monthly, and yearly energy usage by rack.' },
+    { label: 'Event Log', to: '/monitoring/events', icon: ScrollText, milestone: 'M5', summary: 'Hardware event logs from BMCs.' }
   ] },
-  { label: 'Operasi', items: [
-    { label: 'Pemeliharaan', to: '/operations/maintenance', icon: Wrench, milestone: 'M6', summary: 'Jendela pemeliharaan dan supresi notifikasi.', hidden: true }
+  { label: 'Operations', items: [
+    { label: 'Maintenance Windows', to: '/operations/maintenance', icon: Wrench, milestone: 'M6', summary: 'Maintenance windows and notification suppression.', hidden: true }
   ] },
-  { label: 'Pengaturan', items: [
-    { label: 'Site & Ruangan', to: '/infrastructure/sites', icon: Building2, milestone: 'M2', summary: 'Daftar site dan ruangan beserta zona waktunya.' },
-    { label: 'Tipe Perangkat', to: '/infrastructure/device-types', icon: Box, milestone: 'M2', summary: 'Vendor, model, tinggi U, kedalaman, dan template antarmuka.' },
-    { label: 'Akun saya', to: '/settings/account', icon: UserRound, milestone: 'M1', summary: 'Password, verifikasi dua langkah, dan sesi.' },
-    { label: 'Pengguna', to: '/settings/users', icon: Users, milestone: 'M1', summary: 'Akun lokal, peran, dan cakupan site.', anyPermission: ['users.manage'] },
-    { label: 'Audit', to: '/settings/audit', icon: ShieldCheck, milestone: 'M1', summary: 'Jejak login, perubahan, dan akses yang ditolak.', anyPermission: ['audit.read', 'audit.read_site'] },
-    { label: 'Collector & Kredensial', to: '/settings/collectors', icon: Settings, milestone: 'M4', summary: 'Jaringan manajemen BMC, endpoint terdaftar, dan impor kredensial. Password tidak pernah ditampilkan.', anyPermission: ['inventory.read'] },
-    { label: 'Sistem', to: '/settings/system', icon: Activity, milestone: 'M8', summary: 'Backup, ruang disk, proses, dan notifikasi.', anyPermission: ['system.read'] }
+  { label: 'Settings', items: [
+    { label: 'Sites & Rooms', to: '/infrastructure/sites', icon: Building2, milestone: 'M2', summary: 'Sites and rooms with their time zones.' },
+    { label: 'Device Types', to: '/infrastructure/device-types', icon: Box, milestone: 'M2', summary: 'Manufacturer, model, rack unit height, depth, and interface templates.' },
+    { label: 'My Account', to: '/settings/account', icon: UserRound, milestone: 'M1', summary: 'Password, two-step verification, and sessions.' },
+    { label: 'Users', to: '/settings/users', icon: Users, milestone: 'M1', summary: 'Local accounts, roles, and site scope.', anyPermission: ['users.manage'] },
+    { label: 'Audit', to: '/settings/audit', icon: ShieldCheck, milestone: 'M1', summary: 'Sign-ins, changes, and denied access.', anyPermission: ['audit.read', 'audit.read_site'] },
+    { label: 'Collectors & Credentials', to: '/settings/collectors', icon: Settings, milestone: 'M4', summary: 'BMC management networks, registered endpoints, and credential imports. Passwords are never displayed.', anyPermission: ['inventory.read'] },
+    { label: 'System', to: '/settings/system', icon: Activity, milestone: 'M8', summary: 'Backups, disk space, processes, and notifications.', anyPermission: ['system.read'] }
   ] }
 ]
 

@@ -17,15 +17,15 @@ export function PlannedPage() {
         <p><Badge variant="secondary">{item.milestone}</Badge><span>{item.summary}</span></p>
       </div>
     </div>
-    <Section title="Belum tersedia">
-      <PendingData>Layar ini dibangun di milestone {item.milestone}. Belum ada data yang ditampilkan.</PendingData>
+    <Section title="Not available yet">
+      <PendingData>This screen is planned for milestone {item.milestone}. No data is displayed yet.</PendingData>
     </Section>
   </>
 }
 
 export function NotFoundPage() {
   return <>
-    <div className="page-header"><div><h1>Halaman tidak tersedia</h1></div></div>
-    <Button variant="outline" asChild><Link to="/overview">Buka ikhtisar<ArrowRight /></Link></Button>
+    <div className="page-header"><div><h1>Page unavailable</h1></div></div>
+    <Button variant="outline" asChild><Link to="/overview">Go to Overview<ArrowRight /></Link></Button>
   </>
 }

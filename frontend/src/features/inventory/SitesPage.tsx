@@ -12,9 +12,9 @@ import { errorText } from '@/features/auth/messages'
 import { orNone, QueryState, usePermission, useRooms, useSites } from './shared'
 
 const siteStatus: Record<Site['status'], { tone: Tone; label: string }> = {
-  planned: { tone: 'unknown', label: 'Direncanakan' },
-  active: { tone: 'healthy', label: 'Aktif' },
-  decommissioned: { tone: 'critical', label: 'Dinonaktifkan' }
+  planned: { tone: 'unknown', label: 'Planned' },
+  active: { tone: 'healthy', label: 'Active' },
+  decommissioned: { tone: 'critical', label: 'Decommissioned' }
 }
 const statusOptions = Object.entries(siteStatus).map(([value, s]) => ({ value, label: s.label }))
 
@@ -42,29 +42,29 @@ function SiteDialog({ site, onClose }: { site?: Site; onClose: () => void }) {
 
   function submit(e: FormEvent) {
     e.preventDefault()
-    if ((!site && !form.code.trim()) || !form.name.trim() || !form.timezone.trim()) { setError('Isi kode, nama, dan zona waktu.'); return }
+    if ((!site && !form.code.trim()) || !form.name.trim() || !form.timezone.trim()) { setError('Enter the code, name, and time zone.'); return }
     setError('')
     save.mutate()
   }
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay">
       <DialogHeader>
-        <DialogTitle>{site ? `Ubah site ${site.code}` : 'Tambah site'}</DialogTitle>
-        <DialogDescription>{site ? 'Kode site tidak dapat diubah.' : 'Site adalah lokasi fisik, misalnya data center. Ruangan dan rack dibuat di dalamnya.'}</DialogDescription>
+        <DialogTitle>{site ? `Edit site ${site.code}` : 'Add site'}</DialogTitle>
+        <DialogDescription>{site ? 'Site code cannot be changed.' : 'A site is a physical location, such as a data center. Rooms and racks are created within it.'}</DialogDescription>
       </DialogHeader>
       <form className="auth-form" onSubmit={submit} noValidate>
-        {!site && <Field label="Kode site" value={form.code} onChange={set('code')} autoFocus autoCapitalize="characters" spellCheck={false} hint="Huruf besar, angka, atau tanda hubung, misalnya DC-JKT1." />}
-        <Field label="Nama site" value={form.name} onChange={set('name')} maxLength={200} autoFocus={!!site} />
-        <Field label="Zona waktu" value={form.timezone} onChange={set('timezone')} spellCheck={false} hint="Nama zona IANA, misalnya Asia/Jakarta." />
-        <Field label="Alamat" value={form.address} onChange={set('address')} />
-        <SelectField label="Status site" value={form.status} onChange={e => setForm({ ...form, status: e.target.value as Site['status'] })} options={statusOptions} />
-        {site && <CheckField label="Izinkan perangkat setengah kedalaman" checked={form.allow_half_depth}
+        {!site && <Field label="Site code" value={form.code} onChange={set('code')} autoFocus autoCapitalize="characters" spellCheck={false} hint="Uppercase letters, digits, or hyphens, for example DC-JKT1." />}
+        <Field label="Site name" value={form.name} onChange={set('name')} maxLength={200} autoFocus={!!site} />
+        <Field label="Time zone" value={form.timezone} onChange={set('timezone')} spellCheck={false} hint="IANA time zone name, for example Asia/Jakarta." />
+        <Field label="Address" value={form.address} onChange={set('address')} />
+        <SelectField label="Site status" value={form.status} onChange={e => setForm({ ...form, status: e.target.value as Site['status'] })} options={statusOptions} />
+        {site && <CheckField label="Allow half-depth devices" checked={form.allow_half_depth}
           onChange={e => setForm({ ...form, allow_half_depth: e.target.checked })}
-          hint="Jika dimatikan, setiap perangkat menempati sisi depan dan belakang sekaligus." />}
+          hint="When disabled, every device occupies both the front and rear faces." />}
         <FormError>{error}</FormError>
         <div className="form-actions">
-          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Menyimpan…' : site ? 'Simpan perubahan' : 'Buat site'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Batal</Button>
+          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : site ? 'Save changes' : 'Create site'}</Button>
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
         </div>
       </form>
     </DialogContent>
@@ -85,23 +85,23 @@ function RoomDialog({ siteId, siteCode, room, onClose }: { siteId: string; siteC
   })
   function submit(e: FormEvent) {
     e.preventDefault()
-    if ((!room && !code.trim()) || !name.trim()) { setError('Isi kode dan nama ruangan.'); return }
+    if ((!room && !code.trim()) || !name.trim()) { setError('Enter the room code and name.'); return }
     setError('')
     save.mutate()
   }
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay">
       <DialogHeader>
-        <DialogTitle>{room ? `Ubah nama ruangan ${room.code}` : `Tambah ruangan di ${siteCode}`}</DialogTitle>
-        <DialogDescription>{room ? 'Hanya nama yang dapat diubah.' : 'Kode ruangan harus unik di dalam site.'}</DialogDescription>
+        <DialogTitle>{room ? `Rename room ${room.code}` : `Add room to ${siteCode}`}</DialogTitle>
+        <DialogDescription>{room ? 'Only the name can be changed.' : 'Room codes must be unique within a site.'}</DialogDescription>
       </DialogHeader>
       <form className="auth-form" onSubmit={submit} noValidate>
-        {!room && <Field label="Kode ruangan" value={code} onChange={e => setCode(e.target.value)} autoFocus autoCapitalize="characters" spellCheck={false} />}
-        <Field label="Nama ruangan" value={name} onChange={e => setName(e.target.value)} maxLength={200} autoFocus={!!room} />
+        {!room && <Field label="Room code" value={code} onChange={e => setCode(e.target.value)} autoFocus autoCapitalize="characters" spellCheck={false} />}
+        <Field label="Room name" value={name} onChange={e => setName(e.target.value)} maxLength={200} autoFocus={!!room} />
         <FormError>{error}</FormError>
         <div className="form-actions">
-          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Menyimpan…' : room ? 'Simpan nama' : 'Buat ruangan'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Batal</Button>
+          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : room ? 'Save name' : 'Create room'}</Button>
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
         </div>
       </form>
     </DialogContent>
@@ -119,32 +119,32 @@ export function SitesPage() {
 
   return <>
     <div className="page-header">
-      <div><h1>Site &amp; Ruangan</h1><p><span>Daftar site dan ruangan beserta zona waktunya.</span></p></div>
-      {perm.global('inventory.write') && <Button onClick={() => setEditing({ kind: 'site' })}>Tambah site</Button>}
+      <div><h1>Sites &amp; Rooms</h1><p><span>Sites and rooms with their time zones.</span></p></div>
+      {perm.global('inventory.write') && <Button onClick={() => setEditing({ kind: 'site' })}>Add site</Button>}
     </div>
-    <QueryState query={sites} what="site" isEmpty={!sites.data?.length} emptyText="Belum ada site dalam cakupan Anda.">
+    <QueryState query={sites} what="sites" isEmpty={!sites.data?.length} emptyText="No sites in your scope yet.">
       <div className="stack">
         {sites.data?.map(site => {
           const writable = perm.can('inventory.write', site.id)
           const list = roomsOf(site.id)
           const st = siteStatus[site.status]
           return <Section key={site.id} title={`${site.code} · ${site.name}`}
-            detail={`Zona waktu ${site.timezone}. Alamat: ${orNone(site.address)}`}>
+            detail={`Time zone ${site.timezone}. Address: ${orNone(site.address)}`}>
             <div className="section-toolbar">
               <Status tone={st.tone}>{st.label}</Status>
-              <span className="muted">{site.allow_half_depth ? 'Perangkat setengah kedalaman diizinkan' : 'Setiap perangkat memakai kedua sisi rack'}</span>
+              <span className="muted">{site.allow_half_depth ? 'Half-depth devices allowed' : 'Every device occupies both rack faces'}</span>
               {writable && <span className="toolbar-actions">
-                <Button size="sm" variant="outline" onClick={() => setEditing({ kind: 'site', site })}>Ubah site {site.code}</Button>
-                <Button size="sm" variant="outline" onClick={() => setEditing({ kind: 'room', site })}>Tambah ruangan</Button>
+                <Button size="sm" variant="outline" onClick={() => setEditing({ kind: 'site', site })}>Edit site {site.code}</Button>
+                <Button size="sm" variant="outline" onClick={() => setEditing({ kind: 'room', site })}>Add room</Button>
               </span>}
             </div>
-            <QueryState query={rooms} what="ruangan" isEmpty={!list.length} emptyText="Belum ada ruangan di site ini.">
-              <Table aria-label={`Ruangan di ${site.code}`}>
-                <TableHeader><TableRow><TableHead>Kode</TableHead><TableHead>Nama</TableHead>{writable && <TableHead className="cell-action">Aksi</TableHead>}</TableRow></TableHeader>
+            <QueryState query={rooms} what="rooms" isEmpty={!list.length} emptyText="No rooms at this site yet.">
+              <Table aria-label={`Rooms at ${site.code}`}>
+                <TableHeader><TableRow><TableHead>Code</TableHead><TableHead>Name</TableHead>{writable && <TableHead className="cell-action">Actions</TableHead>}</TableRow></TableHeader>
                 <TableBody>{list.map(room => <TableRow key={room.id}>
                   <TableCell className="mono">{room.code}</TableCell>
                   <TableCell>{room.name}</TableCell>
-                  {writable && <TableCell className="cell-action"><Button size="sm" variant="ghost" aria-label={`Ubah nama ruangan ${room.code}`} onClick={() => setEditing({ kind: 'room', site, room })}>Ubah nama</Button></TableCell>}
+                  {writable && <TableCell className="cell-action"><Button size="sm" variant="ghost" aria-label={`Rename room ${room.code}`} onClick={() => setEditing({ kind: 'room', site, room })}>Rename</Button></TableCell>}
                 </TableRow>)}</TableBody>
               </Table>
             </QueryState>

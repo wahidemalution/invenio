@@ -118,18 +118,18 @@ describe('lane layout', () => {
 describe('labels and text', () => {
   it('formats unit ranges', () => {
     expect(unitRange(5, 1)).toBe('U5')
-    expect(unitRange(5, 3)).toBe('U5 sampai U7')
+    expect(unitRange(5, 3)).toBe('U5 to U7')
   })
   it('truncates long names with an ellipsis', () => {
     expect(truncate('abc', 5)).toBe('abc')
     expect(truncate('abcdefghij', 5)).toBe('abcd…')
   })
   it('shows lifecycle as text and folds it into one-unit titles', () => {
-    expect(placementText(placement({ height_u: 1 })).title).toContain('Aktif')
+    expect(placementText(placement({ height_u: 1 })).title).toContain('Active')
     expect(placementText(placement({ height_u: 1 })).sub).toBeNull()
     const two = placementText(placement({ height_u: 2, lifecycle: 'maintenance' }))
     expect(two.title).toBe('srv-01')
-    expect(two.sub).toContain('Pemeliharaan')
+    expect(two.sub).toContain('Maintenance')
   })
   it('computes utilization without going negative', () => {
     expect(utilization({ height_u: 42, used_u: 10, reserved_u: 4 })).toEqual({ used: 10, reserved: 4, free: 28 })

@@ -36,24 +36,24 @@ export function EndPicker({ end, siteId, interfaceId, takenElsewhere, error, onC
   })
   const ifaces = useQuery({ queryKey: ['interfaces', deviceId], enabled: !!deviceId, queryFn: () => api.interfaces(deviceId), select: p => p.items })
   return <fieldset className="end-picker">
-    <legend>Ujung {end}</legend>
-    <Field label={`Cari perangkat ${end}`} type="search" value={search} onChange={e => setSearch(e.target.value)} disabled={!siteId}
-      hint={!siteId ? 'Pilih site dulu.' : undefined} maxLength={100} />
-    <SelectField label={`Perangkat ${end}`} value={deviceId} disabled={!siteId}
+    <legend>End {end}</legend>
+    <Field label={`Search device ${end}`} type="search" value={search} onChange={e => setSearch(e.target.value)} disabled={!siteId}
+      hint={!siteId ? 'Select a site first.' : undefined} maxLength={100} />
+    <SelectField label={`Device ${end}`} value={deviceId} disabled={!siteId}
       onChange={e => { setDeviceId(e.target.value); onChange('') }}
-      placeholder={devices.isPending && !!siteId ? 'Memuat perangkat…' : 'Pilih perangkat'}
+      placeholder={devices.isPending && !!siteId ? 'Loading devices…' : 'Select a device'}
       options={(devices.data ?? []).map(d => ({ value: d.id, label: d.name }))} />
     {devices.isError && <p className="form-error" role="alert">{errorText(devices.error)}</p>}
-    {devices.data && !devices.data.length && <p className="field-hint">Tidak ada perangkat yang cocok di site ini.</p>}
+    {devices.data && !devices.data.length && <p className="field-hint">No matching devices at this site.</p>}
     <div className="field">
-      <label htmlFor={`iface-${end}`}>Antarmuka {end}</label>
+      <label htmlFor={`iface-${end}`}>Interface {end}</label>
       <select id={`iface-${end}`} className="native-select" value={interfaceId} disabled={!deviceId || ifaces.isPending}
         aria-invalid={error ? true : undefined} onChange={e => onChange(e.target.value)}>
-        <option value="">{!deviceId ? 'Pilih perangkat dulu' : ifaces.isPending ? 'Memuat antarmuka…' : 'Pilih antarmuka'}</option>
+        <option value="">{!deviceId ? 'Select a device first' : ifaces.isPending ? 'Loading interfaces…' : 'Select an interface'}</option>
         {(ifaces.data ?? []).map(i => { const o = pickerOption(i, takenElsewhere); return <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option> })}
       </select>
       {ifaces.isError && <p className="form-error" role="alert">{errorText(ifaces.error)}</p>}
-      {ifaces.data && !ifaces.data.length && <p className="field-hint">Perangkat ini belum punya antarmuka.</p>}
+      {ifaces.data && !ifaces.data.length && <p className="field-hint">This device has no interfaces yet.</p>}
       {error && <p className="field-error">{error}</p>}
     </div>
   </fieldset>
@@ -88,24 +88,24 @@ function CreateCableDialog({ onClose }: { onClose: () => void }) {
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay overlay-wide">
       <DialogHeader>
-        <DialogTitle>Hubungkan kabel</DialogTitle>
-        <DialogDescription>Kedua antarmuka harus berada di site yang sama dan belum punya kabel.</DialogDescription>
+        <DialogTitle>Connect cable</DialogTitle>
+        <DialogDescription>Both interfaces must belong to the same site and have no connected cable.</DialogDescription>
       </DialogHeader>
       <form className="auth-form" onSubmit={submit} noValidate>
         <SelectField label="Site" value={siteId} onChange={e => { setSiteId(e.target.value); setA(''); setB('') }}
-          placeholder={sites.isPending ? 'Memuat site…' : 'Pilih site'} options={(sites.data ?? []).map(s => ({ value: s.id, label: `${s.code} · ${s.name}` }))} />
+          placeholder={sites.isPending ? 'Loading sites…' : 'Select a site'} options={(sites.data ?? []).map(s => ({ value: s.id, label: `${s.code} · ${s.name}` }))} />
         <div className="end-grid" key={siteId}>
           <EndPicker end="A" siteId={siteId} interfaceId={a} takenElsewhere={b} error={errors.a} onChange={setA} />
           <EndPicker end="B" siteId={siteId} interfaceId={b} takenElsewhere={a} error={errors.b} onChange={setB} />
         </div>
         <div className="field-row">
-          <Field label="Label kabel" value={label} onChange={e => setLabel(e.target.value)} error={errors.label} maxLength={100} hint="Opsional. Harus unik di dalam site." />
-          <SelectField label="Status kabel" value={status} onChange={e => setStatus(e.target.value as Cable['status'])} options={statusOptions} />
+          <Field label="Cable label" value={label} onChange={e => setLabel(e.target.value)} error={errors.label} maxLength={100} hint="Optional. Must be unique within the site." />
+          <SelectField label="Cable status" value={status} onChange={e => setStatus(e.target.value as Cable['status'])} options={statusOptions} />
         </div>
         <FormError>{error}</FormError>
         <div className="form-actions">
-          <Button type="submit" disabled={create.isPending || !siteId}>{create.isPending ? 'Menyimpan…' : 'Hubungkan kabel'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Batal</Button>
+          <Button type="submit" disabled={create.isPending || !siteId}>{create.isPending ? 'Saving…' : 'Connect cable'}</Button>
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
         </div>
       </form>
     </DialogContent>
@@ -125,20 +125,20 @@ function EditCableDialog({ cable, onClose }: { cable: Cable; onClose: () => void
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay">
       <DialogHeader>
-        <DialogTitle>Ubah kabel {cableEndText(cable.a)} ke {cableEndText(cable.b)}</DialogTitle>
-        <DialogDescription>Ujung kabel tidak dapat dipindah. Lepas kabel lalu hubungkan yang baru.</DialogDescription>
+        <DialogTitle>Edit cable from {cableEndText(cable.a)} to {cableEndText(cable.b)}</DialogTitle>
+        <DialogDescription>Cable endpoints cannot be changed. Disconnect the cable and create a new connection.</DialogDescription>
       </DialogHeader>
       <form className="auth-form" noValidate onSubmit={e => {
         e.preventDefault(); setError('')
-        if ([...label.trim()].length > 100) { setError('Label maksimal 100 karakter.'); return }
+        if ([...label.trim()].length > 100) { setError('Label must be at most 100 characters.'); return }
         save.mutate()
       }}>
-        <Field label="Label kabel" value={label} onChange={e => setLabel(e.target.value)} maxLength={100} autoFocus />
-        <SelectField label="Status kabel" value={status} onChange={e => setStatus(e.target.value as Cable['status'])} options={statusOptions} />
+        <Field label="Cable label" value={label} onChange={e => setLabel(e.target.value)} maxLength={100} autoFocus />
+        <SelectField label="Cable status" value={status} onChange={e => setStatus(e.target.value as Cable['status'])} options={statusOptions} />
         <FormError>{error}</FormError>
         <div className="form-actions">
-          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Menyimpan…' : 'Simpan perubahan'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Batal</Button>
+          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save changes'}</Button>
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
         </div>
       </form>
     </DialogContent>
@@ -156,13 +156,13 @@ function DisconnectDialog({ cable, onClose }: { cable: Cable; onClose: () => voi
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay">
       <DialogHeader>
-        <DialogTitle>Lepas kabel {cable.label ?? 'tanpa label'}</DialogTitle>
-        <DialogDescription>{cableEndText(cable.a)} dan {cableEndText(cable.b)} tidak lagi terhubung. Kedua antarmuka menjadi bebas. Perubahan tercatat di audit.</DialogDescription>
+        <DialogTitle>Disconnect cable {cable.label ?? 'unlabeled'}</DialogTitle>
+        <DialogDescription>{cableEndText(cable.a)} and {cableEndText(cable.b)} will no longer be connected. Both interfaces will be available. The change is recorded in the audit log.</DialogDescription>
       </DialogHeader>
       <FormError>{error}</FormError>
       <div className="form-actions">
-        <Button variant="destructive" disabled={del.isPending} onClick={() => { setError(''); del.mutate() }}>{del.isPending ? 'Melepas…' : 'Lepas kabel'}</Button>
-        <Button variant="ghost" onClick={onClose}>Batal</Button>
+        <Button variant="destructive" disabled={del.isPending} onClick={() => { setError(''); del.mutate() }}>{del.isPending ? 'Disconnecting…' : 'Disconnect cable'}</Button>
+        <Button variant="ghost" onClick={onClose}>Cancel</Button>
       </div>
     </DialogContent>
   </Dialog>
@@ -189,42 +189,42 @@ export function ConnectionsPage() {
   const writable = (c: Cable) => perm.can('inventory.write', c.site_id)
 
   let body
-  if (cables.isPending) body = <p className="empty" role="status">Memuat kabel…</p>
-  else if (cables.isError) body = <div className="empty" role="alert">{errorText(cables.error)} <Button variant="link" onClick={() => void cables.refetch()}>Coba lagi</Button></div>
-  else if (!rows.length) body = <p className="empty">Tidak ada kabel yang cocok dengan filter ini.</p>
+  if (cables.isPending) body = <p className="empty" role="status">Loading cables…</p>
+  else if (cables.isError) body = <div className="empty" role="alert">{errorText(cables.error)} <Button variant="link" onClick={() => void cables.refetch()}>Try again</Button></div>
+  else if (!rows.length) body = <p className="empty">No cables match your filters.</p>
   else body = <>
-    <Table aria-label="Daftar kabel">
+    <Table aria-label="Cable list">
       <TableHeader><TableRow>
-        <TableHead>Label</TableHead><TableHead>Ujung A</TableHead><TableHead>Ujung B</TableHead><TableHead>Status</TableHead><TableHead>Site</TableHead><TableHead className="cell-action">Aksi</TableHead>
+        <TableHead>Label</TableHead><TableHead>End A</TableHead><TableHead>End B</TableHead><TableHead>Status</TableHead><TableHead>Site</TableHead><TableHead className="cell-action">Actions</TableHead>
       </TableRow></TableHeader>
       <TableBody>{rows.map(c => <TableRow key={c.id}>
-        <TableCell><strong>{c.label ?? 'Tanpa label'}</strong></TableCell>
+        <TableCell><strong>{c.label ?? 'Unlabeled'}</strong></TableCell>
         <TableCell><Link className="device-link" to={`/infrastructure/devices/${c.a.device_id}`}>{cableEndText(c.a)}</Link></TableCell>
         <TableCell><Link className="device-link" to={`/infrastructure/devices/${c.b.device_id}`}>{cableEndText(c.b)}</Link></TableCell>
         <TableCell><Status tone={c.status === 'connected' ? 'healthy' : 'unknown'}>{cableStatusLabel[c.status]}</Status></TableCell>
         <TableCell>{siteCode(c.site_id)}</TableCell>
         <TableCell className="cell-action nowrap">{writable(c) && <>
-          <Button size="sm" variant="ghost" aria-label={`Ubah kabel ${c.label ?? cableEndText(c.a)}`} onClick={() => setDialog({ kind: 'edit', cable: c })}>Ubah</Button>
-          <Button size="sm" variant="ghost" aria-label={`Lepas kabel ${c.label ?? cableEndText(c.a)}`} onClick={() => setDialog({ kind: 'disconnect', cable: c })}>Lepas</Button>
+          <Button size="sm" variant="ghost" aria-label={`Edit cable ${c.label ?? cableEndText(c.a)}`} onClick={() => setDialog({ kind: 'edit', cable: c })}>Edit</Button>
+          <Button size="sm" variant="ghost" aria-label={`Disconnect cable ${c.label ?? cableEndText(c.a)}`} onClick={() => setDialog({ kind: 'disconnect', cable: c })}>Disconnect</Button>
         </>}</TableCell>
       </TableRow>)}</TableBody>
     </Table>
     {cables.hasNextPage && <div className="load-more"><Button variant="outline" onClick={() => void cables.fetchNextPage()} disabled={cables.isFetchingNextPage}>
-      {cables.isFetchingNextPage ? 'Memuat…' : 'Muat lebih banyak kabel'}</Button></div>}
+      {cables.isFetchingNextPage ? 'Loading…' : 'Load more cables'}</Button></div>}
   </>
 
   return <>
     <div className="page-header">
-      <div><h1>Koneksi</h1><p><span>Kabel, endpoint, label, dan status.</span></p></div>
-      {perm.can('inventory.write') && <Button onClick={() => setDialog({ kind: 'create' })}>Hubungkan kabel</Button>}
+      <div><h1>Connections</h1><p><span>Cables, endpoints, labels, and status.</span></p></div>
+      {perm.can('inventory.write') && <Button onClick={() => setDialog({ kind: 'create' })}>Connect cable</Button>}
     </div>
-    <Section title="Semua kabel">
-      <form className="filter-bar" aria-label="Filter kabel" onSubmit={e => e.preventDefault()}>
-        <SelectField label="Site" value={siteId} onChange={e => setSiteId(e.target.value)} placeholder="Semua site" options={(sites.data ?? []).map(s => ({ value: s.id, label: s.code }))} />
-        <SelectField label="Status" value={status} onChange={e => setStatus(e.target.value)} placeholder="Semua status" options={statusOptions} />
+    <Section title="All cables">
+      <form className="filter-bar" aria-label="Filter cables" onSubmit={e => e.preventDefault()}>
+        <SelectField label="Site" value={siteId} onChange={e => setSiteId(e.target.value)} placeholder="All sites" options={(sites.data ?? []).map(s => ({ value: s.id, label: s.code }))} />
+        <SelectField label="Status" value={status} onChange={e => setStatus(e.target.value)} placeholder="All statuses" options={statusOptions} />
         {deviceId && <div className="field">
-          <span className="field-label">Perangkat</span>
-          <span>{filterDevice.data?.name ?? 'Memuat…'} <Button type="button" size="sm" variant="outline" onClick={() => setParams({})}>Hapus filter perangkat</Button></span>
+          <span className="field-label">Device</span>
+          <span>{filterDevice.data?.name ?? 'Loading…'} <Button type="button" size="sm" variant="outline" onClick={() => setParams({})}>Clear device filter</Button></span>
         </div>}
       </form>
       {body}

@@ -15,13 +15,13 @@ import { orNone, QueryState } from './shared'
 /** Site, room, rack and units of a placed device, beside its position in the rack. */
 export function PlacementFacts({ device: d }: { device: Device }) {
   const p = d.placement
-  if (!p) return <p className="muted">{d.type_height_u > 0 ? 'Belum terpasang di rack.' : 'Perangkat 0U atau non-rack tidak memakai unit rack.'} Catatan pemasangan: {orNone(d.mounting_note)}</p>
+  if (!p) return <p className="muted">{d.type_height_u > 0 ? 'Not installed in a rack.' : '0U and non-rack devices do not occupy rack units.'} Mounting notes: {orNone(d.mounting_note)}</p>
   return <div className="placement">
-    <Facts label="Lokasi perangkat">
-      <Fact label="Site dan ruangan">{d.site_code} / {p.room_code}</Fact>
+    <Facts label="Device location">
+      <Fact label="Site and room">{d.site_code} / {p.room_code}</Fact>
       <Fact label="Rack"><Link className="device-link" to={`/infrastructure/racks/${p.rack_id}`}>{p.rack_code}</Link> ({p.rack_name})</Fact>
-      <Fact label="Posisi">{unitRange(p.start_u, p.height_u)}</Fact>
-      <Fact label="Sisi">{faceLabel[p.face]}</Fact>
+      <Fact label="Position">{unitRange(p.start_u, p.height_u)}</Fact>
+      <Fact label="Face">{faceLabel[p.face]}</Fact>
     </Facts>
     <RackMiniMap placement={p} />
   </div>
@@ -32,17 +32,17 @@ function MonitoringPanel({ mon }: { mon: UseQueryResult<DeviceMonitoring> }) {
   const m = mon.data
   const health = healthView(m?.host.health)
   const conn = connectivityView(m?.connectivity)
-  return <Section title="Pemantauan" to="?tab=health" action="Lihat kesehatan">
+  return <Section title="Monitoring" to="?tab=health" action="View health">
     <div className="section-body">
-      <QueryState query={mon} what="status pemantauan" isEmpty={!m?.endpoint_id} emptyText="Perangkat ini belum punya BMC, jadi kesehatannya belum dibaca.">
+      <QueryState query={mon} what="monitoring status" isEmpty={!m?.endpoint_id} emptyText="This device has no BMC yet, so its health has not been read.">
         {m && <>
-          <ul className="state-rows" aria-label="Ringkasan pemantauan">
-            <li>Pembacaan berkala<Status tone={m.monitoring_enabled ? 'healthy' : 'unknown'}>{m.monitoring_enabled ? 'Berjalan' : 'Mati'}</Status></li>
-            <li>Kesegaran data<Status tone={freshnessView(m.host.freshness).tone}>{freshnessView(m.host.freshness).label}</Status></li>
-            <li>Kesehatan host{m.host.health ? <Status tone={health.tone}>{health.label}</Status> : NONE}</li>
-            <li>Koneksi BMC{m.connectivity ? <Status tone={conn.tone}>{conn.label}</Status> : NONE}</li>
+          <ul className="state-rows" aria-label="Monitoring summary">
+            <li>Periodic polling<Status tone={m.monitoring_enabled ? 'healthy' : 'unknown'}>{m.monitoring_enabled ? 'Enabled' : 'Disabled'}</Status></li>
+            <li>Data freshness<Status tone={freshnessView(m.host.freshness).tone}>{freshnessView(m.host.freshness).label}</Status></li>
+            <li>Host health{m.host.health ? <Status tone={health.tone}>{health.label}</Status> : NONE}</li>
+            <li>BMC connection{m.connectivity ? <Status tone={conn.tone}>{conn.label}</Status> : NONE}</li>
           </ul>
-          <p className="field-hint">Diamati {formatTime(m.host.observed_at, tz)} lewat Redfish.</p>
+          <p className="field-hint">Observed {formatTime(m.host.observed_at, tz)} via Redfish.</p>
         </>}
       </QueryState>
     </div>
@@ -52,14 +52,14 @@ function MonitoringPanel({ mon }: { mon: UseQueryResult<DeviceMonitoring> }) {
 function InterfacePanel({ deviceId }: { deviceId: string }) {
   const list = useQuery({ queryKey: ['interfaces', deviceId], queryFn: () => api.interfaces(deviceId) })
   const items = list.data?.items ?? []
-  return <Section title="Antarmuka jaringan" to="?tab=interfaces" action="Kelola antarmuka">
+  return <Section title="Network interfaces" to="?tab=interfaces" action="Manage interfaces">
     <div className="section-body">
-      <QueryState query={list} what="antarmuka" isEmpty={items.length === 0} emptyText="Belum ada port yang dicatat di inventaris.">
-        <Facts label="Ringkasan antarmuka">
-          <Fact label="Port tercatat">{items.length}</Fact>
-          <Fact label="Terpasang kabel">{items.filter(i => i.cable).length}</Fact>
-          <Fact label="Aktif di inventaris">{items.filter(i => i.enabled).length}</Fact>
-          <Fact label="Punya alamat IP">{items.filter(i => i.addresses.length > 0).length}</Fact>
+      <QueryState query={list} what="interfaces" isEmpty={items.length === 0} emptyText="No ports recorded in inventory yet.">
+        <Facts label="Interface summary">
+          <Fact label="Recorded ports">{items.length}</Fact>
+          <Fact label="Cabled">{items.filter(i => i.cable).length}</Fact>
+          <Fact label="Enabled in inventory">{items.filter(i => i.enabled).length}</Fact>
+          <Fact label="With IP addresses">{items.filter(i => i.addresses.length > 0).length}</Fact>
         </Facts>
       </QueryState>
     </div>
@@ -70,10 +70,10 @@ function InterfacePanel({ deviceId }: { deviceId: string }) {
 function AddressPanel({ deviceId }: { deviceId: string }) {
   const list = useQuery({ queryKey: ['addresses', { device_id: deviceId }], queryFn: () => api.addresses({ device_id: deviceId }) })
   const items = list.data?.items ?? []
-  return <Section title="Alamat IP" to={`/ipam/addresses?device_id=${deviceId}`} action="Semua alamat">
-    <QueryState query={list} what="alamat IP" isEmpty={items.length === 0} emptyText="Belum ada IP yang dicatat untuk perangkat ini.">
-      <div className="table-scroll"><Table aria-label="Alamat IP perangkat">
-        <TableHeader><TableRow><TableHead>IP</TableHead><TableHead>Jaringan</TableHead><TableHead>Antarmuka</TableHead></TableRow></TableHeader>
+  return <Section title="IP addresses" to={`/ipam/addresses?device_id=${deviceId}`} action="All addresses">
+    <QueryState query={list} what="IP addresses" isEmpty={items.length === 0} emptyText="No IP addresses recorded for this device yet.">
+      <div className="table-scroll"><Table aria-label="Device IP addresses">
+        <TableHeader><TableRow><TableHead>IP</TableHead><TableHead>Network</TableHead><TableHead>Interface</TableHead></TableRow></TableHeader>
         <TableBody>{items.map(a => <TableRow key={a.id}>
           <TableCell className="mono">{a.address}{a.description && <small className="block muted">{a.description}</small>}</TableCell>
           <TableCell className="mono">{a.prefix}</TableCell>
@@ -87,31 +87,31 @@ function AddressPanel({ deviceId }: { deviceId: string }) {
 export function DeviceOverview({ device: d, mon, monitored }: { device: Device; mon: UseQueryResult<DeviceMonitoring>; monitored: boolean }) {
   const tz = useDisplayTimezone()
   return <div className="device-grid">
-    <Section title="Informasi perangkat">
+    <Section title="Device information">
       <div className="section-body">
-        <Facts label="Data perangkat">
-          <Fact label="Nama">{d.name}</Fact>
-          <Fact label="Tipe">{d.manufacturer_name} {d.type_model}</Fact>
-          <Fact label="Nomor seri">{orNone(d.serial_number)}{d.serial_number && ` (${d.serial_verified ? 'terverifikasi' : 'belum diverifikasi'})`}</Fact>
+        <Facts label="Device details">
+          <Fact label="Name">{d.name}</Fact>
+          <Fact label="Type">{d.manufacturer_name} {d.type_model}</Fact>
+          <Fact label="Serial number">{orNone(d.serial_number)}{d.serial_number && ` (${d.serial_verified ? 'verified' : 'not verified'})`}</Fact>
           <Fact label="Asset tag">{orNone(d.asset_tag)}</Fact>
-          <Fact label="Kategori">{categoryLabel[d.category] ?? d.category}</Fact>
-          <Fact label="Ukuran">{d.type_height_u === 0 ? '0U (tidak memakai unit rack)' : `${d.type_height_u} U`}, kedalaman {d.type_depth === 'full' ? 'penuh' : 'setengah'}</Fact>
-          <Fact label="Pemilik">{orNone(d.owner_label)}</Fact>
+          <Fact label="Category">{categoryLabel[d.category] ?? d.category}</Fact>
+          <Fact label="Size">{d.type_height_u === 0 ? '0U (does not occupy rack units)' : `${d.type_height_u} U`}, {d.type_depth === 'full' ? 'full' : 'half'} depth</Fact>
+          <Fact label="Owner">{orNone(d.owner_label)}</Fact>
           <Fact label="Site">{d.site_code}</Fact>
         </Facts>
-        <div className="fact-divider"><Facts label="Catatan perangkat">
-          <Fact label="Catatan pemasangan" wide>{orNone(d.mounting_note)}</Fact>
-          <Fact label="Catatan" wide>{orNone(d.notes)}</Fact>
+        <div className="fact-divider"><Facts label="Device notes">
+          <Fact label="Mounting notes" wide>{orNone(d.mounting_note)}</Fact>
+          <Fact label="Notes" wide>{orNone(d.notes)}</Fact>
         </Facts></div>
-        <div className="fact-divider"><Facts label="Waktu pencatatan">
-          <Fact label="Dibuat">{formatTime(d.created_at, tz)}</Fact>
-          <Fact label="Diubah">{formatTime(d.updated_at, tz)}</Fact>
-          {d.archived_at && <Fact label="Diarsipkan">{formatTime(d.archived_at, tz)}</Fact>}
+        <div className="fact-divider"><Facts label="Record timestamps">
+          <Fact label="Created">{formatTime(d.created_at, tz)}</Fact>
+          <Fact label="Updated">{formatTime(d.updated_at, tz)}</Fact>
+          {d.archived_at && <Fact label="Archived">{formatTime(d.archived_at, tz)}</Fact>}
         </Facts></div>
       </div>
     </Section>
     <div className="device-stack">
-      <Section title="Lokasi fisik" to="?tab=location" action="Lihat riwayat"><div className="section-body"><PlacementFacts device={d} /></div></Section>
+      <Section title="Physical location" to="?tab=location" action="View history"><div className="section-body"><PlacementFacts device={d} /></div></Section>
       {monitored && <MonitoringPanel mon={mon} />}
       <AddressPanel deviceId={d.id} />
       <InterfacePanel deviceId={d.id} />

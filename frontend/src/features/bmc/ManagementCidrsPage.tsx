@@ -27,18 +27,18 @@ function CidrForm({ siteOptions, onDone }: { siteOptions: { value: string; label
   function submit(e: FormEvent) {
     e.preventDefault()
     const p = Number(port)
-    if (!site || !cidr.includes('/') || !Number.isInteger(p) || p < 1 || p > 65535) { setError('Pilih site, isi jaringan seperti 192.0.2.0/24, dan port 1 sampai 65535.'); return }
+    if (!site || !cidr.includes('/') || !Number.isInteger(p) || p < 1 || p > 65535) { setError('Select a site, enter a network such as 192.0.2.0/24, and a port from 1 to 65535.'); return }
     setError('')
     create.mutate()
   }
-  return <form className="auth-form" onSubmit={submit} noValidate aria-label="Tambah jaringan manajemen">
-    <p className="field-hint">Minimal /8 untuk IPv4 atau /32 untuk IPv6. Alamat loopback, link-local, dan multicast selalu ditolak.</p>
-    <SelectField label="Site" value={site} onChange={e => setSite(e.target.value)} options={siteOptions} placeholder="Pilih site" />
-    <Field label="Jaringan (CIDR)" value={cidr} onChange={e => setCidr(e.target.value)} spellCheck={false} placeholder="mis. 192.0.2.0/24" />
-    <Field label="Port HTTPS BMC" value={port} onChange={e => setPort(e.target.value)} inputMode="numeric" />
-    <Field label="Keterangan" value={description} onChange={e => setDescription(e.target.value)} maxLength={200} />
+  return <form className="auth-form" onSubmit={submit} noValidate aria-label="Add management network">
+    <p className="field-hint">Minimum /8 for IPv4 or /32 for IPv6. Loopback, link-local, and multicast addresses are always rejected.</p>
+    <SelectField label="Site" value={site} onChange={e => setSite(e.target.value)} options={siteOptions} placeholder="Select site" />
+    <Field label="Network (CIDR)" value={cidr} onChange={e => setCidr(e.target.value)} spellCheck={false} placeholder="e.g. 192.0.2.0/24" />
+    <Field label="BMC HTTPS port" value={port} onChange={e => setPort(e.target.value)} inputMode="numeric" />
+    <Field label="Description" value={description} onChange={e => setDescription(e.target.value)} maxLength={200} />
     <FormError>{error}</FormError>
-    <div className="form-actions"><Button type="submit" disabled={create.isPending}>{create.isPending ? 'Menyimpan…' : 'Setujui jaringan'}</Button><Button type="button" variant="ghost" onClick={onDone}>Batal</Button></div>
+    <div className="form-actions"><Button type="submit" disabled={create.isPending}>{create.isPending ? 'Saving…' : 'Approve network'}</Button><Button type="button" variant="ghost" onClick={onDone}>Cancel</Button></div>
   </form>
 }
 
@@ -52,21 +52,21 @@ function CidrTable({ items, manageable }: { items: ManagementCidr[]; manageable:
   })
   return <>
     <FormError>{error}</FormError>
-    <div className="table-scroll"><Table aria-label="Jaringan manajemen BMC">
-      <TableHeader><TableRow><TableHead>Site</TableHead><TableHead>Jaringan</TableHead><TableHead>Port</TableHead><TableHead>Keterangan</TableHead><TableHead><span className="sr-only">Aksi</span></TableHead></TableRow></TableHeader>
+    <div className="table-scroll"><Table aria-label="BMC management networks">
+      <TableHeader><TableRow><TableHead>Site</TableHead><TableHead>Network</TableHead><TableHead>Port</TableHead><TableHead>Description</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
       <TableBody>{items.map(c => <TableRow key={c.id}>
         <TableCell>{c.site_code}</TableCell>
         <TableCell><code>{c.cidr}</code></TableCell>
         <TableCell>{c.port}</TableCell>
         <TableCell className="wrap">{orNone(c.description)}</TableCell>
         <TableCell>{manageable(c.site_id) && <Button variant="ghost" size="sm" disabled={remove.isPending}
-          onClick={() => { setError(''); remove.mutate(c.id) }} aria-label={`Cabut persetujuan ${c.cidr} port ${c.port}`}>Cabut</Button>}</TableCell>
+          onClick={() => { setError(''); remove.mutate(c.id) }} aria-label={`Revoke approval for ${c.cidr} port ${c.port}`}>Revoke</Button>}</TableCell>
       </TableRow>)}</TableBody>
     </Table></div>
   </>
 }
 
-/** Settings → Collector & Kredensial: approved management networks and every BMC endpoint. */
+/** Settings → Collectors & Credentials: approved management networks and every BMC endpoint. */
 export function ManagementCidrsPage() {
   const perm = usePermission()
   const sites = useSites()
@@ -84,25 +84,25 @@ export function ManagementCidrsPage() {
 
   return <>
     <div className="page-header">
-      <div><h1>Collector &amp; Kredensial</h1><p><span>Jaringan manajemen yang boleh dihubungi collector dan BMC yang terdaftar. Password BMC tidak pernah ditampilkan.</span></p></div>
-      {canManage && <div className="form-actions"><Button asChild variant="outline"><Link to="/settings/collectors/import">Impor BMC dari CSV</Link></Button></div>}
+      <div><h1>Collectors &amp; Credentials</h1><p><span>Management networks the collector may connect to, and registered BMCs. BMC passwords are never shown.</span></p></div>
+      {canManage && <div className="form-actions"><Button asChild variant="outline"><Link to="/settings/collectors/import">Import BMCs from CSV</Link></Button></div>}
     </div>
     <div className="stack">
-      <Section title="Jaringan manajemen BMC" detail="Collector hanya menghubungi alamat di dalam jaringan dan port ini. Tidak ada pemindaian jaringan.">
+      <Section title="BMC management networks" detail="The collector only connects to addresses within these networks and ports. No network scanning is performed.">
         <div className="section-body">
-          {canManage && !adding && <div className="form-actions panel-actions"><Button onClick={() => setAdding(true)}>Tambah jaringan</Button></div>}
+          {canManage && !adding && <div className="form-actions panel-actions"><Button onClick={() => setAdding(true)}>Add network</Button></div>}
           {adding && <CidrForm siteOptions={manageSites.map(s => ({ value: s.id, label: `${s.code} · ${s.name}` }))} onDone={() => setAdding(false)} />}
-          <QueryState query={cidrs} what="jaringan manajemen" isEmpty={!cidrs.data?.items.length}
-            emptyText={canManage ? 'Belum ada jaringan manajemen yang disetujui. Tambahkan jaringan BMC sebelum mendaftarkan BMC.' : 'Belum ada jaringan manajemen yang disetujui.'}>
+          <QueryState query={cidrs} what="management networks" isEmpty={!cidrs.data?.items.length}
+            emptyText={canManage ? 'No approved management networks yet. Add a BMC network before registering BMCs.' : 'No approved management networks yet.'}>
             <CidrTable items={cidrs.data?.items ?? []} manageable={id => perm.can('credentials.manage', id)} />
           </QueryState>
         </div>
       </Section>
-      <Section title="Endpoint BMC" detail="Daftarkan BMC dari tab BMC di halaman perangkat, atau impor dari CSV.">
+      <Section title="BMC endpoints" detail="Register a BMC from the BMC tab on a device page, or import from CSV.">
         <div className="section-body">
-          <QueryState query={endpoints} what="endpoint BMC" isEmpty={rows.length === 0} emptyText="Belum ada BMC terdaftar.">
-            <div className="table-scroll"><Table aria-label="Endpoint BMC">
-              <TableHeader><TableRow><TableHead>Perangkat</TableHead><TableHead>Alamat</TableHead><TableHead>Status</TableHead><TableHead>Konektivitas</TableHead><TableHead>Pemantauan</TableHead></TableRow></TableHeader>
+          <QueryState query={endpoints} what="BMC endpoints" isEmpty={rows.length === 0} emptyText="No registered BMCs yet.">
+            <div className="table-scroll"><Table aria-label="BMC endpoints">
+              <TableHeader><TableRow><TableHead>Device</TableHead><TableHead>Address</TableHead><TableHead>Status</TableHead><TableHead>Connectivity</TableHead><TableHead>Monitoring</TableHead></TableRow></TableHeader>
               <TableBody>{rows.map(e => {
                 const st = statusView(e)
                 const conn = connectivityView(e.connectivity)
@@ -111,12 +111,12 @@ export function ManagementCidrsPage() {
                   <TableCell><code>{e.host}:{e.port}</code></TableCell>
                   <TableCell><Status tone={st.tone}>{st.label}</Status></TableCell>
                   <TableCell>{e.connectivity ? <Status tone={conn.tone}>{conn.label}</Status> : NONE}</TableCell>
-                  <TableCell>{e.monitoring_enabled ? 'Aktif' : 'Mati'}</TableCell>
+                  <TableCell>{e.monitoring_enabled ? 'Enabled' : 'Disabled'}</TableCell>
                 </TableRow>
               })}</TableBody>
             </Table></div>
             {endpoints.hasNextPage && <div className="form-actions"><Button variant="outline" disabled={endpoints.isFetchingNextPage} onClick={() => void endpoints.fetchNextPage()}>
-              {endpoints.isFetchingNextPage ? 'Memuat…' : 'Muat lebih banyak'}</Button></div>}
+              {endpoints.isFetchingNextPage ? 'Loading…' : 'Load more'}</Button></div>}
           </QueryState>
         </div>
       </Section>

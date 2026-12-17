@@ -44,9 +44,9 @@ const history = { range: '24h', resolution: '5m', bucket_seconds: 300, from: '20
 
 describe('energy maths', () => {
   it('names periods', () => {
-    expect(periodText('day', row())).toBe('1 Des 2026')
-    expect(periodText('week', row({ period_start: '2026-11-30', period_end: '2026-12-06' }))).toBe('30 Nov sampai 6 Des 2026')
-    expect(periodText('month', row())).toBe('Desember 2026')
+    expect(periodText('day', row())).toBe('1 Dec 2026')
+    expect(periodText('week', row({ period_start: '2026-11-30', period_end: '2026-12-06' }))).toBe('30 Nov to 6 Dec 2026')
+    expect(periodText('month', row())).toBe('December 2026')
     expect(periodText('year', row({ period_start: '2026-01-01' }))).toBe('2026')
   })
   it('keeps unread groups null and weights coverage by time', () => {
@@ -75,14 +75,14 @@ describe('energy report page', () => {
 
   it('lists usage per rack and day with coverage, and never 0 for missing data', async () => {
     renderAt('/monitoring/energy', handlers)
-    const t = await screen.findByRole('table', { name: 'Rincian energi' })
+    const t = await screen.findByRole('table', { name: 'Energy details' })
     const [first, second] = within(t).getAllByRole('row').slice(1)
-    expect(first).toHaveTextContent('1 Des 2026')
-    expect(first).toHaveTextContent('12,5 kWh')
+    expect(first).toHaveTextContent('1 Dec 2026')
+    expect(first).toHaveTextContent('12.5 kWh')
     expect(first).toHaveTextContent('50%')
-    expect(first).toHaveTextContent('2 dari 3')
+    expect(first).toHaveTextContent('2 of 3')
     expect(first).toHaveTextContent('JKT · DH1')
-    expect(second).toHaveTextContent('Di luar rack')
+    expect(second).toHaveTextContent('Outside rack')
     expect(second).toHaveTextContent('—')
     expect(second).not.toHaveTextContent('0 kWh')
     expect(calls.some(c => c.includes('group=rack&period=day'))).toBe(true)
@@ -90,28 +90,28 @@ describe('energy report page', () => {
 
   it('switches period and offers the same selection as an Excel file', async () => {
     renderAt('/monitoring/energy', handlers)
-    await screen.findByRole('table', { name: 'Rincian energi' })
-    await userEvent.click(screen.getByRole('tab', { name: 'Tahunan' }))
+    await screen.findByRole('table', { name: 'Energy details' })
+    await userEvent.click(screen.getByRole('tab', { name: 'Yearly' }))
     await userEvent.selectOptions(screen.getByLabelText('Site'), 's1')
     await waitFor(() => expect(calls.at(-1)).toMatch(/period=year.*site_id=s1/))
-    const link = await screen.findByRole('link', { name: /Unduh Excel/ })
+    const link = await screen.findByRole('link', { name: /Download Excel/ })
     expect(link).toHaveAttribute('href', expect.stringMatching(/period=year.*site_id=s1.*format=xlsx/))
   })
 
   it('never combines one rack with the site grouping', async () => {
     renderAt('/monitoring/energy', handlers)
-    await screen.findByRole('table', { name: 'Rincian energi' })
-    await userEvent.selectOptions(screen.getByLabelText('Kelompok'), 'site')
+    await screen.findByRole('table', { name: 'Energy details' })
+    await userEvent.selectOptions(screen.getByLabelText('Group by'), 'site')
     await userEvent.selectOptions(screen.getByLabelText('Rack'), 'r1')
-    expect(screen.getByLabelText('Kelompok')).toHaveValue('rack')
-    await userEvent.selectOptions(screen.getByLabelText('Kelompok'), 'site')
+    expect(screen.getByLabelText('Group by')).toHaveValue('rack')
+    await userEvent.selectOptions(screen.getByLabelText('Group by'), 'site')
     expect(screen.getByLabelText('Rack')).toHaveValue('')
     expect(calls.some(c => c.includes('group=site') && c.includes('rack_id'))).toBe(false)
   })
 
   it('explains an empty ledger', async () => {
     renderAt('/monitoring/energy', { ...handlers, '/api/v1/reports/energy': { group: 'rack', period: 'day', from: '2026-11-13', to: '2026-12-12', rows: [] } })
-    expect(await screen.findByText(/Belum ada catatan energi/)).toBeInTheDocument()
+    expect(await screen.findByText(/No energy records/)).toBeInTheDocument()
   })
 })
 
@@ -122,17 +122,17 @@ describe('overview power history', () => {
     '/api/v1/monitoring/events': page({ id: 'e1', device_id: 'd1', device_name: 'srv-01', severity: 'warning', message: 'Fan lambat', occurred_at: '2026-12-12T02:00:00Z', received_at: '2026-12-12T02:00:00Z', message_id: null }),
     '/health/ready': { status: 'ready', database: 'ok', schema_version: 14, expected_schema_version: 14 }
   }
-  // ADR-0014: the chart left the overview; the Daya & Termal page still draws it.
+  // ADR-0014: the chart left the overview; the Power & Thermal page still draws it.
   it('draws the chart, keeps gaps open and marks buckets with fewer servers', async () => {
     const { container } = renderAt('/monitoring/power', handlers)
-    const chart = await screen.findByRole('img', { name: /Grafik daya server/ })
+    const chart = await screen.findByRole('img', { name: /Server power chart/ })
     expect(container.querySelectorAll('[data-segment]')).toHaveLength(2)
     expect(container.querySelector('.chart-line-partial')).toBeInTheDocument()
-    expect(screen.getByText(/Garis putus-putus/)).toBeInTheDocument()
+    expect(screen.getByText(/Dashed line/)).toBeInTheDocument()
     chart.focus()
     await userEvent.keyboard('{Home}{ArrowRight}')
-    expect(screen.getByText(/400 W \(2 server terbaca\)/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('tab', { name: '7 hari' }))
+    expect(screen.getByText(/400 W \(2 servers reporting\)/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: '7 days' }))
     await waitFor(() => expect(calls.some(c => c.includes('/power/history?range=7d'))).toBe(true))
   })
   it('lists recent activity and filters every panel by site', async () => {

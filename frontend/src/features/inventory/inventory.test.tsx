@@ -17,7 +17,7 @@ const wrap = (ui: React.ReactNode) => {
 }
 
 const placement = (over: Partial<ElevationPlacement> = {}): ElevationPlacement => ({
-  placement_id: 'p1', device_id: 'd1', device_name: 'srv-01', lifecycle: 'active', asset_tag: null, manufacturer_name: 'Contoh', type_model: 'M1',
+  placement_id: 'p1', device_id: 'd1', device_name: 'srv-01', lifecycle: 'active', asset_tag: null, manufacturer_name: 'Example', type_model: 'M1',
   category: 'server', start_u: 10, height_u: 2, face: 'full', ...over
 })
 const rack = { code: 'A01', name: 'Rack A01', height_u: 12, numbering: 'bottom_up' as const }
@@ -28,7 +28,7 @@ describe('RackElevationSvg', () => {
     const { container } = render(<RackElevationSvg rack={rack} placements={[placement()]} reservations={[]} lane="front" onSelect={onSelect} />)
     const labels = [...container.querySelectorAll('.elev-u')].map(n => n.textContent)
     expect(labels).toEqual(['12', '11', '10', '9', '8', '7', '6', '5', '4', '3', '2', '1'])
-    const button = screen.getByRole('button', { name: /srv-01.*Aktif.*U10 sampai U11/ })
+    const button = screen.getByRole('button', { name: /srv-01.*Active.*U10 to U11/ })
     expect(button).toHaveAttribute('tabindex', '0')
     button.focus()
     await userEvent.keyboard('{Enter}')
@@ -39,19 +39,19 @@ describe('RackElevationSvg', () => {
     const svg = container.querySelector('svg')
     expect(svg?.getAttribute('viewBox')).toMatch(/^0 0 360 \d+$/)
     expect(svg?.hasAttribute('width')).toBe(false)
-    expect(screen.getByRole('group', { name: 'Elevasi rack A01 sisi belakang' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Rack A01 elevation, rear face' })).toBeInTheDocument()
   })
   it('shows a half-depth rear device on the rear face only, with a faint note on the front', () => {
     const items = [placement({ face: 'rear' })]
     const { rerender } = render(<RackElevationSvg rack={rack} placements={items} reservations={[]} lane="front" onSelect={() => {}} />)
     expect(screen.queryByRole('button', { name: /srv-01/ })).not.toBeInTheDocument()
-    expect(screen.getByText(/Sisi belakang: srv-01/)).toBeInTheDocument()
+    expect(screen.getByText(/Rear face: srv-01/)).toBeInTheDocument()
     rerender(<RackElevationSvg rack={rack} placements={items} reservations={[]} lane="rear" onSelect={() => {}} />)
     expect(screen.getByRole('button', { name: /srv-01/ })).toBeInTheDocument()
   })
   it('labels reservations as reserved, distinct from devices', () => {
-    render(<RackElevationSvg rack={rack} placements={[]} reservations={[{ id: 'r', rack_id: 'k', start_u: 3, height_u: 2, face: 'full', reason: 'Pengadaan', expires_at: null, status: 'active', created_at: '2026-12-01T00:00:00Z' }]} lane="front" onSelect={() => {}} />)
-    expect(screen.getByRole('img', { name: /Dipesan, U3 tinggi 2, Pengadaan/ })).toBeInTheDocument()
+    render(<RackElevationSvg rack={rack} placements={[]} reservations={[{ id: 'r', rack_id: 'k', start_u: 3, height_u: 2, face: 'full', reason: 'Procurement', expires_at: null, status: 'active', created_at: '2026-12-01T00:00:00Z' }]} lane="front" onSelect={() => {}} />)
+    expect(screen.getByRole('img', { name: /Reserved, U3, 2 U high, Procurement/ })).toBeInTheDocument()
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 })
@@ -59,13 +59,13 @@ describe('RackElevationSvg', () => {
 describe('rack usage and device location text', () => {
   it('prints exact used, reserved and free numbers', () => {
     render(<RackUsage rack={{ height_u: 42, used_u: 10, reserved_u: 4 }} />)
-    expect(screen.getByText(/Terpakai 10 U · Dipesan 4 U · Bebas 28 U/)).toBeInTheDocument()
+    expect(screen.getByText(/Used 10 U · Reserved 4 U · Free 28 U/)).toBeInTheDocument()
   })
   it('shows rack and U range, the mounting note, or a dash', () => {
     const base = { placement: null, mounting_note: null }
     expect(deviceLocation(base)).toBe('—')
-    expect(deviceLocation({ ...base, mounting_note: 'PDU kiri' })).toBe('PDU kiri')
-    expect(deviceLocation({ mounting_note: null, placement: { rack_id: 'k', rack_code: 'A01', rack_name: 'x', room_code: 'R', start_u: 4, height_u: 2, face: 'full' } })).toBe('A01, U4 sampai U5')
+    expect(deviceLocation({ ...base, mounting_note: 'Left PDU' })).toBe('Left PDU')
+    expect(deviceLocation({ mounting_note: null, placement: { rack_id: 'k', rack_code: 'A01', rack_name: 'x', room_code: 'R', start_u: 4, height_u: 2, face: 'full' } })).toBe('A01, U4 to U5')
   })
   it('requires the exact device name for archive confirmation', () => {
     expect(archiveConfirmed('srv-01', 'srv-01')).toBe(true)
@@ -85,17 +85,17 @@ const staged: InventoryImport = {
 }
 
 describe('import preview', () => {
-  it('renders issues in Indonesian and only offers valid rows for selection', () => {
+  it('renders issues in English and only offers valid rows for selection', () => {
     render(<PreviewTable rows={staged.rows} selected={new Set([1])} onToggle={() => {}} />)
-    const table = screen.getByRole('table', { name: 'Pratinjau impor' })
-    expect(within(table).getByText('Kolom site_code: Site tidak ditemukan atau di luar cakupan Anda.')).toBeInTheDocument()
-    expect(within(table).getByText('Kolom start_u: masalah brand_new_code')).toBeInTheDocument()
+    const table = screen.getByRole('table', { name: 'Import preview' })
+    expect(within(table).getByText('Column site_code: Site not found or outside your scope.')).toBeInTheDocument()
+    expect(within(table).getByText('Column start_u: issue brand_new_code')).toBeInTheDocument()
     expect(within(table).queryByText('English text')).not.toBeInTheDocument()
-    expect(within(table).getByRole('checkbox', { name: 'Terapkan baris 1' })).toBeChecked()
-    expect(within(table).queryByRole('checkbox', { name: 'Terapkan baris 2' })).not.toBeInTheDocument()
+    expect(within(table).getByRole('checkbox', { name: 'Apply row 1' })).toBeChecked()
+    expect(within(table).queryByRole('checkbox', { name: 'Apply row 2' })).not.toBeInTheDocument()
   })
   it('maps issue codes to text', () => {
-    expect(issueText({ field: 'model', code: 'unknown_device_type', message: 'x' })).toMatch(/Tipe perangkat belum ada/)
+    expect(issueText({ field: 'model', code: 'unknown_device_type', message: 'x' })).toMatch(/Device type does not exist/)
   })
 })
 
@@ -121,18 +121,18 @@ describe('ImportDialog', () => {
     })
     const user = userEvent.setup()
     wrap(<ImportDialog onClose={() => {}} />)
-    const file = new File(['site_code,name\nDC1,srv-new\n'], 'perangkat.csv', { type: 'text/csv' })
-    await user.upload(screen.getByLabelText('Berkas CSV'), file)
-    expect(await screen.findByRole('table', { name: 'Pratinjau impor' })).toBeInTheDocument()
+    const file = new File(['site_code,name\nDC1,srv-new\n'], 'devices.csv', { type: 'text/csv' })
+    await user.upload(screen.getByLabelText('CSV file'), file)
+    expect(await screen.findByRole('table', { name: 'Import preview' })).toBeInTheDocument()
     const stage = calls.find(c => c.path === '/api/v1/imports/inventory')!
     expect((stage.init.headers as Record<string, string>)['Content-Type']).toBe('text/csv')
     expect(stage.init.body).toBe('site_code,name\nDC1,srv-new\n')
     expect(calls.some(c => c.path.endsWith('/commit'))).toBe(false)
 
-    await user.click(screen.getByRole('button', { name: 'Terapkan 1 baris terpilih' }))
-    const result = await screen.findByRole('table', { name: 'Hasil impor' })
-    expect(within(result).getByText('Dibuat')).toBeInTheDocument()
-    expect(within(result).getAllByText('Dilewati')).toHaveLength(2)
+    await user.click(screen.getByRole('button', { name: 'Apply 1 selected row' }))
+    const result = await screen.findByRole('table', { name: 'Import results' })
+    expect(within(result).getByText('Created')).toBeInTheDocument()
+    expect(within(result).getAllByText('Skipped')).toHaveLength(2)
     const body = JSON.parse(calls.find(c => c.path.endsWith('/commit'))!.init.body as string) as { idempotency_key: string; rows: number[] }
     expect(body.rows).toEqual([1])
     expect(body.idempotency_key.length).toBeGreaterThanOrEqual(8)
@@ -141,7 +141,7 @@ describe('ImportDialog', () => {
     const fn = stubFetch(() => ({ status: 500 }))
     const user = userEvent.setup({ applyAccept: false })
     wrap(<ImportDialog onClose={() => {}} />)
-    await user.upload(screen.getByLabelText('Berkas CSV'), new File(['x'], 'catatan.txt', { type: 'text/plain' }))
+    await user.upload(screen.getByLabelText('CSV file'), new File(['x'], 'notes.txt', { type: 'text/plain' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('.csv')
     expect(fn).not.toHaveBeenCalled()
   })
@@ -149,12 +149,12 @@ describe('ImportDialog', () => {
 
 const device = (over: Partial<Device> = {}): Device => ({
   id: 'dev-1', name: 'srv-01', asset_tag: null, serial_number: null, serial_verified: false, site_id: 's1', site_code: 'DC1', type_id: 't1',
-  manufacturer_name: 'Contoh', type_model: 'M1', category: 'server', type_height_u: 2, type_depth: 'full', lifecycle: 'active', owner_label: null,
+  manufacturer_name: 'Example', type_model: 'M1', category: 'server', type_height_u: 2, type_depth: 'full', lifecycle: 'active', owner_label: null,
   mounting_note: null, notes: null, archived_at: null, row_version: 4, placement: null, created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z', ...over
 })
 
 describe('MoveDialog dry run', () => {
-  const racks = { items: [{ id: 'k1', site_id: 's1', room_id: 'r1', room_code: 'R1', room_name: 'Ruang', code: 'A01', name: 'Rack A01', height_u: 42, status: 'active', row_version: 1, used_u: 0, reserved_u: 0, device_count: 0, rated_power_w: null, width_mm: null, depth_mm: null, numbering: 'bottom_up', created_at: '2026-12-01T00:00:00Z' }], next_cursor: null }
+  const racks = { items: [{ id: 'k1', site_id: 's1', room_id: 'r1', room_code: 'R1', room_name: 'Room', code: 'A01', name: 'Rack A01', height_u: 42, status: 'active', row_version: 1, used_u: 0, reserved_u: 0, device_count: 0, rated_power_w: null, width_mm: null, depth_mm: null, numbering: 'bottom_up', created_at: '2026-12-01T00:00:00Z' }], next_cursor: null }
 
   it('previews conflicts from the 409, never commits on input, and commits only on confirm', async () => {
     const placeCalls: { dry_run: boolean; start_u: number }[] = []
@@ -172,21 +172,21 @@ describe('MoveDialog dry run', () => {
     const user = userEvent.setup()
     wrap(<MoveDialog device={device()} onClose={() => {}} />)
     await screen.findByRole('option', { name: /A01/ })
-    await user.selectOptions(screen.getByLabelText('Rack tujuan'), 'k1')
-    await user.type(screen.getByLabelText('U awal (U terendah)'), '10')
+    await user.selectOptions(screen.getByLabelText('Destination rack'), 'k1')
+    await user.type(screen.getByLabelText('Start U (lowest U)'), '10')
     const alert = await screen.findByRole('alert', {}, { timeout: 3000 })
-    expect(alert).toHaveTextContent('Unit rack yang diminta sudah terisi.')
-    expect(within(alert).getByText(/U10 sampai U11.*perangkat srv-09/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Konfirmasi pemasangan' })).toBeDisabled()
+    expect(alert).toHaveTextContent('The requested rack units are already occupied.')
+    expect(within(alert).getByText(/U10 to U11.*device srv-09/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Confirm installation' })).toBeDisabled()
     expect(placeCalls.every(c => c.dry_run)).toBe(true)
 
-    const start = screen.getByLabelText('U awal (U terendah)')
+    const start = screen.getByLabelText('Start U (lowest U)')
     await user.clear(start)
     await user.type(start, '20')
-    expect(await screen.findByText(/tidak ada konflik/, {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(await screen.findByText(/no conflicts/, {}, { timeout: 3000 })).toBeInTheDocument()
     expect(placeCalls.every(c => c.dry_run)).toBe(true)
-    await user.type(screen.getByLabelText('Alasan'), 'Pemasangan awal')
-    await user.click(screen.getByRole('button', { name: 'Konfirmasi pemasangan' }))
+    await user.type(screen.getByLabelText('Reason'), 'Initial installation')
+    await user.click(screen.getByRole('button', { name: 'Confirm installation' }))
     await waitFor(() => expect(placeCalls.some(c => !c.dry_run)).toBe(true))
     expect(placeCalls.filter(c => !c.dry_run)).toHaveLength(1)
   })

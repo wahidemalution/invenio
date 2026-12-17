@@ -65,9 +65,9 @@ function SessionState({ children }: { children: React.ReactNode }) {
 export function RequireSession() {
   const { data: me, isPending, isError, refetch } = useSession()
   const location = useLocation()
-  if (isPending) return <SessionState>Memeriksa sesi…</SessionState>
+  if (isPending) return <SessionState>Checking session…</SessionState>
   if (isError) return <SessionState>
-    Server tidak dapat dihubungi. <button type="button" className="inline-link" onClick={() => void refetch()}>Coba lagi</button>
+    Unable to reach the server. <button type="button" className="inline-link" onClick={() => void refetch()}>Try again</button>
   </SessionState>
   if (!me) {
     const next = location.pathname + location.search

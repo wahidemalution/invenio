@@ -5,27 +5,27 @@ import { errorText } from '@/features/auth/messages'
 export const NONE = '—'
 
 const statusMap: Record<BmcEndpoint['status'], { tone: Tone; label: string }> = {
-  pending: { tone: 'unknown', label: 'Menunggu uji' },
-  testing: { tone: 'warning', label: 'Sedang diuji' },
-  failed: { tone: 'critical', label: 'Gagal' },
-  needs_review: { tone: 'warning', label: 'Perlu tinjauan' },
-  ready: { tone: 'healthy', label: 'Siap' }
+  pending: { tone: 'unknown', label: 'Pending test' },
+  testing: { tone: 'warning', label: 'Testing' },
+  failed: { tone: 'critical', label: 'Failed' },
+  needs_review: { tone: 'warning', label: 'Needs review' },
+  ready: { tone: 'healthy', label: 'Ready' }
 }
 
 export const isJobActive = (job?: BmcJob | null) => job?.status === 'queued' || job?.status === 'running'
 
-/** Endpoint status as colour plus text. A queued or running job reads as "Sedang diuji". */
+/** Endpoint status as colour plus text. A queued or running job reads as "Testing". */
 export function statusView(e: Pick<BmcEndpoint, 'status' | 'last_job'>): { tone: Tone; label: string } {
-  if (isJobActive(e.last_job)) return { tone: 'warning', label: 'Sedang diuji' }
+  if (isJobActive(e.last_job)) return { tone: 'warning', label: 'Testing' }
   return statusMap[e.status]
 }
 
 const connectivityMap: Record<BmcConnectivity, { tone: Tone; label: string }> = {
-  reachable: { tone: 'healthy', label: 'Terjangkau' },
-  unreachable: { tone: 'critical', label: 'Tidak terjangkau' },
-  auth_failed: { tone: 'critical', label: 'Autentikasi gagal' },
-  tls_failed: { tone: 'critical', label: 'TLS gagal' },
-  unknown: { tone: 'unknown', label: 'Tidak diketahui' }
+  reachable: { tone: 'healthy', label: 'Reachable' },
+  unreachable: { tone: 'critical', label: 'Unreachable' },
+  auth_failed: { tone: 'critical', label: 'Authentication failed' },
+  tls_failed: { tone: 'critical', label: 'TLS failed' },
+  unknown: { tone: 'unknown', label: 'Unknown' }
 }
 export function connectivityView(c: BmcConnectivity | null | undefined): { tone: Tone; label: string } {
   return c ? connectivityMap[c] : { tone: 'unknown', label: NONE }
@@ -36,90 +36,90 @@ export const jobPollInterval = (status?: BmcJob['status']): number | false =>
   status === 'queued' || status === 'running' ? 2000 : false
 
 export const jobStatusLabel: Record<BmcJob['status'], string> = {
-  queued: 'Dalam antrean', running: 'Berjalan', succeeded: 'Berhasil', failed: 'Gagal', canceled: 'Dibatalkan'
+  queued: 'Queued', running: 'Running', succeeded: 'Succeeded', failed: 'Failed', canceled: 'Cancelled'
 }
 
 const tlsReason: Record<string, string> = {
-  pin_mismatch: 'sidik jari sertifikat tidak cocok dengan yang terdaftar',
-  unknown_authority: 'sertifikat tidak ditandatangani CA yang terdaftar',
-  hostname_mismatch: 'nama di sertifikat tidak cocok',
-  expired: 'sertifikat kedaluwarsa atau belum berlaku',
-  invalid_certificate: 'sertifikat tidak valid',
-  handshake: 'negosiasi TLS gagal'
+  pin_mismatch: 'certificate fingerprint does not match the registered fingerprint',
+  unknown_authority: 'certificate is not signed by the registered CA',
+  hostname_mismatch: 'certificate name does not match',
+  expired: 'certificate expired or not yet valid',
+  invalid_certificate: 'invalid certificate',
+  handshake: 'TLS handshake failed'
 }
 
 const jobError: Record<string, string> = {
-  auth_failed: 'Username atau password BMC ditolak. Ganti kredensial; tidak ada percobaan ulang otomatis.',
-  permission_denied: 'Akun BMC tidak punya izin membaca Redfish.',
-  unreachable: 'BMC tidak menjawab dalam batas waktu.',
-  out_of_scope: 'Alamat di luar jaringan manajemen yang disetujui untuk site ini.',
-  forbidden_address: 'Kelas alamat ini tidak pernah diizinkan untuk lalu lintas BMC.',
-  credential_unreadable: 'Kredensial tersimpan tidak dapat dibuka. Masukkan ulang kredensial.',
-  redirect_refused: 'BMC mengalihkan permintaan; pengalihan ditolak.',
-  response_too_large: 'Jawaban BMC melebihi batas ukuran.',
-  result_invalid: 'Jawaban BMC berisi nilai yang terlalu panjang atau tidak valid; hasil tidak disimpan.',
-  protocol_error: 'Jawaban BMC bukan Redfish yang dikenali.',
-  invalid_tls: 'Pengaturan TLS tidak valid.',
-  stale: 'Uji ini dilewati karena endpoint diubah setelah uji diantrekan.',
-  lease_expired: 'Uji terhenti karena collector tidak menyelesaikannya. Jalankan uji lagi.',
-  internal_error: 'Kesalahan di server saat menguji.'
+  auth_failed: 'BMC username or password rejected. Rotate credentials; there is no automatic retry.',
+  permission_denied: 'BMC account cannot read Redfish.',
+  unreachable: 'BMC did not respond within the time limit.',
+  out_of_scope: 'Address is outside the approved management networks for this site.',
+  forbidden_address: 'This address class is never allowed for BMC traffic.',
+  credential_unreadable: 'Stored credentials could not be opened. Re-enter the credentials.',
+  redirect_refused: 'BMC redirected the request; the redirect was refused.',
+  response_too_large: 'BMC response exceeds the size limit.',
+  result_invalid: 'BMC response contains invalid or oversized values; the result was not saved.',
+  protocol_error: 'BMC response is not recognized as Redfish.',
+  invalid_tls: 'Invalid TLS settings.',
+  stale: 'Test skipped because the endpoint changed after it was queued.',
+  lease_expired: 'The collector did not finish the test. Run the test again.',
+  internal_error: 'Server error while testing.'
 }
 
 /** One-line explanation of a failed or skipped test; null when it succeeded. */
 export function jobErrorText(r: BmcTestResult | null | undefined): string | null {
   if (!r?.error_code) return null
-  if (r.error_code === 'tls_failed') return `TLS gagal: ${tlsReason[r.tls_reason ?? ''] ?? 'alasan tidak diketahui'}. Periksa sertifikat; koneksi tidak dilanjutkan.`
-  return jobError[r.error_code] ?? `Uji gagal (${r.error_code}).`
+  if (r.error_code === 'tls_failed') return `TLS failed: ${tlsReason[r.tls_reason ?? ''] ?? 'unknown reason'}. Check the certificate; the connection was not continued.`
+  return jobError[r.error_code] ?? `Test failed (${r.error_code}).`
 }
 
 export const matchLabel: Record<string, string> = {
-  match: 'Cocok dengan inventaris',
-  mismatch: 'Nomor seri berbeda dari inventaris',
-  no_inventory_serial: 'Inventaris belum punya nomor seri',
-  multiple_systems: 'BMC melaporkan lebih dari satu sistem'
+  match: 'Matches inventory',
+  mismatch: 'Serial number differs from inventory',
+  no_inventory_serial: 'Inventory has no serial number',
+  multiple_systems: 'BMC reports multiple systems'
 }
 
 export const outcomeView: Record<BmcImportRow['outcome'], { tone: Tone; label: string }> = {
-  accepted: { tone: 'healthy', label: 'Diterima' },
-  committed: { tone: 'healthy', label: 'Dibuat' },
-  already_imported: { tone: 'unknown', label: 'Sudah terdaftar' },
-  invalid: { tone: 'critical', label: 'Tidak valid' },
-  identity_mismatch: { tone: 'warning', label: 'Identitas tidak cocok' },
-  credential_required: { tone: 'warning', label: 'Perlu kredensial' }
+  accepted: { tone: 'healthy', label: 'Accepted' },
+  committed: { tone: 'healthy', label: 'Created' },
+  already_imported: { tone: 'unknown', label: 'Already registered' },
+  invalid: { tone: 'critical', label: 'Invalid' },
+  identity_mismatch: { tone: 'warning', label: 'Identity mismatch' },
+  credential_required: { tone: 'warning', label: 'Credentials required' }
 }
 
 const rowMessage: Record<string, string> = {
-  device_not_found: 'Perangkat tidak ditemukan di site ini.',
-  device_required: 'Isi asset_tag atau hostname.',
-  ambiguous_device: 'Lebih dari satu perangkat cocok.',
-  tag_hostname_differ: 'Asset tag dan hostname menunjuk ke perangkat yang berbeda.',
-  site_mismatch: 'site_code berbeda dari site yang dipilih.',
-  invalid_host: 'bmc_ip bukan alamat IP yang valid.',
-  invalid_port: 'bmc_port harus 1 sampai 65535.',
-  invalid_username: 'Username kosong atau tidak valid.',
-  out_of_scope: 'Alamat di luar jaringan manajemen yang disetujui.',
-  forbidden_address: 'Kelas alamat ini tidak diizinkan.',
-  endpoint_exists: 'Perangkat sudah punya BMC dengan alamat lain. Ubah dari tab BMC perangkat.',
-  host_port_in_use: 'Alamat dan port sudah dipakai perangkat lain.',
-  duplicate_in_file: 'Alamat atau perangkat ini muncul lebih dari sekali di berkas.',
-  pin_required: 'Kolom pin_sha256 wajib untuk mode sidik jari.',
-  invalid_pin: 'pin_sha256 harus 64 digit heksadesimal.',
-  pin_not_allowed: 'pin_sha256 tidak dipakai pada mode CA.',
-  password_too_long: 'Password lebih dari 256 karakter.',
-  bad_columns: 'Jumlah kolom pada baris ini tidak sesuai header.',
-  device_archived: 'Perangkat sudah diarsipkan.'
+  device_not_found: 'Device not found at this site.',
+  device_required: 'Enter asset_tag or hostname.',
+  ambiguous_device: 'More than one device matches.',
+  tag_hostname_differ: 'Asset tag and hostname identify different devices.',
+  site_mismatch: 'site_code differs from the selected site.',
+  invalid_host: 'bmc_ip is not a valid IP address.',
+  invalid_port: 'bmc_port must be 1 to 65535.',
+  invalid_username: 'Username is empty or invalid.',
+  out_of_scope: 'Address is outside the approved management networks.',
+  forbidden_address: 'This address class is not allowed.',
+  endpoint_exists: 'The device already has a BMC with another address. Edit it from the device BMC tab.',
+  host_port_in_use: 'Address and port are already used by another device.',
+  duplicate_in_file: 'Address or device appears more than once in the file.',
+  pin_required: 'pin_sha256 is required in fingerprint mode.',
+  invalid_pin: 'pin_sha256 must be 64 hexadecimal digits.',
+  pin_not_allowed: 'pin_sha256 is not used in CA mode.',
+  password_too_long: 'Password exceeds 256 characters.',
+  bad_columns: 'Row column count does not match the header.',
+  device_archived: 'Device is archived.'
 }
 export function rowMessageText(r: Pick<BmcImportRow, 'outcome' | 'message_code'>): string {
-  if (r.outcome === 'credential_required') return 'Password kosong. Isi password unik untuk BMC ini; tidak ada tebakan otomatis.'
-  if (r.outcome === 'already_imported') return 'Endpoint dengan alamat ini sudah ada; tidak dibuat ulang.'
+  if (r.outcome === 'credential_required') return 'Password is empty. Enter a unique password for this BMC; no automatic guessing.'
+  if (r.outcome === 'already_imported') return 'An endpoint with this address already exists; it will not be recreated.'
   return r.message_code ? rowMessage[r.message_code] ?? r.message_code : NONE
 }
 
 const bmcErrors: Record<string, string> = {
-  body_too_large: 'Berkas terlalu besar. Batasnya 10 MB.',
-  too_many_rows: 'Berkas lebih dari 5.000 baris. Pecah menjadi beberapa berkas.',
-  invalid_header: 'Baris pertama harus berisi kolom asset_tag, site_code, rack_code, hostname, bmc_ip, bmc_port, username, password (pin_sha256 opsional).',
-  invalid_csv: 'Berkas bukan CSV yang valid.'
+  body_too_large: 'File exceeds the 10 MB limit.',
+  too_many_rows: 'File exceeds 5,000 rows. Split it into smaller files.',
+  invalid_header: 'The first row must contain the columns asset_tag, site_code, rack_code, hostname, bmc_ip, bmc_port, username, password (pin_sha256 optional).',
+  invalid_csv: 'The file is not valid CSV.'
 }
 /** Error text with BMC-specific wording for upload limits. */
 export function bmcErrorText(err: unknown): string {

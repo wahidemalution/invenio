@@ -33,7 +33,7 @@ const device = {
   id: 'd1', name: 'srv-01', site_id: 's1', site_code: 'LAB', asset_tag: 'ASSET-001', serial_number: 'SYNTH-0001', serial_verified: true,
   manufacturer_name: 'Synth', type_model: 'R1', category: 'server', type_height_u: 2, type_depth: 'full', lifecycle: 'maintenance', owner_label: null,
   mounting_note: null, notes: null, archived_at: null, row_version: 1, created_at: at, updated_at: at,
-  placement: { rack_id: 'r1', rack_code: 'A01', rack_name: 'Baris A', room_code: 'R1', start_u: 5, height_u: 2, face: 'full' }
+  placement: { rack_id: 'r1', rack_code: 'A01', rack_name: 'Row A', room_code: 'R1', start_u: 5, height_u: 2, face: 'full' }
 }
 const reading = (key: string, scope: string, value: number | null, unit: string, over = {}) => ({ key, scope, role: null, value, unit, quality: 'ok', sample_at: at, freshness: 'fresh', ...over })
 const group = (g: string, over = {}) => ({ group: g, freshness: 'fresh', completeness: 'complete', observed_at: at, last_attempt_at: at, last_success_at: at, error_code: null, ...over })
@@ -54,7 +54,7 @@ const components = { observed_at: at, completeness: 'complete', groups: [
 const ev = (id: string, severity: string, message: string) => ({ id, device_id: 'd1', device_name: 'srv-01', site_id: 's1', entry_id: id, severity, severity_raw: null, message_id: null, message, occurred_at: at, received_at: at })
 const page = (items: unknown[], next_cursor: string | null = null) => ({ items, next_cursor })
 const series = [{ key: 'power_consumed_w', scope: '', unit: 'W', role: null }, { key: 'current_a', scope: '', unit: 'A', role: null }]
-const elevation = { rack: { id: 'r1', site_id: 's1', code: 'A01', name: 'Baris A', room_code: 'R1', height_u: 42, numbering: 'bottom_up', status: 'active', used_u: 2, reserved_u: 0, rated_power_w: null },
+const elevation = { rack: { id: 'r1', site_id: 's1', code: 'A01', name: 'Row A', room_code: 'R1', height_u: 42, numbering: 'bottom_up', status: 'active', used_u: 2, reserved_u: 0, rated_power_w: null },
   placements: [], reservations: [], non_rack_devices: [], free_u: 40 }
 
 const base = {
@@ -69,26 +69,26 @@ function open(path = '', permissions = viewer, over: Record<string, unknown> = {
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={router} /></QueryClientProvider>)
   return router
 }
-const strip = async () => within(await screen.findByRole('group', { name: 'Kondisi terkini' }))
+const strip = async () => within(await screen.findByRole('group', { name: 'Current status' }))
 beforeEach(() => { vi.unstubAllGlobals(); cleanup() })
 
 describe('device header and status strip', () => {
   it('shows power, health, BMC and measured current on every tab, apart from lifecycle', async () => {
     open('?tab=interfaces', viewer, { '/api/v1/devices/d1/components': { ...components, groups: components.groups.slice(0, 1) } })
     const s = await strip()
-    expect(await s.findByText('Menyala')).toBeInTheDocument()
-    expect(await s.findByText('Sehat')).toBeInTheDocument()
-    expect(s.getByText('Terjangkau')).toBeInTheDocument()
-    expect(s.getByText('1,4 A')).toBeInTheDocument()
-    expect(s.getByText(/317 W · masuk 20 °C/)).toBeInTheDocument()
-    expect(s.queryByText('Pemeliharaan')).toBeNull()
-    expect(within(screen.getByRole('heading', { level: 1 }).parentElement!).getByText('Pemeliharaan')).toBeInTheDocument()
+    expect(await s.findByText('On')).toBeInTheDocument()
+    expect(await s.findByText('Healthy')).toBeInTheDocument()
+    expect(s.getByText('Reachable')).toBeInTheDocument()
+    expect(s.getByText('1.4 A')).toBeInTheDocument()
+    expect(s.getByText(/317 W · inlet 20 °C/)).toBeInTheDocument()
+    expect(s.queryByText('Maintenance')).toBeNull()
+    expect(within(screen.getByRole('heading', { level: 1 }).parentElement!).getByText('Maintenance')).toBeInTheDocument()
   })
   it('a critical part is not hidden behind a healthy host report', async () => {
     open()
     const s = await strip()
-    expect(await s.findByText('Kritis')).toBeInTheDocument()
-    expect(s.getByText('1 komponen bermasalah, host melaporkan Sehat')).toBeInTheDocument()
+    expect(await s.findByText('Critical')).toBeInTheDocument()
+    expect(s.getByText('1 component has issues, host reports Healthy')).toBeInTheDocument()
   })
   it('never sums the supplies when the server total is missing, and marks stale data', async () => {
     open('', viewer, { '/api/v1/devices/d1/monitoring': monitoring({
@@ -96,56 +96,56 @@ describe('device header and status strip', () => {
       readings: [reading('current_a', 'PS1', 0.8, 'A'), reading('current_a', 'PS2', 0.6, 'A')] }) })
     const s = await strip()
     expect(await s.findByText('—')).toBeInTheDocument()
-    expect(s.queryByText('1,4 A')).toBeNull()
-    expect(s.getAllByText(/^Data basi, diamati/).length).toBeGreaterThan(0)
+    expect(s.queryByText('1.4 A')).toBeNull()
+    expect(s.getAllByText(/^Stale data, observed/).length).toBeGreaterThan(0)
   })
   it('without the monitoring permission it says so and asks nothing', async () => {
     open('', perms('inventory.read'))
-    expect((await (await strip()).findAllByText('Tanpa izin pemantauan')).length).toBe(4)
+    expect((await (await strip()).findAllByText('No monitoring permission')).length).toBe(4)
     expect(urls.some(u => u.includes('/monitoring'))).toBe(false)
   })
   it('archive sits in the menu and keeps its typed confirmation', async () => {
     open('', operator)
-    await userEvent.click(await screen.findByRole('button', { name: 'Tindakan lain' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Arsipkan perangkat' }))
-    expect(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Arsipkan perangkat' })).toBeDisabled()
+    await userEvent.click(await screen.findByRole('button', { name: 'More actions' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Archive device' }))
+    expect(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Archive device' })).toBeDisabled()
   })
   it('read-only users get no edit, archive or sync', async () => {
     open()
-    await (await strip()).findByText('Menyala')
-    for (const name of ['Ubah perangkat', 'Tindakan lain', 'Sinkronkan sekarang']) expect(screen.queryByRole('button', { name })).toBeNull()
+    await (await strip()).findByText('On')
+    for (const name of ['Edit device', 'More actions', 'Sync now']) expect(screen.queryByRole('button', { name })).toBeNull()
   })
 })
 
 describe('overview and placement', () => {
   it('draws the position in the real rack height', async () => {
     open()
-    expect(await screen.findByRole('img', { name: 'U5 sampai U6 dari 42 U di rack A01' })).toBeInTheDocument()
-    expect(within(screen.getByLabelText('Data perangkat')).getByText('SYNTH-0001 (terverifikasi)')).toBeInTheDocument()
+    expect(await screen.findByRole('img', { name: 'U5 to U6 of 42 U in rack A01' })).toBeInTheDocument()
+    expect(within(screen.getByLabelText('Device details')).getByText('SYNTH-0001 (verified)')).toBeInTheDocument()
   })
   it('lists the IPs bound to the device, also without an interface (ADR-0014)', async () => {
     open('', viewer, { '/api/v1/ipam/addresses': page([
       { id: 'x1', vrf_id: 'v1', vrf_name: 'Global', prefix_id: 'p1', prefix: '192.168.30.0/24', address: '192.168.30.15', family: 4, status: 'active', description: 'iDRAC', site_id: 's1', site_code: 'LAB',
         interface_id: null, interface_name: null, device_id: 'd1', device_name: 'srv-01', row_version: 1, created_at: at }]) })
-    const table = await screen.findByRole('table', { name: 'Alamat IP perangkat' })
+    const table = await screen.findByRole('table', { name: 'Device IP addresses' })
     expect(table).toHaveTextContent('192.168.30.15')
     expect(table).toHaveTextContent('192.168.30.0/24')
     expect(urls.some(u => u.startsWith('GET /api/v1/ipam/addresses?') && u.includes('device_id=d1'))).toBe(true)
   })
   it('location tab keeps move, release and the rack link', async () => {
     open('?tab=location', operator)
-    expect(await screen.findByRole('button', { name: 'Pindahkan perangkat' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Lepaskan dari rack' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Buka rack' })).toHaveAttribute('href', '/infrastructure/racks/r1')
+    expect(await screen.findByRole('button', { name: 'Move device' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Release from rack' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'View rack' })).toHaveAttribute('href', '/infrastructure/racks/r1')
   })
 })
 
 describe('health views', () => {
   it('summary names the problem and leads to its component group', async () => {
     const router = open('?tab=health')
-    const problems = await screen.findByRole('list', { name: 'Perlu perhatian' })
+    const problems = await screen.findByRole('list', { name: 'Requires attention' })
     expect(within(problems).getByText('DIMM_A1')).toBeInTheDocument()
-    await userEvent.click(within(screen.getByRole('list', { name: 'Perangkat keras' })).getByRole('link', { name: /RAM/ }))
+    await userEvent.click(within(screen.getByRole('list', { name: 'Hardware' })).getByRole('link', { name: /RAM/ }))
     expect(router.state.location.search).toBe('?tab=health&view=components&category=memory')
     const ram = await screen.findByRole('table', { name: 'RAM' })
     expect(within(ram).getByText('DIMM_A2')).toBeInTheDocument()
@@ -153,39 +153,39 @@ describe('health views', () => {
   })
   it('one status request serves the strip and the health tab', async () => {
     open('?tab=health')
-    await screen.findByRole('list', { name: 'Status perangkat' })
+    await screen.findByRole('list', { name: 'Device status' })
     expect(urls.filter(u => u === 'GET /api/v1/devices/d1/monitoring')).toHaveLength(1)
   })
   it('components filter by health and open every recorded field', async () => {
     open('?tab=health&view=components&category=memory')
     const ram = await screen.findByRole('table', { name: 'RAM' })
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Kesehatan' }), 'critical')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Health' }), 'critical')
     expect(within(ram).queryByText('DIMM_A2')).toBeNull()
-    await userEvent.click(within(ram).getByRole('button', { name: 'Detail DIMM_A1' }))
+    await userEvent.click(within(ram).getByRole('button', { name: 'Details for DIMM_A1' }))
     const dialog = within(await screen.findByRole('dialog'))
     for (const t of ['PN-77', '32 GiB', '/x/DIMM_A1', 'Enabled']) expect(dialog.getByText(t)).toBeInTheDocument()
   })
   it('a failed component read is not shown as an empty server', async () => {
     open('?tab=health&view=components', viewer, { '/api/v1/devices/d1/components': { observed_at: null, completeness: 'failed', groups: [] } })
-    expect(await screen.findByText(/Pembacaan komponen terakhir gagal/)).toBeInTheDocument()
+    expect(await screen.findByText(/The last component read failed/)).toBeInTheDocument()
   })
   it('sensors start on measured current and filter by kind', async () => {
     open('?tab=health&view=sensors')
-    const table = await screen.findByRole('table', { name: 'Pembacaan sensor' })
-    await waitFor(() => expect(screen.getByLabelText('Pembacaan')).toHaveDisplayValue(/Arus input/))
-    await userEvent.selectOptions(screen.getByLabelText('Jenis'), 'temperature')
+    const table = await screen.findByRole('table', { name: 'Sensor readings' })
+    await waitFor(() => expect(screen.getByLabelText('Reading')).toHaveDisplayValue(/Input current/))
+    await userEvent.selectOptions(screen.getByLabelText('Type'), 'temperature')
     expect(within(table).getByText('20 °C')).toBeInTheDocument()
     expect(within(table).queryByText('317 W')).toBeNull()
   })
   it('events filter the loaded rows and explain an unsupported log', async () => {
     open('?tab=health&view=events', viewer, { '/api/v1/devices/d1/monitoring': monitoring({ groups: [group('events', { completeness: 'unsupported' })] }) })
-    const table = await screen.findByRole('table', { name: 'Log event BMC' })
-    expect(screen.getByText(/tidak menyediakan log event/)).toBeInTheDocument()
-    await userEvent.selectOptions(screen.getByLabelText('Tingkat'), 'critical')
+    const table = await screen.findByRole('table', { name: 'BMC event log' })
+    expect(screen.getByText(/did not provide an event log/)).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Severity'), 'critical')
     expect(within(table).getByText('Chassis open')).toBeInTheDocument()
     expect(within(table).queryByText('Log cleared')).toBeNull()
-    expect(screen.getByText('1 dari 2 event yang dimuat')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('link', { name: 'Daya host' }))
-    expect(await screen.findByText('Belum ada perubahan daya yang teramati.')).toBeInTheDocument()
+    expect(screen.getByText('1 of 2 loaded events')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('link', { name: 'Host power' }))
+    expect(await screen.findByText('No host power changes observed yet.')).toBeInTheDocument()
   })
 })

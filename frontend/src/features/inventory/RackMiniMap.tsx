@@ -15,7 +15,7 @@ export function RackMiniMap({ placement }: { placement: NonNullable<Device['plac
   const span = spanRows(placement.start_u, placement.height_u, height_u, numbering)
   const labels = uLabels(height_u, numbering)
   return <figure className="mini-rack">
-    <svg width={WIDTH} height={HEIGHT} viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={`${unitRange(placement.start_u, placement.height_u)} dari ${height_u} U di rack ${placement.rack_code}`}>
+    <svg width={WIDTH} height={HEIGHT} viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={`${unitRange(placement.start_u, placement.height_u)} of ${height_u} U in rack ${placement.rack_code}`}>
       <rect className="elev-frame" x={BODY.x} y={BODY.top} width={BODY.width} height={HEIGHT - BODY.top * 2} rx={2} />
       {Array.from({ length: height_u - 1 }, (_, i) => <line key={i} className="mini-rack-line" x1={BODY.x + 1} x2={BODY.x + BODY.width - 1} y1={BODY.top + (i + 1) * unit} y2={BODY.top + (i + 1) * unit} />)}
       <rect className="mini-rack-device" x={BODY.x} y={BODY.top + span.row * unit} width={BODY.width} height={Math.max(3, span.rows * unit)} />

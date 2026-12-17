@@ -178,8 +178,8 @@
 [data-slot="table-cell"] { height: 43px; font-size: 12px; }
 [data-slot="table-cell"] strong { font-weight: 600; }
 .row-title { font-weight: 600; }
-table[aria-label="Daftar alert"] :is(th, td):last-child { width: 46px; }
-table[aria-label="Daftar alert"] td { padding-block: 5px; }
+table[aria-label="Alert list"] :is(th, td):last-child { width: 46px; }
+table[aria-label="Alert list"] td { padding-block: 5px; }
 .row-note.mobile-alert-meta { display: none; }
 .text-link { text-align: left; }
 .text-link:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -342,9 +342,9 @@ table[aria-label="Daftar alert"] td { padding-block: 5px; }
   .stat:nth-child(n+3) { border-top: 1px solid var(--border); }
   .dashboard-stack:nth-child(2) { display: flex; align-items: stretch; }
   .power-toolbar { flex-wrap: wrap; }
-  table[aria-label="Daftar alert"] :is(th, td):nth-child(n+3) { display: none; }
-  table[aria-label="Daftar alert"] td:first-child { white-space: normal; }
-  table[aria-label="Daftar alert"] :is(th, td):nth-child(2) { width: 90px; padding-right: 12px; }
+  table[aria-label="Alert list"] :is(th, td):nth-child(n+3) { display: none; }
+  table[aria-label="Alert list"] td:first-child { white-space: normal; }
+  table[aria-label="Alert list"] :is(th, td):nth-child(2) { width: 90px; padding-right: 12px; }
   .row-note.mobile-alert-meta { display: block; }
   .section-head { padding-inline: 11px; }
   .section-link { padding-inline: 3px; }
@@ -432,9 +432,9 @@ table[aria-label="Daftar alert"] td { padding-block: 5px; }
   .grant-form { grid-template-columns: minmax(0, 1fr); }
   .auth-submit, .grant-form button, .form-actions button { min-height: 44px; }
   .recovery-codes { grid-template-columns: minmax(0, 1fr); }
-  table[aria-label="Jejak audit"] :is(th, td):nth-child(5), table[aria-label="Jejak audit"] :is(th, td):nth-child(6) { display: none; }
-  table[aria-label="Daftar pengguna"] :is(th, td):nth-child(n+3) { display: none; }
-  table[aria-label="Peran pengguna"] :is(th, td):nth-child(3) { display: none; }
+  table[aria-label="Audit trail"] :is(th, td):nth-child(5), table[aria-label="Audit trail"] :is(th, td):nth-child(6) { display: none; }
+  table[aria-label="User list"] :is(th, td):nth-child(n+3) { display: none; }
+  table[aria-label="User roles"] :is(th, td):nth-child(3) { display: none; }
 }
 .cell-action { text-align: right; }
 
@@ -559,7 +559,7 @@ table[aria-label="Daftar alert"] td { padding-block: 5px; }
   .rack-tools { grid-template-columns: minmax(0, 1fr); }
   .rack-devices tbody tr { scroll-margin-bottom: 340px; }
   .tabs-line { max-width: 100%; overflow-x: auto; overflow-y: hidden; justify-content: flex-start; }
-  table[aria-label="Daftar rack"] :is(th, td):nth-child(2), table[aria-label="Daftar rack"] :is(th, td):nth-child(4) { display: none; }
+  table[aria-label="Racks"] :is(th, td):nth-child(2), table[aria-label="Racks"] :is(th, td):nth-child(4) { display: none; }
 }
 
 /* W11: cables */

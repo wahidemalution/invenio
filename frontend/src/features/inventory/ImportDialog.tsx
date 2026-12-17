@@ -12,29 +12,29 @@ import { orNone } from './shared'
 export const MAX_CSV_BYTES = 1024 * 1024
 
 export const actionLabel: Record<ImportRow['action'], { label: string; tone: Tone }> = {
-  create: { label: 'Buat baru', tone: 'healthy' },
-  update: { label: 'Perbarui', tone: 'warning' },
-  unchanged: { label: 'Tidak berubah', tone: 'unknown' },
-  invalid: { label: 'Tidak valid', tone: 'critical' }
+  create: { label: 'New', tone: 'healthy' },
+  update: { label: 'Update', tone: 'warning' },
+  unchanged: { label: 'Unchanged', tone: 'unknown' },
+  invalid: { label: 'Invalid', tone: 'critical' }
 }
 
 export const outcomeLabel: Record<string, string> = {
-  created: 'Dibuat', updated: 'Diperbarui', unchanged: 'Tidak berubah', skipped: 'Dilewati', failed: 'Gagal'
+  created: 'Created', updated: 'Updated', unchanged: 'Unchanged', skipped: 'Skipped', failed: 'Failed'
 }
 
 const issueByCode: Record<string, string> = {
-  unknown_site: 'Site tidak ditemukan atau di luar cakupan Anda.',
-  unknown_device_type: 'Tipe perangkat belum ada. Buat dulu di halaman Tipe Perangkat.',
-  identity_conflict: 'Identitas (asset tag, nomor seri, atau nama) bentrok dengan perangkat lain.',
-  ambiguous_match: 'Asset tag, nomor seri, dan nama menunjuk ke perangkat yang berbeda.',
-  device_archived: 'Perangkat ini sudah diarsipkan.',
-  unknown_rack: 'Rack tidak ditemukan.',
-  already_placed: 'Perangkat sudah terpasang di rack. Kolom rack hanya berlaku untuk perangkat yang belum terpasang.',
-  placement_incomplete: 'Kolom rack, ruangan, U awal, dan sisi harus diisi bersama.',
-  device_not_rackable: 'Perangkat 0U atau non-rack tidak dapat dipasang di rack.',
-  rack_occupied: 'Unit rack yang diminta sudah terisi.',
-  internal_error: 'Baris ini tidak dapat diperiksa karena kesalahan di server.',
-  validation_failed: 'Nilai tidak valid atau melebihi batas panjang.'
+  unknown_site: 'Site not found or outside your scope.',
+  unknown_device_type: 'Device type does not exist. Create it on the Device Types page first.',
+  identity_conflict: 'Asset tag, serial number, or name conflicts with another device.',
+  ambiguous_match: 'Asset tag, serial number, and name identify different devices.',
+  device_archived: 'This device is already archived.',
+  unknown_rack: 'Rack not found.',
+  already_placed: 'Device is already installed in a rack. Rack columns apply only to unplaced devices.',
+  placement_incomplete: 'Room, rack, start U, and face must be provided together.',
+  device_not_rackable: '0U and non-rack devices cannot be installed in a rack.',
+  rack_occupied: 'The requested rack units are already occupied.',
+  internal_error: 'This row could not be checked due to a server error.',
+  validation_failed: 'Invalid value or length limit exceeded.'
 }
 
 const fieldLabel: Record<string, string> = {
@@ -44,7 +44,7 @@ const fieldLabel: Record<string, string> = {
 
 export function issueText(i: ImportRow['issues'][number]): string {
   const f = fieldLabel[i.field] ?? i.field
-  return `Kolom ${f}: ${issueByCode[i.code] ?? `masalah ${i.code}`}`
+  return `Column ${f}: ${issueByCode[i.code] ?? `issue ${i.code}`}`
 }
 
 export const isSelectable = (r: ImportRow) => r.action === 'create' || r.action === 'update'
@@ -52,16 +52,16 @@ export const isSelectable = (r: ImportRow) => r.action === 'create' || r.action 
 export function PreviewTable({ rows, selected, onToggle, outcomes }: {
   rows: ImportRow[]; selected?: Set<number>; onToggle?: (row: number) => void; outcomes?: boolean
 }) {
-  return <div className="table-scroll"><Table aria-label={outcomes ? 'Hasil impor' : 'Pratinjau impor'}>
+  return <div className="table-scroll"><Table aria-label={outcomes ? 'Import results' : 'Import preview'}>
     <TableHeader><TableRow>
-      {!outcomes && <TableHead>Terapkan</TableHead>}<TableHead>Baris</TableHead><TableHead>Aksi</TableHead><TableHead>Nama</TableHead><TableHead>Site</TableHead>
-      <TableHead>{outcomes ? 'Hasil' : 'Masalah'}</TableHead>
+      {!outcomes && <TableHead>Apply</TableHead>}<TableHead>Row</TableHead><TableHead>Action</TableHead><TableHead>Name</TableHead><TableHead>Site</TableHead>
+      <TableHead>{outcomes ? 'Result' : 'Issues'}</TableHead>
     </TableRow></TableHeader>
     <TableBody>{rows.map(r => {
       const a = actionLabel[r.action]
       return <TableRow key={r.row}>
         {!outcomes && <TableCell>{isSelectable(r)
-          ? <input type="checkbox" aria-label={`Terapkan baris ${r.row}`} checked={selected?.has(r.row) ?? false} onChange={() => onToggle?.(r.row)} />
+          ? <input type="checkbox" aria-label={`Apply row ${r.row}`} checked={selected?.has(r.row) ?? false} onChange={() => onToggle?.(r.row)} />
           : <span className="muted">{orNone(null)}</span>}</TableCell>}
         <TableCell>{r.row}</TableCell>
         <TableCell><Status tone={a.tone}>{a.label}</Status></TableCell>
@@ -70,7 +70,7 @@ export function PreviewTable({ rows, selected, onToggle, outcomes }: {
         <TableCell className="wrap">{outcomes
           ? (r.outcome ? outcomeLabel[r.outcome] ?? r.outcome : orNone(null))
           : r.issues.length ? <ul className="issue-list">{r.issues.map((i, n) => <li key={n}>{issueText(i)}</li>)}</ul>
-            : r.changed_fields.length ? `Mengubah: ${r.changed_fields.join(', ')}` : orNone(null)}</TableCell>
+            : r.changed_fields.length ? `Changes: ${r.changed_fields.join(', ')}` : orNone(null)}</TableCell>
       </TableRow>
     })}</TableBody>
   </Table></div>
@@ -110,8 +110,8 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
     const file = e.target.files?.[0]
     setError(''); setStaged(null); setResult(null)
     if (!file) return
-    if (file.size > MAX_CSV_BYTES) { setError('Berkas terlalu besar. Batasnya 1 MiB.'); return }
-    if (!/\.csv$/i.test(file.name) && file.type !== 'text/csv') { setError('Pilih berkas dengan ekstensi .csv.'); return }
+    if (file.size > MAX_CSV_BYTES) { setError('The file is too large. The limit is 1 MiB.'); return }
+    if (!/\.csv$/i.test(file.name) && file.type !== 'text/csv') { setError('Select a file with the .csv extension.'); return }
     stage.mutate(await file.text())
     e.target.value = ''
   }
@@ -121,33 +121,33 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay overlay-wide">
       <DialogHeader>
-        <DialogTitle>Impor perangkat dari CSV</DialogTitle>
-        <DialogDescription>Berkas diperiksa dulu dan tidak ada yang berubah sebelum Anda menerapkannya. Berkas tidak disimpan. Maksimal 1 MiB dan 500 baris.</DialogDescription>
+        <DialogTitle>Import devices from CSV</DialogTitle>
+        <DialogDescription>The file is checked first. No changes are made until you apply the import. The file is not retained. Maximum 1 MiB and 500 rows.</DialogDescription>
       </DialogHeader>
       {!result && <div className="field">
-        <label htmlFor="csv-file">Berkas CSV</label>
+        <label htmlFor="csv-file">CSV file</label>
         <input id="csv-file" type="file" accept=".csv,text/csv" onChange={e => void pick(e)} disabled={stage.isPending || commit.isPending} />
-        <p className="field-hint">Kolom: site_code, name, manufacturer, model, asset_tag, serial_number, serial_verified, lifecycle, owner_label, mounting_note, notes, room_code, rack_code, start_u, face.</p>
+        <p className="field-hint">Columns: site_code, name, manufacturer, model, asset_tag, serial_number, serial_verified, lifecycle, owner_label, mounting_note, notes, room_code, rack_code, start_u, face.</p>
       </div>}
-      {stage.isPending && <p className="empty" role="status">Memeriksa berkas…</p>}
+      {stage.isPending && <p className="empty" role="status">Checking file…</p>}
       <FormError>{error}</FormError>
       {staged && !result && <>
         <p role="status" className="import-summary">
-          {staged.summary.total} baris: {staged.summary.create} baru, {staged.summary.update} diperbarui, {staged.summary.unchanged} tidak berubah, {staged.summary.invalid} tidak valid.
+          {staged.summary.total} {staged.summary.total === 1 ? 'row' : 'rows'}: {staged.summary.create} new, {staged.summary.update} updated, {staged.summary.unchanged} unchanged, {staged.summary.invalid} invalid.
         </p>
         <PreviewTable rows={staged.rows} selected={selected} onToggle={toggle} />
         <div className="form-actions">
           <Button disabled={commit.isPending || selected.size === 0} onClick={() => { setError(''); commit.mutate() }}>
-            {commit.isPending ? 'Menerapkan…' : `Terapkan ${selected.size} baris terpilih`}</Button>
+            {commit.isPending ? 'Applying…' : `Apply ${selected.size} selected ${selected.size === 1 ? 'row' : 'rows'}`}</Button>
           {selectable.length > 0 && <Button variant="outline" onClick={() => setSelected(selected.size === selectable.length ? new Set() : new Set(selectable.map(r => r.row)))}>
-            {selected.size === selectable.length ? 'Kosongkan pilihan' : 'Pilih semua baris valid'}</Button>}
-          <Button variant="ghost" onClick={onClose}>Batal</Button>
+            {selected.size === selectable.length ? 'Clear selection' : 'Select all valid rows'}</Button>}
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
         </div>
       </>}
       {result && <>
-        <p className="form-success" role="status">Impor diterapkan. Periksa hasil tiap baris di bawah.</p>
+        <p className="form-success" role="status">Import applied. Review the result of each row below.</p>
         <PreviewTable rows={result.rows} outcomes />
-        <div className="form-actions"><Button onClick={onClose}>Tutup</Button></div>
+        <div className="form-actions"><Button onClick={onClose}>Close</Button></div>
       </>}
     </DialogContent>
   </Dialog>

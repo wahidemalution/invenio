@@ -10,8 +10,8 @@ import { validateRack, type FieldErrors, type RackFormValues } from './forms'
 import { useRooms, useSites } from './shared'
 
 const numberingOptions = [
-  { value: 'bottom_up', label: 'Dari bawah (U1 di dasar rack)' },
-  { value: 'top_down', label: 'Dari atas (U1 di puncak rack)' }
+  { value: 'bottom_up', label: 'Bottom-up (U1 at the bottom)' },
+  { value: 'top_down', label: 'Top-down (U1 at the top)' }
 ]
 
 /** Create (no `rack`) or edit one rack. Edits send row_version and keep the form open on any error. */
@@ -21,7 +21,7 @@ export function RackDialog({ rack, onClose, onSaved }: { rack?: Rack; onClose: (
   const rooms = useRooms()
   const [form, setForm] = useState<RackFormValues>({
     room_id: rack?.room_id ?? '', code: rack?.code ?? '', name: rack?.name ?? '', height_u: String(rack?.height_u ?? 42),
-    rated_current_a: rack?.rated_current_a?.toString().replace('.', ',') ?? '', width_mm: rack?.width_mm?.toString() ?? '', depth_mm: rack?.depth_mm?.toString() ?? '',
+    rated_current_a: rack?.rated_current_a?.toString() ?? '', width_mm: rack?.width_mm?.toString() ?? '', depth_mm: rack?.depth_mm?.toString() ?? '',
     numbering: (rack?.numbering as RackFormValues['numbering'] | undefined) ?? 'bottom_up'
   })
   const [archive, setArchive] = useState(false)
@@ -64,30 +64,30 @@ export function RackDialog({ rack, onClose, onSaved }: { rack?: Rack; onClose: (
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay">
       <DialogHeader>
-        <DialogTitle>{rack ? `Ubah rack ${rack.code}` : 'Tambah rack'}</DialogTitle>
-        <DialogDescription>{rack ? 'Kode dan ruangan tidak dapat diubah.' : 'Rack ditempatkan di satu ruangan. Batas arus diisi manual sesuai jatah listrik dari datacenter.'}</DialogDescription>
+        <DialogTitle>{rack ? `Edit rack ${rack.code}` : 'Add rack'}</DialogTitle>
+        <DialogDescription>{rack ? 'Code and room cannot be changed.' : "Each rack belongs to one room. Enter the current limit manually based on the data center's power allocation."}</DialogDescription>
       </DialogHeader>
       <form className="auth-form" onSubmit={submit} noValidate>
-        {!rack && <SelectField label="Ruangan" value={form.room_id} onChange={e => setForm({ ...form, room_id: e.target.value })}
-          options={roomOptions} placeholder={rooms.isPending ? 'Memuat ruangan…' : 'Pilih ruangan'} error={errors.room_id} />}
+        {!rack && <SelectField label="Room" value={form.room_id} onChange={e => setForm({ ...form, room_id: e.target.value })}
+          options={roomOptions} placeholder={rooms.isPending ? 'Loading rooms…' : 'Select room'} error={errors.room_id} />}
         {rooms.isError && <p className="form-error" role="alert">{errorText(rooms.error)}</p>}
-        {!rack && <Field label="Kode rack" value={form.code} onChange={set('code')} error={errors.code} autoCapitalize="characters" spellCheck={false} />}
-        <Field label="Nama rack" value={form.name} onChange={set('name')} error={errors.name} />
+        {!rack && <Field label="Rack code" value={form.code} onChange={set('code')} error={errors.code} autoCapitalize="characters" spellCheck={false} />}
+        <Field label="Rack name" value={form.name} onChange={set('name')} error={errors.name} />
         <div className="field-row">
-          <Field label="Tinggi (U)" inputMode="numeric" value={form.height_u} onChange={set('height_u')} error={errors.height_u} />
-          <Field label="Batas arus (A)" inputMode="decimal" value={form.rated_current_a} onChange={set('rated_current_a')} error={errors.rated_current_a} hint="Jatah ampere rack dari datacenter, misalnya 16. Opsional." />
+          <Field label="Height (U)" inputMode="numeric" value={form.height_u} onChange={set('height_u')} error={errors.height_u} />
+          <Field label="Current limit (A)" inputMode="decimal" value={form.rated_current_a} onChange={set('rated_current_a')} error={errors.rated_current_a} hint="The rack's ampere allocation from the data center, for example 16. Optional." />
         </div>
         <div className="field-row">
-          <Field label="Lebar (mm)" inputMode="numeric" value={form.width_mm} onChange={set('width_mm')} error={errors.width_mm} />
-          <Field label="Kedalaman (mm)" inputMode="numeric" value={form.depth_mm} onChange={set('depth_mm')} error={errors.depth_mm} />
+          <Field label="Width (mm)" inputMode="numeric" value={form.width_mm} onChange={set('width_mm')} error={errors.width_mm} />
+          <Field label="Depth (mm)" inputMode="numeric" value={form.depth_mm} onChange={set('depth_mm')} error={errors.depth_mm} />
         </div>
-        <SelectField label="Penomoran U" value={form.numbering} onChange={e => setForm({ ...form, numbering: e.target.value as RackFormValues['numbering'] })} options={numberingOptions} />
-        {rack && rack.status === 'active' && <CheckField label="Arsipkan rack ini" checked={archive} onChange={e => setArchive(e.target.checked)}
-          hint="Rack hanya bisa diarsipkan setelah semua perangkat dan reservasi dilepas." />}
+        <SelectField label="Rack unit numbering" value={form.numbering} onChange={e => setForm({ ...form, numbering: e.target.value as RackFormValues['numbering'] })} options={numberingOptions} />
+        {rack && rack.status === 'active' && <CheckField label="Archive this rack" checked={archive} onChange={e => setArchive(e.target.checked)}
+          hint="Archive the rack only after all devices and reservations have been released." />}
         <FormError>{error}</FormError>
         <div className="form-actions">
-          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Menyimpan…' : rack ? (archive ? 'Arsipkan rack' : 'Simpan perubahan') : 'Buat rack'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Batal</Button>
+          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : rack ? (archive ? 'Archive rack' : 'Save changes') : 'Create rack'}</Button>
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
         </div>
       </form>
     </DialogContent>

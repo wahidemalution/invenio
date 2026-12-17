@@ -23,13 +23,13 @@ function Big({ value }: { value: string }) {
 
 /** Exact counts for one prefix. Loaded only when the user opens it, never for the whole list. */
 export function UtilizationPanel({ data }: { data: PrefixUtilization }) {
-  const rows: [string, string][] = [['Terpakai', data.used], ['Dipesan', data.reserved], ['Tersedia', data.available], ['Dapat dipakai', data.usable], ['Ukuran prefix', data.size], ['Dikecualikan', data.excluded]]
+  const rows: [string, string][] = [['Used', data.used], ['Reserved', data.reserved], ['Available', data.available], ['Usable', data.usable], ['Prefix size', data.size], ['Excluded', data.excluded]]
   return <div className="util-panel">
-    <p className="util-lead"><strong>{formatPercent(data.used_percent)}</strong> terisi (terpakai + dipesan) dari <Big value={data.usable} /> alamat yang dapat dipakai.</p>
+    <p className="util-lead"><strong>{formatPercent(data.used_percent)}</strong> occupied (used + reserved) of <Big value={data.usable} /> usable addresses.</p>
     <dl className="facts">
       {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd><Big value={v} /></dd></div>)}
     </dl>
-    {!data.leaf && <p className="field-hint">Prefix induk: ruangnya diwakili oleh {data.child_count} prefix anak yang mencakup <Big value={data.child_covered} /> alamat. Angka itu tidak dikurangkan lagi, dan alamat dialokasikan dari prefix anak.</p>}
+    {!data.leaf && <p className="field-hint">Parent prefix: its address space is represented by {data.child_count} {data.child_count === 1 ? 'child prefix' : 'child prefixes'} covering <Big value={data.child_covered} /> addresses. This count is not deducted again, and addresses are allocated from child prefixes.</p>}
   </div>
 }
 
@@ -40,7 +40,7 @@ function UtilizationBar({ percent }: { percent: number | null }) {
 
 function Utilization({ prefix }: { prefix: Prefix }) {
   const u = useQuery({ queryKey: ['prefix-util', prefix.id], queryFn: () => api.utilization(prefix.id) })
-  return <QueryState query={u} what="utilisasi" isEmpty={!u.data} emptyText="Tidak ada data utilisasi.">
+  return <QueryState query={u} what="utilization" isEmpty={!u.data} emptyText="No utilization data.">
     {u.data && <><UtilizationBar percent={u.data.used_percent} /><UtilizationPanel data={u.data} /></>}
   </QueryState>
 }
@@ -82,28 +82,28 @@ function PrefixDialog({ prefix, onClose }: { prefix?: Prefix; onClose: () => voi
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay">
       <DialogHeader>
-        <DialogTitle>{prefix ? `Ubah prefix ${prefix.network}` : 'Tambah prefix'}</DialogTitle>
-        <DialogDescription>{prefix ? 'Prefix, VRF, dan site tidak dapat diubah setelah dibuat. Hapus lalu buat ulang jika salah.' : 'Prefix induk dipilih otomatis dari prefix terkecil yang memuatnya di VRF yang sama.'}</DialogDescription>
+        <DialogTitle>{prefix ? `Edit prefix ${prefix.network}` : 'Add prefix'}</DialogTitle>
+        <DialogDescription>{prefix ? 'Prefix, VRF, and site cannot be changed after creation. Delete and recreate the prefix if they are incorrect.' : 'The parent prefix is selected automatically from the smallest containing prefix in the same VRF.'}</DialogDescription>
       </DialogHeader>
       <form className="auth-form" onSubmit={submit} noValidate>
         {prefix
           ? <dl className="facts"><div><dt>Prefix</dt><dd className="mono">{prefix.network}</dd></div><div><dt>VRF</dt><dd>{prefix.vrf_name}</dd></div><div><dt>Site</dt><dd>{prefix.site_code ?? 'Global'}</dd></div></dl>
           : <>
             <SelectField label="VRF" value={form.vrf_id} onChange={e => setForm({ ...form, vrf_id: e.target.value })}
-              placeholder={defaultVrf ? `${defaultVrf.name} (bawaan)` : 'VRF bawaan'} options={(vrfs.data ?? []).filter(v => !v.is_default).map(v => ({ value: v.id, label: v.name }))} />
+              placeholder={defaultVrf ? `${defaultVrf.name} (default)` : 'Default VRF'} options={(vrfs.data ?? []).filter(v => !v.is_default).map(v => ({ value: v.id, label: v.name }))} />
             <Field label="Prefix (CIDR)" value={form.network} onChange={e => setForm({ ...form, network: e.target.value })} error={errors.network} autoFocus spellCheck={false} className="mono"
-              hint="Contoh: 192.0.2.0/24 atau 2001:db8::/32." />
+              hint="Example: 192.0.2.0/24 or 2001:db8::/32." />
             <SelectField label="Site" value={form.site_id} onChange={e => setForm({ ...form, site_id: e.target.value })}
-              placeholder={perm.global('inventory.write') ? 'Global (tanpa site)' : 'Pilih site'} options={siteOptions} />
+              placeholder={perm.global('inventory.write') ? 'Global (no site)' : 'Select a site'} options={siteOptions} />
           </>}
         <SelectField label="Status" value={form.status} onChange={e => setForm({ ...form, status: e.target.value as PrefixFormValues['status'] })} options={ipamStatusOptions} />
-        <SelectField label="Jenis jaringan" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })} error={errors.role} placeholder="Tidak ditentukan"
+        <SelectField label="Network type" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })} error={errors.role} placeholder="Not specified"
           options={networkTypes.some(t => t.value === form.role) || !form.role ? networkTypes : [...networkTypes, { value: form.role, label: form.role }]} />
-        <Field label="Deskripsi" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} error={errors.description} maxLength={200} />
+        <Field label="Description" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} error={errors.description} maxLength={200} />
         <FormError>{error}</FormError>
         <div className="form-actions">
-          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Menyimpan…' : prefix ? 'Simpan perubahan' : 'Buat prefix'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Batal</Button>
+          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : prefix ? 'Save changes' : 'Create prefix'}</Button>
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
         </div>
       </form>
     </DialogContent>
@@ -117,13 +117,13 @@ function DeletePrefixDialog({ prefix, onClose }: { prefix: Prefix; onClose: () =
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay">
       <DialogHeader>
-        <DialogTitle>Hapus prefix {prefix.network}</DialogTitle>
-        <DialogDescription>Prefix hanya dapat dihapus jika tidak punya prefix anak dan alamat. Tindakan ini tercatat di audit dan tidak dapat dibatalkan.</DialogDescription>
+        <DialogTitle>Delete prefix {prefix.network}</DialogTitle>
+        <DialogDescription>A prefix can be deleted only if it has no child prefixes or addresses. This action is audited and cannot be undone.</DialogDescription>
       </DialogHeader>
       <FormError>{error}</FormError>
       <div className="form-actions">
-        <Button variant="destructive" disabled={del.isPending} onClick={() => { setError(''); del.mutate() }}>{del.isPending ? 'Menghapus…' : 'Hapus prefix'}</Button>
-        <Button variant="ghost" onClick={onClose}>Batal</Button>
+        <Button variant="destructive" disabled={del.isPending} onClick={() => { setError(''); del.mutate() }}>{del.isPending ? 'Deleting…' : 'Delete prefix'}</Button>
+        <Button variant="ghost" onClick={onClose}>Cancel</Button>
       </div>
     </DialogContent>
   </Dialog>
@@ -143,19 +143,19 @@ function AllocateDialog({ prefix, onClose }: { prefix: Prefix; onClose: () => vo
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay">
       <DialogHeader>
-        <DialogTitle>Alokasikan alamat dari {prefix.network}</DialogTitle>
-        <DialogDescription>Mengambil alamat bebas terendah yang dapat dipakai. Tidak ada perubahan DNS, DHCP, atau routing.</DialogDescription>
+        <DialogTitle>Allocate an address from {prefix.network}</DialogTitle>
+        <DialogDescription>Allocates the lowest available usable address. Does not change DNS, DHCP, or routing.</DialogDescription>
       </DialogHeader>
       {result ? <>
-        <p className="form-success" role="status">Alamat dialokasikan: <strong className="mono">{result}</strong></p>
-        <div className="form-actions"><Button onClick={onClose}>Tutup</Button></div>
+        <p className="form-success" role="status">Address allocated: <strong className="mono">{result}</strong></p>
+        <div className="form-actions"><Button onClick={onClose}>Close</Button></div>
       </> : <form className="auth-form" noValidate onSubmit={e => { e.preventDefault(); setError(''); alloc.mutate() }}>
-        <Field label="Deskripsi" value={description} onChange={e => setDescription(e.target.value)} maxLength={200} autoFocus />
+        <Field label="Description" value={description} onChange={e => setDescription(e.target.value)} maxLength={200} autoFocus />
         <InterfaceBinder siteId={prefix.site_id ?? undefined} interfaceId={interfaceId} onChange={setInterfaceId} idPrefix="alloc" />
         <FormError>{error}</FormError>
         <div className="form-actions">
-          <Button type="submit" disabled={alloc.isPending}>{alloc.isPending ? 'Mengalokasikan…' : 'Alokasikan alamat'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Batal</Button>
+          <Button type="submit" disabled={alloc.isPending}>{alloc.isPending ? 'Allocating…' : 'Allocate address'}</Button>
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
         </div>
       </form>}
     </DialogContent>
@@ -182,24 +182,24 @@ export function PrefixesPage() {
 
   return <>
     <div className="page-header">
-      <div><h1>Jaringan IP</h1><p><span>Jaringan IPMI, Internet dan Lokal per site, dengan IP yang dipakai tiap perangkat.</span></p></div>
-      {perm.can('inventory.write') && <Button onClick={() => setDialog({ kind: 'create' })}>Tambah prefix</Button>}
+      <div><h1>IP Networks</h1><p><span>IPMI, Internet and Local networks per site, with the IPs used by each device.</span></p></div>
+      {perm.can('inventory.write') && <Button onClick={() => setDialog({ kind: 'create' })}>Add prefix</Button>}
     </div>
-    <Section title="Semua prefix" detail="Dikelompokkan per VRF. Prefix anak menjorok di bawah induknya.">
-      <form className="filter-bar" role="search" aria-label="Filter prefix" onSubmit={e => e.preventDefault()}>
-        <SelectField label="VRF" value={vrfId} onChange={e => setVrfId(e.target.value)} placeholder="Semua VRF" options={(vrfs.data ?? []).map(v => ({ value: v.id, label: v.name }))} />
-        <SelectField label="Keluarga IP" value={family} onChange={e => setFamily(e.target.value)} placeholder="IPv4 dan IPv6" options={[{ value: '4', label: 'IPv4' }, { value: '6', label: 'IPv6' }]} />
-        <SelectField label="Status" value={status} onChange={e => setStatus(e.target.value)} placeholder="Semua status" options={ipamStatusOptions} />
-        <Field label="Cari prefix atau deskripsi" type="search" value={text} onChange={e => setText(e.target.value)} maxLength={100} />
-        <Field label="Mengandung alamat IP" value={contains} onChange={e => setContains(e.target.value)} spellCheck={false} className="mono" placeholder="mis. 192.0.2.10" />
+    <Section title="All prefixes" detail="Grouped by VRF. Child prefixes are indented under their parent.">
+      <form className="filter-bar" role="search" aria-label="Filter prefixes" onSubmit={e => e.preventDefault()}>
+        <SelectField label="VRF" value={vrfId} onChange={e => setVrfId(e.target.value)} placeholder="All VRFs" options={(vrfs.data ?? []).map(v => ({ value: v.id, label: v.name }))} />
+        <SelectField label="IP family" value={family} onChange={e => setFamily(e.target.value)} placeholder="IPv4 and IPv6" options={[{ value: '4', label: 'IPv4' }, { value: '6', label: 'IPv6' }]} />
+        <SelectField label="Status" value={status} onChange={e => setStatus(e.target.value)} placeholder="All statuses" options={ipamStatusOptions} />
+        <Field label="Search prefix or description" type="search" value={text} onChange={e => setText(e.target.value)} maxLength={100} />
+        <Field label="Contains IP address" value={contains} onChange={e => setContains(e.target.value)} spellCheck={false} className="mono" placeholder="e.g. 192.0.2.10" />
       </form>
-      <QueryState query={list} what="prefix" isEmpty={!list.data?.length} emptyText="Tidak ada prefix yang cocok dengan filter ini.">
+      <QueryState query={list} what="prefixes" isEmpty={!list.data?.length} emptyText="No prefixes match your filters.">
         {groups.map(g => <div key={g.vrfId} className="vrf-group">
           <h3 className="vrf-title">VRF {g.vrfName}</h3>
-          <Table aria-label={`Prefix di VRF ${g.vrfName}`}>
+          <Table aria-label={`Prefixes in VRF ${g.vrfName}`}>
             <TableHeader><TableRow>
-              <TableHead>Prefix</TableHead><TableHead>VRF</TableHead><TableHead>Site</TableHead><TableHead>Status</TableHead><TableHead>Jenis</TableHead>
-              <TableHead>Alamat</TableHead><TableHead>IP</TableHead><TableHead className="cell-action">Aksi</TableHead>
+              <TableHead>Prefix</TableHead><TableHead>VRF</TableHead><TableHead>Site</TableHead><TableHead>Status</TableHead><TableHead>Type</TableHead>
+              <TableHead>Addresses</TableHead><TableHead>IP</TableHead><TableHead className="cell-action">Actions</TableHead>
             </TableRow></TableHeader>
             <TableBody>{g.rows.map(({ prefix: p, depth }) => <Fragment key={p.id}>
               <TableRow>
@@ -210,12 +210,12 @@ export function PrefixesPage() {
                 <TableCell><Status tone={ipamStatusTone[p.status]}>{ipamStatusLabel[p.status]}</Status></TableCell>
                 <TableCell>{networkTypeLabel(p.role)}</TableCell>
                 <TableCell>{p.address_count}</TableCell>
-                <TableCell><Button size="sm" variant="ghost" aria-expanded={open === p.id} aria-label={`Lihat IP ${p.network}`} onClick={() => setOpen(open === p.id ? null : p.id)}>
-                  {open === p.id ? 'Sembunyikan' : 'Lihat IP'}</Button></TableCell>
+                <TableCell><Button size="sm" variant="ghost" aria-expanded={open === p.id} aria-label={`View IPs ${p.network}`} onClick={() => setOpen(open === p.id ? null : p.id)}>
+                  {open === p.id ? 'Hide' : 'View IPs'}</Button></TableCell>
                 <TableCell className="cell-action nowrap">{writable(p) && <>
-                  {p.child_count === 0 && p.status === 'active' && <Button size="sm" variant="outline" aria-label={`Alokasikan alamat dari ${p.network}`} onClick={() => setDialog({ kind: 'allocate', prefix: p })}>Alokasikan alamat</Button>}
-                  <Button size="sm" variant="ghost" aria-label={`Ubah prefix ${p.network}`} onClick={() => setDialog({ kind: 'edit', prefix: p })}>Ubah</Button>
-                  <Button size="sm" variant="ghost" aria-label={`Hapus prefix ${p.network}`} onClick={() => setDialog({ kind: 'delete', prefix: p })}>Hapus</Button>
+                  {p.child_count === 0 && p.status === 'active' && <Button size="sm" variant="outline" aria-label={`Allocate an address from ${p.network}`} onClick={() => setDialog({ kind: 'allocate', prefix: p })}>Allocate address</Button>}
+                  <Button size="sm" variant="ghost" aria-label={`Edit prefix ${p.network}`} onClick={() => setDialog({ kind: 'edit', prefix: p })}>Edit</Button>
+                  <Button size="sm" variant="ghost" aria-label={`Delete prefix ${p.network}`} onClick={() => setDialog({ kind: 'delete', prefix: p })}>Delete</Button>
                 </>}</TableCell>
               </TableRow>
               {open === p.id && <TableRow><TableCell colSpan={8} className="wrap util-cell"><Utilization prefix={p} /><PrefixAddresses prefix={p} writable={writable(p)} /></TableCell></TableRow>}
