@@ -92,6 +92,28 @@ describe('overview leads with ampere per rack (ADR-0014)', () => {
   })
 })
 
+describe('current by rack sits under the chart and stays short', () => {
+  const many = Array.from({ length: 12 }, (_, i) => ({ ...group({ id: `k${i}`, name: `R${String(i + 1).padStart(2, '0')}`, amps: 20 - i, amps_fresh: 1, total: 1 }), site_id: 's1', rated_current_a: null }))
+  const power = { total: group({ amps: 10.7, amps_fresh: 3, total: 7 }), sites: [], racks: many, devices: null }
+
+  it('places the rack table after the current-over-time chart', async () => {
+    renderOverview(power)
+    const table = await screen.findByRole('table', { name: 'Current by rack' })
+    const chart = screen.getByRole('heading', { name: 'Current over time' })
+    expect(chart.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('shows only the 8 racks with the highest current and says how many exist', async () => {
+    renderOverview(power)
+    const table = await screen.findByRole('table', { name: 'Current by rack' })
+    const rows = within(table).getAllByRole('row').slice(1)
+    expect(rows).toHaveLength(8)
+    expect(rows[0]).toHaveTextContent('R01')
+    expect(rows[7]).toHaveTextContent('R08')
+    expect(screen.getByText('Showing the 8 racks with the highest current, of 12.')).toBeInTheDocument()
+  })
+})
+
 describe('ampere over time on the overview (ADR-0014 amendment)', () => {
   const power = { total: group({ amps: 10.7, amps_fresh: 3, total: 7 }), sites: [], racks: [r2, r1, r3], devices: null }
   const history = { ...noHistory, buckets: [

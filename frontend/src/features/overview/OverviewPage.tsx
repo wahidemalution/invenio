@@ -134,8 +134,8 @@ export function OverviewPage() {
     </Card>
     <div className="dashboard-grid">
       <div className="dashboard-stack">
-        {monitor && <RackAmps siteId={site} />}
         {monitor && <AmpsHistory key={chosen} siteId={site} />}
+        {monitor && <RackAmps siteId={site} />}
         {monitor && <Section title="Active alerts" detail="Open and acknowledged incidents" to="/monitoring/alerts" action="All alerts">
           <QueryState query={alerts} what="alerts" isEmpty={alerts.data?.items.length === 0} emptyText="No active alerts.">
             {alerts.data && <AlertTable items={alerts.data.items} onOpen={id => void navigate(`/monitoring/alerts?alert=${id}`)} />}

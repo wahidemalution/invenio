@@ -759,3 +759,4 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
 }
 .split-editor .field { align-content: start; }
 .split-editor .vlan-pick { max-height: none; overflow: visible; }
+.table-note { font-size: .8125rem; color: var(--muted-foreground); margin: 10px 0 0; }
