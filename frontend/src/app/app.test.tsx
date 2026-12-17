@@ -62,23 +62,24 @@ describe('app shell', () => {
     }
   })
 
-  it('shows only the screens the owner uses, in order (ADR-0014)', async () => {
+  it('shows only the screens the owner uses, in order (ADR-0014, monitoring restored)', async () => {
     mockFetch({ '/health/ready': { status: 200, body: ready }, '/api/v1/meta': { status: 200, body: meta } })
     renderAt('/overview')
     const nav = await screen.findByRole('navigation', { name: 'Navigasi utama' })
     expect(within(nav).getAllByRole('link').map(a => a.textContent)).toEqual([
-      'Ikhtisar', 'Rack', 'Perangkat', 'Jaringan IP', 'Alert', 'Site & Ruangan', 'Tipe Perangkat',
+      'Ikhtisar', 'Rack', 'Perangkat', 'Jaringan IP', 'Alert', 'Kesehatan', 'Daya & Termal',
+      'Laporan Energi', 'Event Log', 'Site & Ruangan', 'Tipe Perangkat',
       'Akun saya', 'Pengguna', 'Audit', 'Collector & Kredensial', 'Sistem'
     ])
-    for (const label of ['Koneksi', 'Alamat IP', 'VLAN & VRF', 'Kesehatan', 'Daya & Termal', 'Laporan Energi', 'Event Log', 'Pemeliharaan']) {
+    for (const label of ['Koneksi', 'Alamat IP', 'VLAN & VRF', 'Pemeliharaan']) {
       expect(within(nav).queryByRole('link', { name: label })).not.toBeInTheDocument()
     }
   })
 
   it('keeps hidden screens reachable by URL with their title', async () => {
     mockFetch({})
-    renderAt('/monitoring/energy')
-    expect(await screen.findByRole('heading', { level: 1, name: 'Laporan Energi' })).toBeInTheDocument()
+    renderAt('/infrastructure/connections')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Koneksi' })).toBeInTheDocument()
   })
 
   it('lists only screens that exist, and no power control (ADR-0012)', async () => {

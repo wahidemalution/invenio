@@ -386,6 +386,12 @@ The owner wants a simple record: devices per rack, issues and measured ampere pe
 
 Known limit: R630/R620/R720/R730 report no current over Redfish, so rack totals count only servers that do, and say how many.
 
+### Monitoring menu restored (2026-12-17, ADR-0014 amendment)
+
+The owner asked for the monitoring screens back. Kesehatan, Daya & Termal,
+Laporan Energi and Event Log are in the Monitoring menu again; the overview
+stays ampere-first. Test: `src/app/app.test.tsx` menu order (RED, then GREEN).
+
 ## Next
 
 The owner allowed reading one R640 (2026-12-14) and adds it with `scripts/canary-add-server.py`. The stack for it is up and empty: `scripts/canary.sh`, https://localhost:9445. The R640 is being read since 2026-12-14 09:43 UTC; comparing its values with the iDRAC page and the 24 hours are open.

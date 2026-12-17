@@ -53,3 +53,11 @@ Option 2.
   server.
 - `device_id` and `interface_id` on one address must name the same device; the
   database enforces it.
+
+## Amendment (2026-12-17)
+
+After using the demo, the owner asked for the monitoring screens back in the
+menu. Kesehatan, Daya & Termal, Laporan Energi and Event Log are visible again
+under Monitoring. The overview stays ampere-first: the fleet power chart lives
+on Daya & Termal, not on the overview. Koneksi, Alamat IP, VLAN & VRF and
+Pemeliharaan stay hidden.

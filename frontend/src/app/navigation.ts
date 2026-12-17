@@ -41,10 +41,10 @@ export const navigation: NavGroup[] = [
   ] },
   { label: 'Monitoring', items: [
     { label: 'Alert', to: '/monitoring/alerts', icon: Bell, milestone: 'M6', summary: 'Antrean alert, pengakuan, dan riwayat resolusi.' },
-    { label: 'Kesehatan', to: '/monitoring/health', icon: HeartPulse, milestone: 'M5', summary: 'Kesehatan komponen dari Redfish, dipisahkan dari status data basi.', hidden: true },
-    { label: 'Daya & Termal', to: '/monitoring/power', icon: Zap, milestone: 'M6', summary: 'Riwayat daya dan suhu dengan cakupan; celah data tidak diisi.', hidden: true },
-    { label: 'Laporan Energi', to: '/monitoring/energy', icon: ChartColumn, milestone: 'M6', summary: 'Pemakaian listrik per rack: harian, mingguan, bulanan, tahunan.', hidden: true },
-    { label: 'Event Log', to: '/monitoring/events', icon: ScrollText, milestone: 'M5', summary: 'Log event perangkat keras dari BMC.', hidden: true }
+    { label: 'Kesehatan', to: '/monitoring/health', icon: HeartPulse, milestone: 'M5', summary: 'Kesehatan komponen dari Redfish, dipisahkan dari status data basi.' },
+    { label: 'Daya & Termal', to: '/monitoring/power', icon: Zap, milestone: 'M6', summary: 'Riwayat daya dan suhu dengan cakupan; celah data tidak diisi.' },
+    { label: 'Laporan Energi', to: '/monitoring/energy', icon: ChartColumn, milestone: 'M6', summary: 'Pemakaian listrik per rack: harian, mingguan, bulanan, tahunan.' },
+    { label: 'Event Log', to: '/monitoring/events', icon: ScrollText, milestone: 'M5', summary: 'Log event perangkat keras dari BMC.' }
   ] },
   { label: 'Operasi', items: [
     { label: 'Pemeliharaan', to: '/operations/maintenance', icon: Wrench, milestone: 'M6', summary: 'Jendela pemeliharaan dan supresi notifikasi.', hidden: true }
