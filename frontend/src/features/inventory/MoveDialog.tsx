@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError, type Device } from '@/api/client'
 import { Button } from '@/components/ui/button'
@@ -6,8 +6,12 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { SelectField, TextAreaField } from '@/components/form/Controls'
 import { Field, FormError } from '@/components/form/Field'
 import { errorText } from '@/features/auth/messages'
+import { EditorNotice, EditorPreview, PreviewCard, SplitEditor } from '@/components/editor/SplitEditor'
+import { changed } from '@/components/editor/changed'
+import { Fact, Facts } from '@/components/layout/Facts'
 import { conflictText, parseConflicts } from './conflicts'
-import { unitRange } from './elevation'
+import { faceWords, unitRange, type Numbering } from './elevation'
+import { placementSummary, RackFace } from './previews'
 import { validatePlacement, type FieldErrors, type PlacementFormValues } from './forms'
 import { fetchAll } from './shared'
 
@@ -40,9 +44,12 @@ function invalidateAll(client: ReturnType<typeof useQueryClient>) {
 export function MoveDialog({ device, rackId = '', onClose }: { device: Device; rackId?: string; onClose: () => void }) {
   const client = useQueryClient()
   const moving = device.placement !== null
-  const [form, setForm] = useState<PlacementFormValues>({
+  const formId = useId()
+  const [initial] = useState<PlacementFormValues>(() => ({
     rack_id: device.placement?.rack_id ?? rackId, start_u: '', face: device.type_depth === 'full' ? 'full' : (device.placement?.face ?? 'full'), reason: ''
-  })
+  }))
+  const [form, setForm] = useState<PlacementFormValues>(initial)
+  const elevation = useQuery({ queryKey: ['elevation', form.rack_id], queryFn: () => api.elevation(form.rack_id), enabled: !!form.rack_id })
   const [error, setError] = useState('')
   const racks = useQuery({
     queryKey: ['racks', 'site', device.site_id],
@@ -78,27 +85,47 @@ export function MoveDialog({ device, rackId = '', onClose }: { device: Device; r
   const set = (k: 'start_u' | 'reason') => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm({ ...form, [k]: e.target.value })
   const title = moving ? `Move ${device.name}` : `Install ${device.name} in rack`
 
-  let previewBlock
-  if (!check.ok) previewBlock = <p className="preview-note" role="status">Select a rack and enter the start U to preview conflicts.</p>
-  else if (!settled || preview.isPending || preview.isFetching) previewBlock = <p className="preview-note" role="status">Checking position…</p>
-  else if (preview.isError) previewBlock = <div className="preview-note preview-bad" role="alert">
-    <strong>{errorText(preview.error)}</strong>
-    <Conflicts error={preview.error} />
-  </div>
-  else previewBlock = <p className="preview-note preview-ok" role="status">
-    Preview: no conflicts. {moving ? 'The device will be moved' : 'The device will be installed'} at {unitRange(debounced!.start_u, device.type_height_u)}. No changes have been saved.
-  </p>
+  let notice
+  if (!check.ok) notice = <EditorNotice title="Choose a rack and enter the start U to check placement." />
+  else if (!settled || preview.isPending || preview.isFetching) notice = <EditorNotice title="Checking placement…" />
+  else if (preview.isError) notice = <EditorNotice tone="error" title={errorText(preview.error)}><Conflicts error={preview.error} /></EditorNotice>
+  else notice = <EditorNotice tone="ok" title={`Preview: no conflicts. ${moving ? 'The device will be moved' : 'The device will be installed'} at ${unitRange(debounced!.start_u, device.type_height_u)}.`}>
+    The server checked this position. No changes have been saved.
+  </EditorNotice>
 
-  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-    <DialogContent className="overlay">
-      <DialogHeader>
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>
-          Device height: {device.type_height_u} U, depth: {device.type_depth === 'full' ? 'full' : 'half'}.
-          {moving && device.placement && ` Current position: rack ${device.placement.rack_code}, ${unitRange(device.placement.start_u, device.placement.height_u)}.`}
-        </DialogDescription>
-      </DialogHeader>
-      <form className="auth-form" onSubmit={submit} noValidate>
+  const startU = check.ok ? check.value.start_u : null
+  const state = !check.ok ? null : previewOk ? 'ok' as const : settled && preview.isError ? 'conflict' as const : 'checking' as const
+  const lane = form.face === 'rear' ? 'rear' as const : 'front' as const
+  const target = elevation.data?.rack
+  let drawing
+  if (!form.rack_id) drawing = <p className="hw-caption">Select a destination rack to see its units.</p>
+  else if (elevation.isPending) drawing = <p className="hw-caption">Loading the rack…</p>
+  else if (elevation.isError || !target) drawing = <p className="hw-caption">The rack drawing could not be loaded. The placement check below still comes from the server.</p>
+  else drawing = <>
+    <RackFace rack={{ height_u: target.height_u, numbering: target.numbering as Numbering, code: target.code }}
+      placements={elevation.data.placements.filter(p => p.device_id !== device.id)} reservations={elevation.data.reservations} lane={lane}
+      proposal={startU !== null && state ? { startU, heightU: device.type_height_u, face: form.face, state, label: state === 'conflict' ? 'Conflict' : 'Proposed' } : null}
+      label={`Rack ${target.code}, ${lane} face${startU !== null ? `, proposed ${unitRange(startU, device.type_height_u)}` : ''}`} />
+    <p className="hw-caption">{lane === 'front' ? 'Front' : 'Rear'} face. Dashed outline: the requested position, not yet saved.</p>
+  </>
+
+  return <SplitEditor
+    title={title}
+    description={`Device height: ${device.type_height_u} U, depth: ${device.type_depth === 'full' ? 'full' : 'half'}.${moving && device.placement ? ` Current position: rack ${device.placement.rack_code}, ${unitRange(device.placement.start_u, device.placement.height_u)}.` : ''}`}
+    formId={formId} busy={commit.isPending} canSubmit={previewOk} dirty={changed(initial, form)} onClose={onClose}
+    submitLabel={moving ? 'Confirm move' : 'Confirm installation'}
+    footerNote="The server checks the position again when you confirm."
+    preview={<EditorPreview state="Proposed placement, not saved">
+      <PreviewCard visual={drawing} title={device.name} subtitle={`${device.manufacturer_name} ${device.type_model}`}>
+        <Facts label="Placement preview">
+          <Fact label="Current position">{device.placement ? placementSummary(device.placement) : 'Not installed'}</Fact>
+          <Fact label="Proposed position">{target && startU !== null ? `${target.code}, ${unitRange(startU, device.type_height_u)}, ${faceWords(form.face)}` : '—'}</Fact>
+        </Facts>
+        {notice}
+      </PreviewCard>
+    </EditorPreview>}>
+    <form id={formId} onSubmit={submit} noValidate>
+      <div className="editor-fields">
         <SelectField label="Destination rack" value={form.rack_id} onChange={e => setForm({ ...form, rack_id: e.target.value })}
           placeholder={racks.isPending ? 'Loading racks…' : 'Select rack'} error={errors.rack_id}
           options={(racks.data ?? []).map(r => ({ value: r.id, label: `${r.code} · ${r.name} (${r.height_u} U)` }))} />
@@ -109,15 +136,10 @@ export function MoveDialog({ device, rackId = '', onClose }: { device: Device; r
             hint="Full-depth devices occupy both rack faces." />
         </div>
         <TextAreaField label="Reason" value={form.reason} onChange={set('reason')} error={errors.reason} hint="Saved in the placement history." />
-        {previewBlock}
         <FormError>{error}</FormError>
-        <div className="form-actions">
-          <Button type="submit" disabled={commit.isPending || !previewOk}>{commit.isPending ? 'Saving…' : moving ? 'Confirm move' : 'Confirm installation'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-        </div>
-      </form>
-    </DialogContent>
-  </Dialog>
+      </div>
+    </form>
+  </SplitEditor>
 }
 
 export function ReleaseDialog({ device, onClose }: { device: Device; onClose: () => void }) {

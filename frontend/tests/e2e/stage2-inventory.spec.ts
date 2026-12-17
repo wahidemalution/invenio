@@ -154,6 +154,7 @@ test('an overlapping placement is rejected with a visible conflict', async () =>
   await expect(alert).toContainText('U6')
   await expect(dialog.getByRole('button', { name: 'Confirm installation' })).toBeDisabled()
   await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await dialog.getByRole('button', { name: 'Discard changes' }).click()
   await expect(page.getByText('Not installed in a rack.')).toBeVisible()
 })
 
@@ -162,6 +163,7 @@ test('move preview shows the result and changes nothing until confirmed', async 
   const dialog = await startPlacement('Move device', '9')
   await expect(dialog.getByText(/The device will be moved at U9 to U10/)).toBeVisible()
   await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await dialog.getByRole('button', { name: 'Discard changes' }).click()
   await expect(page.getByRole('link', { name: RACK })).toBeVisible()
   await expect(page.getByText('U5 to U6').first()).toBeVisible()
 
