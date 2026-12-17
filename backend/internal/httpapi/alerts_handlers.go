@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"invenio/backend/internal/alerts"
 	"invenio/backend/internal/auth"
 	"invenio/backend/internal/store"
 )
@@ -103,7 +104,7 @@ func (a *api) listAlerts(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		out.Items = append(out.Items, alertDTO{ID: m.ID.String(), Rule: m.Rule, SiteID: m.SiteID, DeviceID: m.DeviceID, DeviceName: m.DeviceName,
-			Scope: m.Scope, Severity: m.Severity, Status: m.Status, Title: m.Title, OpenedAt: m.OpenedAt, LastSeenAt: m.LastSeenAt,
+			Scope: m.Scope, Severity: m.Severity, Status: m.Status, Title: alerts.DisplayTitle(m.Rule, m.Title), OpenedAt: m.OpenedAt, LastSeenAt: m.LastSeenAt,
 			AcknowledgedAt: m.AcknowledgedAt, ResolvedAt: m.ResolvedAt, Resolution: m.Resolution, SuppressedBy: m.SuppressedBy})
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -144,12 +145,23 @@ func (a *api) writeAlert(w http.ResponseWriter, r *http.Request, m store.GetAler
 		return
 	}
 	out := alertDetailDTO{alertDTO: alertDTO{ID: m.ID.String(), Rule: m.Rule, SiteID: m.SiteID, DeviceID: m.DeviceID, DeviceName: m.DeviceName,
-		Scope: m.Scope, Severity: m.Severity, Status: m.Status, Title: m.Title, OpenedAt: m.OpenedAt, LastSeenAt: m.LastSeenAt,
+		Scope: m.Scope, Severity: m.Severity, Status: m.Status, Title: alerts.DisplayTitle(m.Rule, m.Title), OpenedAt: m.OpenedAt, LastSeenAt: m.LastSeenAt,
 		AcknowledgedAt: m.AcknowledgedAt, ResolvedAt: m.ResolvedAt, Resolution: m.Resolution, SuppressedBy: m.SuppressedBy},
 		Evidence: m.Evidence, LastObservedAt: m.LastObservedAt, AcknowledgedBy: m.AcknowledgedByName, ResolvedBy: m.ResolvedByName,
 		ResolveReason: m.ResolveReason, History: []alertHistoryDTO{}}
+	// Reasons the worker wrote before ADR-0015 are shown in English; a
+	// person's reason is never touched.
+	if m.ResolveReason != nil && m.Resolution != nil && *m.Resolution == "auto" {
+		en := alerts.DisplayAutoReason(*m.ResolveReason)
+		out.ResolveReason = &en
+	}
 	for _, h := range hist {
-		out.History = append(out.History, alertHistoryDTO{At: h.At, Kind: h.Kind, Actor: h.Actor, Note: h.Note})
+		note := h.Note
+		if note != nil && h.Kind == "resolved" && h.Actor == nil {
+			en := alerts.DisplayAutoReason(*note)
+			note = &en
+		}
+		out.History = append(out.History, alertHistoryDTO{At: h.At, Kind: h.Kind, Actor: h.Actor, Note: note})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

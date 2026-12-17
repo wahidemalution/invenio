@@ -163,7 +163,7 @@ func TestNotificationOutbox(t *testing.T) {
 	h.eval(e)
 	run(ch)
 	run(ch)
-	if len(ch.sent) != 1 || !strings.Contains(ch.sent[0], "KRITIS: Backup terlambat") || !strings.Contains(ch.sent[0], "https://dcim.example/monitoring/alerts") {
+	if len(ch.sent) != 1 || !strings.Contains(ch.sent[0], "CRITICAL: Backup overdue") || !strings.Contains(ch.sent[0], "https://dcim.example/monitoring/alerts") {
 		t.Fatalf("sent %q", ch.sent)
 	}
 	// Recovery is sent once too.
@@ -172,7 +172,7 @@ func TestNotificationOutbox(t *testing.T) {
 		h.eval(e)
 		run(ch)
 	}
-	if len(ch.sent) != 2 || !strings.Contains(ch.sent[1], "SELESAI: Backup terlambat") {
+	if len(ch.sent) != 2 || !strings.Contains(ch.sent[1], "RESOLVED: Backup overdue") {
 		t.Fatalf("sent %q", ch.sent)
 	}
 
@@ -199,7 +199,7 @@ func TestNotificationOutbox(t *testing.T) {
 	ch.err = nil
 	h.sql(`UPDATE notify_outbox SET next_attempt_at = now() WHERE status = 'pending'`)
 	run(ch)
-	if len(ch.sent) != 3 || !strings.Contains(ch.sent[2], "Ruang disk database hampir habis") {
+	if len(ch.sent) != 3 || !strings.Contains(ch.sent[2], "Critically low disk space: database") {
 		t.Fatalf("sent %q", ch.sent)
 	}
 	// Switched off again: its alert ends, nothing waits.
@@ -227,6 +227,7 @@ func TestNotificationsWaitForMaintenance(t *testing.T) {
 	var win string
 	must(t, h.admin.QueryRow(h.ctx, `INSERT INTO maintenance_windows (site_id, starts_at, ends_at, reason, created_by)
 		SELECT s.id, now() - interval '1 hour', now() + interval '1 hour', 'uji', u.id FROM sites s, users u LIMIT 1 RETURNING id`).Scan(&win))
+	// Stored before ADR-0015, so its title is still Indonesian; it is sent in English.
 	h.sql(`INSERT INTO alerts (rule, site_id, severity, title) SELECT 'component_critical', site_id, 'critical', 'Komponen kritis: uji' FROM maintenance_windows WHERE id = $1`, win)
 	h.eval(e)
 	must(t, n.RunOnce(h.ctx))
@@ -236,7 +237,7 @@ func TestNotificationsWaitForMaintenance(t *testing.T) {
 	h.sql(`UPDATE maintenance_windows SET ended_early_at = now() WHERE id = $1`, win)
 	h.eval(e)
 	must(t, n.RunOnce(h.ctx))
-	if len(ch.sent) != 1 || !strings.Contains(ch.sent[0], "Komponen kritis: uji") {
+	if len(ch.sent) != 1 || !strings.Contains(ch.sent[0], "CRITICAL: Critical component: uji") {
 		t.Fatalf("after maintenance: %q", ch.sent)
 	}
 }

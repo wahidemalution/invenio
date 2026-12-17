@@ -356,20 +356,29 @@ func (a *api) getEnergyReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var buf bytes.Buffer
-	if err := xlsx.Write(&buf, "Energi", []int{12, 24, 10, 12, 28, 14, 14, 20, 9, 14, 11, 10}, energySheet(out, scope, now)); err != nil {
+	if err := xlsx.Write(&buf, energySheetName, []int{12, 24, 10, 12, 28, 14, 14, 20, 9, 18, 11, 12}, energySheet(out, scope, now)); err != nil {
 		a.internal(w, r, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="energi-%s-%s_%s_%s.xlsx"`, group, period, out.From, out.To))
+	w.Header().Set("Content-Disposition", `attachment; filename="`+energyFileName(group, period, out.From, out.To)+`"`)
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(buf.Bytes())
+}
+
+// energySheetName is the worksheet of the Excel energy report.
+const energySheetName = "Energy"
+
+// energyFileName names the downloaded report; group and period are
+// validated codes and the dates are ISO days, so the name needs no quoting.
+func energyFileName(group, period, from, to string) string {
+	return fmt.Sprintf("energy-%s-%s_%s_%s.xlsx", group, period, from, to)
 }
 
 // reportScope names what a file covers, so it can be read without the screen.
 func (a *api) reportScope(ctx context.Context, sc auth.Scope, site, rack *uuid.UUID) (string, error) {
 	allowed := func(id uuid.UUID) bool { return sc.All || slices.Contains(sc.Sites, id) }
-	const none = "Tidak ditemukan"
+	const none = "Not found"
 	if rack != nil {
 		rk, err := a.d.Auth.Queries().GetRackSummary(ctx, *rack)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !allowed(rk.SiteID)) {
@@ -388,39 +397,39 @@ func (a *api) reportScope(ctx context.Context, sc auth.Scope, site, rack *uuid.U
 		}
 		return "Site " + s.Code + " · " + s.Name, err
 	}
-	return "Semua site yang dapat diakses pembuat laporan", nil
+	return "All sites accessible to the report creator", nil
 }
 
-// energySheet lays the report out for reading; labels are Indonesian (ADR-0002).
+// energySheet lays the report out for reading; labels are English (ADR-0015).
 func energySheet(rep energyReportDTO, scope string, now time.Time) [][]any {
 	groups := map[string]string{"site": "Site", "rack": "Rack", "device": "Server"}
-	periods := map[string]string{"day": "Harian", "week": "Mingguan", "month": "Bulanan", "year": "Tahunan"}
+	periods := map[string]string{"day": "Daily", "week": "Weekly", "month": "Monthly", "year": "Yearly"}
 	rows := [][]any{
-		{xlsx.Bold("Laporan energi server")},
-		{"Rentang", rep.From + " sampai " + rep.To},
-		{"Cakupan data", scope},
-		{"Periode", periods[rep.Period]},
-		{"Dibuat", now.Format("2006-01-02 15:04 MST")},
-		{"Perkiraan dari pembacaan BMC server. Bukan angka meteran listrik; switch, storage, PDU, dan pendingin tidak termasuk."},
+		{xlsx.Bold("Server energy report")},
+		{"Date range", rep.From + " to " + rep.To},
+		{"Data scope", scope},
+		{"Period", periods[rep.Period]},
+		{"Generated at", now.Format("2006-01-02 15:04 MST")},
+		{"Estimated from server BMC readings, not utility meter readings. Switches, storage, PDUs, and cooling are excluded."},
 		{},
-		{xlsx.Bold("Mulai"), xlsx.Bold("Sampai"), xlsx.Bold("Site"), xlsx.Bold("Ruangan"), xlsx.Bold(groups[rep.Group]), xlsx.Bold("Energi (kWh)"), xlsx.Bold("Puncak (W)"), xlsx.Bold("Waktu puncak"),
-			xlsx.Bold("Server"), xlsx.Bold("Server terbaca"), xlsx.Bold("Cakupan"), xlsx.Bold("Status")},
+		{xlsx.Bold("Start"), xlsx.Bold("End"), xlsx.Bold("Site"), xlsx.Bold("Room"), xlsx.Bold(groups[rep.Group]), xlsx.Bold("Energy (kWh)"), xlsx.Bold("Peak (W)"), xlsx.Bold("Peak time"),
+			xlsx.Bold("Servers"), xlsx.Bold("Servers reporting"), xlsx.Bold("Coverage"), xlsx.Bold("Status")},
 	}
 	var total float64
 	read := false
 	for _, x := range rep.Rows {
-		name, at, status, room := x.Name, "", "Selesai", ""
+		name, at, status, room := x.Name, "", "Completed", ""
 		if x.RoomCode != nil {
 			room = *x.RoomCode
 		}
 		if x.ID == nil {
-			name = "Di luar rack"
+			name = "Outside rack"
 		}
 		if x.PeakAt != nil {
 			at = x.PeakAt.In(now.Location()).Format("2006-01-02 15:04 MST")
 		}
 		if x.InProgress {
-			status = "Berjalan"
+			status = "In progress"
 		}
 		if x.KWh != nil {
 			total, read = total+*x.KWh, true

@@ -15,7 +15,7 @@ func (e *env) openAlert(site, ep, rule, scope, severity string) string {
 	e.t.Helper()
 	var id string
 	err := e.admin.QueryRow(e.t.Context(), `INSERT INTO alerts (rule, site_id, endpoint_id, device_id, scope, severity, title, evidence)
-		SELECT $1, $2::uuid, e.id, e.device_id, $3, $4, 'Komponen kritis', '{"slot":"DIMM_A1"}' FROM bmc_endpoints e WHERE e.id = $5::uuid
+		SELECT $1, $2::uuid, e.id, e.device_id, $3, $4, 'Critical component', '{"slot":"DIMM_A1"}' FROM bmc_endpoints e WHERE e.id = $5::uuid
 		RETURNING id`, rule, site, scope, severity, ep).Scan(&id)
 	if err != nil {
 		e.t.Fatal(err)
@@ -67,6 +67,57 @@ func TestAlertAckResolvePermissions(t *testing.T) {
 	}
 }
 
+// Alerts the worker stored before ADR-0015 are shown in English without
+// rewriting them; a person's text and unknown titles stay as written.
+func TestLegacyAlertTextShownInEnglish(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	l := e.bmcLab(admin, "ALLG")
+	_, ep := e.monitoredDevice(admin, l, "srv-gudang", "192.0.2.74")
+	comp := e.openAlert(l.site, ep, "component_critical", "memory:DIMM_A2", "critical")
+	e.exec(`UPDATE alerts SET title = 'Komponen kritis: srv-gudang DIMM_A2' WHERE id = $1`, comp)
+	var auto, manual, custom string
+	must := func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(e.admin.QueryRow(t.Context(), `INSERT INTO alerts (rule, site_id, endpoint_id, device_id, scope, severity, title, status, resolved_at, resolution, resolve_reason)
+		SELECT 'bmc_unreachable', $1::uuid, e.id, e.device_id, '', 'critical', 'BMC tidak menjawab: srv-gudang', 'resolved', now(), 'auto', 'Pemantauan BMC dihentikan'
+		FROM bmc_endpoints e WHERE e.id = $2::uuid RETURNING id`, l.site, ep).Scan(&auto))
+	e.exec(`INSERT INTO alert_history (alert_id, kind, note) VALUES ($1, 'opened', NULL), ($1, 'resolved', 'Pemantauan BMC dihentikan')`, auto)
+	must(e.admin.QueryRow(t.Context(), `INSERT INTO alerts (rule, severity, title, status, resolved_at, resolution, resolve_reason)
+		VALUES ('backup_overdue', 'critical', 'Backup terlambat', 'resolved', now(), 'manual', 'Pemantauan BMC dihentikan') RETURNING id`).Scan(&manual))
+	must(e.admin.QueryRow(t.Context(), `INSERT INTO alerts (rule, severity, title) VALUES ('poll_lag', 'warning', 'Judul lama yang lain') RETURNING id`).Scan(&custom))
+
+	titles := map[string]any{}
+	for _, x := range items(t, admin.do("GET", "/alerts?status=all", nil)) {
+		titles[x["id"].(string)] = x["title"]
+	}
+	for id, want := range map[string]string{comp: "Critical component: srv-gudang DIMM_A2", auto: "BMC unreachable: srv-gudang",
+		manual: "Backup overdue", custom: "Judul lama yang lain"} {
+		if titles[id] != want {
+			t.Errorf("list title of %s = %v, want %s", id, titles[id], want)
+		}
+	}
+	r := admin.do("GET", "/alerts/"+auto, nil)
+	hist := r.body["history"].([]any)
+	if r.body["title"] != "BMC unreachable: srv-gudang" || r.body["resolve_reason"] != "BMC monitoring stopped" ||
+		hist[1].(map[string]any)["note"] != "BMC monitoring stopped" {
+		t.Fatalf("auto-resolved legacy alert: %s", r.raw)
+	}
+	// A person's reason is never translated, even when it matches.
+	if r := admin.do("GET", "/alerts/"+manual, nil); r.body["resolve_reason"] != "Pemantauan BMC dihentikan" {
+		t.Fatalf("manual reason: %s", r.raw)
+	}
+	// Nothing is rewritten in the database.
+	var stored, reason string
+	must(e.admin.QueryRow(t.Context(), `SELECT title, resolve_reason FROM alerts WHERE id = $1`, auto).Scan(&stored, &reason))
+	if stored != "BMC tidak menjawab: srv-gudang" || reason != "Pemantauan BMC dihentikan" {
+		t.Fatalf("stored row changed: %q %q", stored, reason)
+	}
+}
+
 func TestAlertSiteIsolation(t *testing.T) {
 	e := setup(t)
 	admin := e.bootstrap()
@@ -77,7 +128,7 @@ func TestAlertSiteIsolation(t *testing.T) {
 	_, epB := e.monitoredDevice(admin, b, "srv-ib", "198.51.100.72")
 	idA := e.openAlert(a.site, epA, "component_critical", "memory:DIMM_A1", "critical")
 	e.openAlert(b.site, epB, "component_critical", "memory:DIMM_A1", "critical")
-	e.exec(`INSERT INTO alerts (rule, severity, title) VALUES ('collector_offline', 'critical', 'Collector tidak aktif')`)
+	e.exec(`INSERT INTO alerts (rule, severity, title) VALUES ('collector_offline', 'critical', 'Collector offline')`)
 	noc := e.mkUser(admin, "noc.ib", "noc_operator", &b.site)
 	r := noc.do("GET", "/alerts", nil)
 	got := items(t, r)

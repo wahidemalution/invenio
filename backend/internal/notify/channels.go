@@ -150,7 +150,7 @@ func (e *Email) Target() string {
 	if len(e.to) == 1 {
 		return e.to[0].Address
 	}
-	return fmt.Sprintf("%s dan %d lainnya", e.to[0].Address, len(e.to)-1)
+	return fmt.Sprintf("%s and %d more", e.to[0].Address, len(e.to)-1)
 }
 
 func (e *Email) Send(ctx context.Context, m Message) error {

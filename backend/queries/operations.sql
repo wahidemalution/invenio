@@ -70,9 +70,9 @@ UPDATE notify_outbox SET status = 'cancelled', finished_at = now() WHERE channel
 -- A channel that was switched off will never report a success.
 -- name: ResolveDisabledChannelAlerts :execrows
 WITH done AS (
-  UPDATE alerts SET status = 'resolved', resolved_at = now(), resolution = 'auto', resolve_reason = 'Kanal notifikasi dimatikan', updated_at = now()
+  UPDATE alerts SET status = 'resolved', resolved_at = now(), resolution = 'auto', resolve_reason = 'Notification channel disabled', updated_at = now()
   WHERE rule = 'notify_failed' AND scope = sqlc.arg(channel)::text AND status <> 'resolved' RETURNING id)
-INSERT INTO alert_history (alert_id, kind, note) SELECT id, 'resolved', 'Kanal notifikasi dimatikan' FROM done;
+INSERT INTO alert_history (alert_id, kind, note) SELECT id, 'resolved', 'Notification channel disabled' FROM done;
 
 -- name: PruneNotifications :exec
 DELETE FROM notify_outbox o WHERE o.status <> 'pending' AND o.finished_at < now() - interval '90 days'

@@ -448,7 +448,7 @@ func TestUnmonitoredEndpointClosesAlerts(t *testing.T) {
 	var status string
 	var reason *string
 	must(t, h.admin.QueryRow(h.ctx, `SELECT status, resolve_reason FROM alerts WHERE rule = 'component_critical'`).Scan(&status, &reason))
-	if status != "resolved" || reason == nil || *reason != "Pemantauan BMC dihentikan" {
+	if status != "resolved" || reason == nil || *reason != "BMC monitoring stopped" {
 		t.Fatalf("status %s reason %v", status, reason)
 	}
 }

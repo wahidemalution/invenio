@@ -23,14 +23,14 @@ var jkt = time.FixedZone("WIB", 7*3600)
 func TestFormatGroupsAndCaps(t *testing.T) {
 	at := time.Date(2026, 12, 14, 6, 20, 0, 0, time.UTC)
 	m := Format([]Item{
-		{Kind: "opened", Severity: "critical", Title: "Komponen kritis: db-01\nBcc: x@example.com", Site: "JKT1", At: at},
-		{Kind: "opened", Severity: "warning", Title: "Backup terlambat", At: at},
-		{Kind: "resolved", Severity: "critical", Title: "BMC tidak menjawab: app-01", Site: "JKT1", At: at},
+		{Kind: "opened", Severity: "critical", Title: "Critical component: db-01\nBcc: x@example.com", Site: "JKT1", At: at},
+		{Kind: "opened", Severity: "warning", Title: "Backup overdue", At: at},
+		{Kind: "resolved", Severity: "critical", Title: "BMC unreachable: app-01", Site: "JKT1", At: at},
 	}, "https://dcim.example/", jkt)
-	want := "[DCIM] 2 alert baru, 1 selesai\n\n" +
-		"KRITIS: Komponen kritis: db-01 Bcc: x＠example.com (JKT1), 14/12/2026 13:20\n" +
-		"PERINGATAN: Backup terlambat, 14/12/2026 13:20\n" +
-		"SELESAI: BMC tidak menjawab: app-01 (JKT1), 14/12/2026 13:20\n\n" +
+	want := "[DCIM] 2 new alerts, 1 resolved alert\n\n" +
+		"CRITICAL: Critical component: db-01 Bcc: x＠example.com (JKT1), 14/12/2026 13:20\n" +
+		"WARNING: Backup overdue, 14/12/2026 13:20\n" +
+		"RESOLVED: BMC unreachable: app-01 (JKT1), 14/12/2026 13:20\n\n" +
 		"https://dcim.example/monitoring/alerts"
 	if m.Text != want {
 		t.Errorf("text:\n%s\nwant:\n%s", m.Text, want)
@@ -43,8 +43,56 @@ func TestFormatGroupsAndCaps(t *testing.T) {
 		many = append(many, Item{Kind: "opened", Severity: "warning", Title: strings.Repeat("x", 300), Site: strings.Repeat("s", 60), At: at})
 	}
 	m = Format(many, "https://dcim.example", jkt)
-	if len([]rune(m.Text)) > 4096 || !strings.Contains(m.Text, "dan 480 lainnya") || !strings.Contains(m.Subject, "500 alert baru") {
+	if len([]rune(m.Text)) > 4096 || !strings.Contains(m.Text, "and 480 more") || !strings.Contains(m.Subject, "500 new alerts") {
 		t.Errorf("capped message: %d characters, subject %q", len([]rune(m.Text)), m.Subject)
+	}
+}
+
+func TestFormatPlurals(t *testing.T) {
+	at := time.Date(2026, 12, 14, 6, 20, 0, 0, time.UTC)
+	for _, c := range []struct {
+		items   []Item
+		subject string
+	}{
+		{[]Item{{Kind: "opened", Severity: "warning", Title: "a", At: at}}, "[DCIM] 1 new alert"},
+		{[]Item{{Kind: "resolved", Severity: "warning", Title: "a", At: at}}, "[DCIM] 1 resolved alert"},
+		{[]Item{{Kind: "resolved", Title: "a", At: at}, {Kind: "resolved", Title: "b", At: at}}, "[DCIM] 2 resolved alerts"},
+		{[]Item{{Kind: "opened", Severity: "critical", Title: "a", At: at}, {Kind: "resolved", Title: "b", At: at}}, "[DCIM] 1 new alert, 1 resolved alert"},
+	} {
+		if m := Format(c.items, "", jkt); m.Subject != c.subject || !strings.HasPrefix(m.Text, c.subject+"\n\n") {
+			t.Errorf("subject %q, want %q", m.Subject, c.subject)
+		}
+	}
+	var many []Item
+	for range maxLines + 1 {
+		many = append(many, Item{Kind: "opened", Severity: "warning", Title: "a", At: at})
+	}
+	if m := Format(many, "", jkt); !strings.HasSuffix(m.Text, "\nand 1 more") {
+		t.Errorf("one more: %q", m.Text)
+	}
+	m := Format([]Item{{Kind: "test", At: at}}, "https://dcim.example", jkt)
+	if m.Subject != "[DCIM] Test message" || m.Text != "[DCIM] Test message: DCIM notification delivered successfully." {
+		t.Errorf("test message %+v", m)
+	}
+}
+
+// An alert stored before ADR-0015 is sent with its title in English; an
+// unknown title and an Indonesian device name stay as they are.
+func TestFormatLegacyTitles(t *testing.T) {
+	at := time.Date(2026, 12, 14, 6, 20, 0, 0, time.UTC)
+	m := Format([]Item{
+		{Kind: "opened", Severity: "critical", Title: "Komponen kritis: server-gudang DIMM_A2", Site: "JKT1", At: at},
+		{Kind: "opened", Severity: "warning", Title: "Backup terlambat", At: at},
+		{Kind: "opened", Severity: "warning", Title: "Ruang disk database menipis", At: at},
+		{Kind: "resolved", Severity: "critical", Title: "Judul buatan sendiri", At: at},
+	}, "", jkt)
+	want := "[DCIM] 3 new alerts, 1 resolved alert\n\n" +
+		"CRITICAL: Critical component: server-gudang DIMM_A2 (JKT1), 14/12/2026 13:20\n" +
+		"WARNING: Backup overdue, 14/12/2026 13:20\n" +
+		"WARNING: Low disk space: database, 14/12/2026 13:20\n" +
+		"RESOLVED: Judul buatan sendiri, 14/12/2026 13:20"
+	if m.Text != want {
+		t.Errorf("text:\n%s\nwant:\n%s", m.Text, want)
 	}
 }
 
@@ -189,14 +237,17 @@ func TestEmail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Send(context.Background(), Message{Subject: "[DCIM] 1 alert baru", Text: "baris satu\nsuhu 41 °C"}); err != nil {
+	if got := e.Target(); got != "noc@example.com and 1 more" {
+		t.Errorf("target %q", got)
+	}
+	if err := e.Send(context.Background(), Message{Subject: "[DCIM] 1 new alert", Text: "line one\ninlet 41 °C"}); err != nil {
 		t.Fatal(err)
 	}
 	session := strings.Join(*log, "\n")
 	if i, j := strings.Index(session, "STARTTLS"), strings.Index(session, "AUTH"); i < 0 || j < i {
 		t.Errorf("credentials before TLS:\n%s", session)
 	}
-	for _, want := range []string{"Subject: [DCIM] 1 alert baru\r\n", "baris satu\r\n", "suhu 41 =C2=B0C"} {
+	for _, want := range []string{"Subject: [DCIM] 1 new alert\r\n", "line one\r\n", "inlet 41 =C2=B0C"} {
 		if !strings.Contains(*data, want) {
 			t.Errorf("message misses %q:\n%s", want, *data)
 		}

@@ -14,7 +14,7 @@ func TestWrite(t *testing.T) {
 	var buf bytes.Buffer
 	v := 1.5
 	rows := [][]any{{Bold("Judul")}, {"=1+1 <&>", 3, v, &v, (*float64)(nil), Percent(0.5), Date(time.Date(2026, 12, 1, 23, 0, 0, 0, time.UTC))}}
-	if err := Write(&buf, "Energi", []int{10}, rows); err != nil {
+	if err := Write(&buf, "Energy", []int{10}, rows); err != nil {
 		t.Fatal(err)
 	}
 	z, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))

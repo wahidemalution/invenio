@@ -37,7 +37,7 @@ for n in $hosts; do
   pins+="$n=$(tr -d '\n' <"$mock/198.51.100.$n.pin"),"
 done
 
-printf 'FAKE_PASSWORD_demo_0\n' | docker compose exec -T api /usr/local/bin/dcim admin bootstrap -username "$DEMO_USER" -display "Akun Demo"
+printf 'FAKE_PASSWORD_demo_0\n' | docker compose exec -T api /usr/local/bin/dcim admin bootstrap -username "$DEMO_USER" -display "Demo Account"
 docker run --rm --network invenio-dcim-demo_backend --cpus 1 --memory 256m --read-only -u "$(id -u):$(id -g)" \
   -e ORIGIN="$APP_PUBLIC_URL" -e DEMO_USER="$DEMO_USER" -e DEMO_PASSWORD="$DEMO_PASSWORD" -e PINS="$pins" \
   -v "$PWD/scripts/demo-seed.mjs:/seed.mjs:ro" node:24.21.0-bookworm-slim node /seed.mjs

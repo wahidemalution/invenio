@@ -42,15 +42,15 @@ func (e *AlertEvaluator) platformConditions(ctx context.Context, q *store.Querie
 		ev["error_code"] = in.LastError
 	}
 	overdue := now.Sub(since) > backupMaxAge
-	sev, title := "warning", "Backup terakhir gagal"
+	sev, title := "warning", "Last backup failed"
 	if overdue {
-		sev, title = "critical", "Backup terlambat"
+		sev, title = "critical", "Backup overdue"
 	}
 	add(global("backup_overdue", "", sev, title, overdue || in.LastResult == "failed", ev))
 
-	sev, title = "warning", "Partisi data besok belum dibuat"
+	sev, title = "warning", "Tomorrow's data partition is not ready"
 	if !in.TodayOk {
-		sev, title = "critical", "Partisi data hari ini tidak ada"
+		sev, title = "critical", "Today's data partition is missing"
 	}
 	add(global("partition_missing", "", sev, title, !in.TodayOk || !in.TomorrowOk, map[string]any{}))
 
@@ -61,7 +61,7 @@ func (e *AlertEvaluator) platformConditions(ctx context.Context, q *store.Querie
 			ev["oldest_day"] = in.OldestPartition.Time.Format("2006-01-02")
 			late = in.OldestPartition.Time.Before(now.Truncate(24*time.Hour).AddDate(0, 0, -e.opt.RawRetentionDays-retentionSlack))
 		}
-		add(global("retention_stalled", "", "warning", "Pembersihan data lama tertunda", late, ev))
+		add(global("retention_stalled", "", "warning", "Old data cleanup delayed", late, ev))
 	}
 
 	vols, err := q.StorageStatus(ctx)
@@ -70,11 +70,11 @@ func (e *AlertEvaluator) platformConditions(ctx context.Context, q *store.Querie
 	}
 	for _, v := range vols {
 		free := float64(v.FreeBytes) / float64(v.TotalBytes)
-		c := global("storage_low", v.Volume, "warning", "Ruang disk "+v.Volume+" menipis", free < storageWarnFree,
+		c := global("storage_low", v.Volume, "warning", "Low disk space: "+v.Volume, free < storageWarnFree,
 			map[string]any{"volume": v.Volume, "free_bytes": v.FreeBytes, "total_bytes": v.TotalBytes, "observed_at": v.CheckedAt})
 		c.ObservedAt = v.CheckedAt
 		if free < storageCritFree {
-			c.Severity, c.Title = "critical", "Ruang disk "+v.Volume+" hampir habis"
+			c.Severity, c.Title = "critical", "Critically low disk space: "+v.Volume
 		}
 		// Between the limits, or not measured lately: no conclusion.
 		if (free >= storageWarnFree && free < storageClearFree) || now.Sub(v.CheckedAt) > storageStale {
@@ -96,7 +96,7 @@ func (e *AlertEvaluator) platformConditions(ctx context.Context, q *store.Querie
 		if bad && ch.LastError != nil {
 			ev["error_code"] = *ch.LastError
 		}
-		add(global("notify_failed", ch.Channel, "warning", "Notifikasi "+ch.Channel+" gagal dikirim", bad, ev))
+		add(global("notify_failed", ch.Channel, "warning", "Notification delivery failed: "+ch.Channel, bad, ev))
 	}
 	return nil
 }

@@ -19,7 +19,7 @@ MODEL = ("Dell", "PowerEdge R640", 1)
 
 class ApiError(Exception):
     def __init__(self, status, code):
-        super().__init__(f"aplikasi menjawab {status} {code}")
+        super().__init__(f"the application answered {status} {code}")
         self.code = code
 
 
@@ -84,45 +84,45 @@ def certificate(host):
 def find_or_add(api, what, listing, match, path, body):
     for item in api.all(listing):
         if match(item):
-            print(f"  ada      {what}")
+            print(f"  exists   {what}")
             return item
     item = api.call("POST", path, body)
-    print(f"  dibuat   {what}")
+    print(f"  created  {what}")
     return item
 
 
 def main():
     if len(sys.argv) != 2:
-        sys.exit("Cara pakai: scripts/canary-add-server.py ALAMAT_IP_IDRAC")
+        sys.exit("Usage: scripts/canary-add-server.py IDRAC_IP_ADDRESS")
     try:
         host = str(ipaddress.IPv4Address(sys.argv[1]))
     except ValueError:
-        sys.exit("Alamat IP tidak dikenali. Contoh: 192.0.2.10")
+        sys.exit("Not a valid IP address. Example: 192.0.2.10")
     if not sys.stdin.isatty():
-        sys.exit("Jalankan di jendela terminal sendiri, karena perintah ini menanyakan password.")
+        sys.exit("Run this in a terminal of your own: it asks for passwords.")
 
-    print(f"Server asli yang akan dihubungi: iDRAC di {host}, hanya dibaca.")
-    if not yes(f"Apakah {host} benar iDRAC server {MODEL[1]} milikmu, dan boleh dibaca?"):
-        sys.exit("Dibatalkan. Tidak ada yang dihubungi.")
+    print(f"Real server to be contacted: iDRAC at {host}, read-only.")
+    if not yes(f"Is {host} the iDRAC of your own {MODEL[1]} server, and may it be read?"):
+        sys.exit("Cancelled. No server was contacted.")
     try:
         about, fingerprint, pin = certificate(host)
     except OSError as e:
-        sys.exit(f"iDRAC tidak bisa dihubungi dari komputer ini: {e}. Belum ada data yang dibuat.")
-    print(f"\nSertifikat yang ditunjukkan {host}:\n{about}")
-    print("Sidik jari SHA-256:\n" + "\n".join(re.findall(".{32}", fingerprint)))
-    print("Cocokkan dengan browser: buka iDRAC, klik gembok, buka detail sertifikat, lihat SHA-256 sertifikat.")
-    if not yes("Sama?"):
-        sys.exit("Dibatalkan. Belum ada data yang dibuat dan belum ada password yang dikirim.")
+        sys.exit(f"The iDRAC cannot be reached from this computer: {e}. No data was created.")
+    print(f"\nCertificate presented by {host}:\n{about}")
+    print("SHA-256 fingerprint:\n" + "\n".join(re.findall(".{32}", fingerprint)))
+    print("Compare it in a browser: open the iDRAC, click the padlock, open the certificate details and look at the SHA-256 fingerprint.")
+    if not yes("Does it match?"):
+        sys.exit("Cancelled. No data was created and no password was sent.")
 
-    print("\nMasuk ke aplikasi " + URL)
+    print("\nSign in to the application at " + URL)
     api = Api()
-    user = ask("Nama pengguna aplikasi", "admin")
-    api.call("POST", "/auth/login", {"username": user, "password": getpass.getpass("Password aplikasi (tidak terlihat): ")})
+    user = ask("Application username", "admin")
+    api.call("POST", "/auth/login", {"username": user, "password": getpass.getpass("Application password (hidden): ")})
     me = api.call("GET", "/auth/me")
     api.csrf = me["csrf_token"]
     try:
         if me["session"]["mfa_pending"]:
-            api.call("POST", "/auth/mfa/verify", {"code": ask("Kode autentikator")})
+            api.call("POST", "/auth/mfa/verify", {"code": ask("Authenticator code")})
             me = api.call("GET", "/auth/me")
             api.csrf = me["csrf_token"]
         add(api, me, host, pin)
@@ -133,43 +133,43 @@ def main():
 def add(api, me, host, pin):
     have = {p["permission"] for p in me["permissions"] if p["all_sites"]}
     if missing := {"inventory.write", "credentials.manage"} - have:
-        sys.exit(f"Akun ini belum punya izin {', '.join(sorted(missing))}. Berikan peran Inventory admin dan Security admin dulu.")
+        sys.exit(f"This account lacks the permissions {', '.join(sorted(missing))}. Grant it the Inventory admin and Security admin roles first.")
 
-    print("\nTekan Enter untuk memakai nilai di dalam kurung. Nama bisa diubah nanti, kode tidak.")
-    site_code = ask("Kode site", "DC1").upper()
-    rack_code = ask("Kode rack", "A01").upper()
-    name = ask("Nama server", "r640-01")
+    print("\nPress Enter to use the value in brackets. Names can be changed later, codes cannot.")
+    site_code = ask("Site code", "DC1").upper()
+    rack_code = ask("Rack code", "A01").upper()
+    name = ask("Server name", "r640-01")
     by = lambda key, value: lambda i: i[key].lower() == value.lower()
     site = find_or_add(api, f"site {site_code}", "/sites", by("code", site_code), "/sites", {"code": site_code, "name": f"Data Center {site_code}"})
     racks = [r for r in api.all(f"/racks?site_id={site['id']}") if r["code"].upper() == rack_code]
     if racks:
-        print(f"  ada      rack {rack_code}")
+        print(f"  exists   rack {rack_code}")
     else:
         rooms = api.all(f"/rooms?site_id={site['id']}")
-        room = rooms[0] if rooms else api.call("POST", "/rooms", {"site_id": site["id"], "code": "R1", "name": "Ruang Server"})
+        room = rooms[0] if rooms else api.call("POST", "/rooms", {"site_id": site["id"], "code": "R1", "name": "Server Room"})
         api.call("POST", "/racks", {"room_id": room["id"], "code": rack_code, "name": f"Rack {rack_code}", "height_u": 42})
-        print(f"  dibuat   rack {rack_code}, 42 U, di ruangan {room['code']}")
+        print(f"  created  rack {rack_code}, 42 U, in room {room['code']}")
     maker, model, height = MODEL
-    kind = find_or_add(api, f"tipe {maker} {model}", "/device-types", by("model", model), "/device-types",
+    kind = find_or_add(api, f"device type {maker} {model}", "/device-types", by("model", model), "/device-types",
                        {"manufacturer": maker, "model": model, "category": "server", "height_u": height})
-    device = find_or_add(api, f"perangkat {name}", f"/devices?site_id={site['id']}", by("name", name), "/devices",
+    device = find_or_add(api, f"device {name}", f"/devices?site_id={site['id']}", by("name", name), "/devices",
                          {"site_id": site["id"], "type_id": kind["id"], "name": name, "lifecycle": "active"})
     try:
         api.call("GET", f"/devices/{device['id']}/bmc")
-        sys.exit(f"{name} sudah punya BMC. Ubah lewat tab BMC di aplikasi.")
+        sys.exit(f"{name} already has a BMC. Change it on the BMC tab in the application.")
     except ApiError as e:
         if e.code != "bmc_not_configured":
             raise
-    find_or_add(api, f"izin jaringan {host}/32", "/bmc/management-cidrs", lambda c: c["site_id"] == site["id"] and c["cidr"] == f"{host}/32" and c["port"] == 443,
+    find_or_add(api, f"management network {host}/32", "/bmc/management-cidrs", lambda c: c["site_id"] == site["id"] and c["cidr"] == f"{host}/32" and c["port"] == 443,
                 "/bmc/management-cidrs", {"site_id": site["id"], "cidr": f"{host}/32", "description": f"iDRAC {name}"})
 
-    print("\nAkun iDRAC khusus aplikasi ini, dengan hak Read Only:")
+    print("\niDRAC account for this application only, with Read Only privilege:")
     login = ask("Username iDRAC")
-    secret = getpass.getpass("Password iDRAC (tidak terlihat): ")
+    secret = getpass.getpass("iDRAC password (hidden): ")
     if not login or not secret:
-        sys.exit("Kosong, jadi iDRAC belum didaftarkan. Jalankan lagi perintah ini; data di atas akan dipakai ulang.")
+        sys.exit("Empty, so the iDRAC was not registered. Run this command again; the data above will be reused.")
     api.call("POST", f"/devices/{device['id']}/bmc", {"host": host, "tls": {"mode": "pin", "pin_sha256": pin}, "credential": {"username": login, "password": secret}})
-    print("  menguji satu kali, paling lama 1 menit ...")
+    print("  testing once, for at most 1 minute …")
     for _ in range(60):
         ep = api.call("GET", f"/devices/{device['id']}/bmc")
         if ep["status"] in ("ready", "needs_review", "failed"):
@@ -177,18 +177,18 @@ def add(api, me, host, pin):
         time.sleep(1)
     page = f"{URL}/infrastructure/devices/{device['id']}"
     print({
-        "ready": "\nSIAP. Buka halaman ini, tab BMC, lalu klik Mulai pemantauan:",
-        "needs_review": "\nBERHASIL terhubung. Buka halaman ini, tab BMC, klik Tinjau identitas, pilih Pakai identitas dari BMC,\nlalu klik Mulai pemantauan:",
-        "failed": f"\nGAGAL: {ep['connectivity']}. Tidak dicoba ulang, supaya akun iDRAC tidak terkunci. Perbaiki di tab BMC:",
-    }.get(ep["status"], "\nUji belum selesai. Lihat hasilnya di tab BMC:") + f"\n{page}")
+        "ready": "\nREADY. Open this page, go to the BMC tab and click Start monitoring:",
+        "needs_review": "\nConnected successfully. Open this page, go to the BMC tab, select Review identity, Use BMC identity,\nthen Start monitoring:",
+        "failed": f"\nFAILED: {ep['connectivity']}. No retry was made to avoid locking the iDRAC account. Check the BMC tab:",
+    }.get(ep["status"], "\nThe test has not finished. See the result on the BMC tab:") + f"\n{page}")
 
 
 if __name__ == "__main__":
     try:
         main()
     except (KeyboardInterrupt, EOFError):
-        sys.exit("\nDibatalkan.")
+        sys.exit("\nCancelled.")
     except ApiError as e:
-        sys.exit(f"\nBerhenti: {e}.")
+        sys.exit(f"\nStopped: {e}.")
     except urllib.error.URLError as e:
-        sys.exit(f"\nAplikasi di {URL} tidak bisa dibuka: {e.reason}. Jalankan scripts/canary.sh dulu.")
+        sys.exit(f"\nCannot open the application at {URL}: {e.reason}. Run scripts/canary.sh first.")

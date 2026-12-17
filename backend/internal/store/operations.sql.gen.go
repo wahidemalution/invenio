@@ -376,9 +376,9 @@ func (q *Queries) RecordChannelSuccess(ctx context.Context, channel string) erro
 
 const resolveDisabledChannelAlerts = `-- name: ResolveDisabledChannelAlerts :execrows
 WITH done AS (
-  UPDATE alerts SET status = 'resolved', resolved_at = now(), resolution = 'auto', resolve_reason = 'Kanal notifikasi dimatikan', updated_at = now()
+  UPDATE alerts SET status = 'resolved', resolved_at = now(), resolution = 'auto', resolve_reason = 'Notification channel disabled', updated_at = now()
   WHERE rule = 'notify_failed' AND scope = $1::text AND status <> 'resolved' RETURNING id)
-INSERT INTO alert_history (alert_id, kind, note) SELECT id, 'resolved', 'Kanal notifikasi dimatikan' FROM done
+INSERT INTO alert_history (alert_id, kind, note) SELECT id, 'resolved', 'Notification channel disabled' FROM done
 `
 
 // A channel that was switched off will never report a success.

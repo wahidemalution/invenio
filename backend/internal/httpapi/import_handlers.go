@@ -238,6 +238,8 @@ func parseRow(n int, rec []string, index map[string]int) importRow {
 			bad(c.col, "validation_failed", "This column is required.")
 		}
 	}
+	// true/false is the documented form; ya/tidak stay accepted for files
+	// made before the English UI (ADR-0015).
 	switch v := strings.ToLower(cell("serial_verified")); v {
 	case "":
 	case "true", "1", "ya":

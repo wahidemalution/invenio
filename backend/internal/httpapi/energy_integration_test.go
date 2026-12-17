@@ -18,11 +18,16 @@ func (e *env) energyDay(dev, site string, rack any, day string, wh any, covered,
 
 func sheetText(t *testing.T, raw string) string {
 	t.Helper()
+	return zipPart(t, raw, "xl/worksheets/sheet1.xml")
+}
+
+func zipPart(t *testing.T, raw, name string) string {
+	t.Helper()
 	z, err := zip.NewReader(strings.NewReader(raw), int64(len(raw)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := z.Open("xl/worksheets/sheet1.xml")
+	f, err := z.Open(name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,6 +114,15 @@ func TestEnergyReport(t *testing.T) {
 		t.Fatalf("xlsx %d", x.status)
 	}
 	sheet := sheetText(t, x.raw)
+	// English labels (ADR-0015).
+	if wb := zipPart(t, x.raw, "xl/workbook.xml"); !strings.Contains(wb, `<sheet name="Energy"`) {
+		t.Fatalf("sheet name: %s", wb)
+	}
+	for _, want := range []string{">Server energy report</t>", ">Date range</t>", ">2026-12-01 to 2026-12-02</t>", ">Daily</t>", ">Servers reporting</t>", ">Energy (kWh)</t>"} {
+		if !strings.Contains(sheet, want) {
+			t.Fatalf("missing %s in %s", want, sheet)
+		}
+	}
 	rk := admin.do("GET", "/reports/energy?group=device&period=day&from=2026-12-01&to=2026-12-02&format=xlsx&rack_id="+a.rack, nil)
 	if sh := sheetText(t, rk.raw); !strings.Contains(sh, ">Rack A01 · DH1 · ENA</t>") {
 		t.Fatalf("the file must say which rack it covers: %s", sh)

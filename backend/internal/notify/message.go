@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"invenio/backend/internal/alerts"
 )
 
 // maxLines keeps one message below the 4096 characters Telegram accepts.
@@ -31,10 +33,10 @@ type Message struct {
 	Text    string
 }
 
-// Format groups items into one Indonesian message.
+// Format groups items into one English message (ADR-0015).
 func Format(items []Item, publicURL string, loc *time.Location) Message {
 	if len(items) == 1 && items[0].Kind == "test" {
-		return Message{Subject: "[DCIM] Pesan uji", Text: "[DCIM] Pesan uji: notifikasi dari DCIM sudah sampai."}
+		return Message{Subject: "[DCIM] Test message", Text: "[DCIM] Test message: DCIM notification delivered successfully."}
 	}
 	var opened, resolved int
 	var lines []string
@@ -42,13 +44,13 @@ func Format(items []Item, publicURL string, loc *time.Location) Message {
 		if it.Kind == "test" {
 			continue
 		}
-		label := "PERINGATAN"
+		label := "WARNING"
 		switch {
 		case it.Kind == "resolved":
-			label = "SELESAI"
+			label = "RESOLVED"
 			resolved++
 		case it.Severity == "critical":
-			label = "KRITIS"
+			label = "CRITICAL"
 			opened++
 		default:
 			opened++
@@ -60,24 +62,34 @@ func Format(items []Item, publicURL string, loc *time.Location) Message {
 		if it.Site != "" {
 			site = " (" + oneLine(it.Site, 40) + ")"
 		}
-		lines = append(lines, fmt.Sprintf("%s: %s%s, %s", label, oneLine(it.Title, maxTitle), site, it.At.In(loc).Format("02/01/2006 15:04")))
+		// An alert stored before ADR-0015 may still carry its Indonesian title.
+		title := alerts.DisplayTitle("", it.Title)
+		lines = append(lines, fmt.Sprintf("%s: %s%s, %s", label, oneLine(title, maxTitle), site, it.At.In(loc).Format("02/01/2006 15:04")))
 	}
 	var parts []string
 	if opened > 0 {
-		parts = append(parts, fmt.Sprintf("%d alert baru", opened))
+		parts = append(parts, plural(opened, "new alert", "new alerts"))
 	}
 	if resolved > 0 {
-		parts = append(parts, fmt.Sprintf("%d selesai", resolved))
+		parts = append(parts, plural(resolved, "resolved alert", "resolved alerts"))
 	}
 	subject := "[DCIM] " + strings.Join(parts, ", ")
 	if more := opened + resolved - len(lines); more > 0 {
-		lines = append(lines, fmt.Sprintf("dan %d lainnya", more))
+		lines = append(lines, fmt.Sprintf("and %d more", more))
 	}
 	text := subject + "\n\n" + strings.Join(lines, "\n")
 	if publicURL != "" {
 		text += "\n\n" + strings.TrimRight(publicURL, "/") + "/monitoring/alerts"
 	}
 	return Message{Subject: subject, Text: text}
+}
+
+// plural writes "1 new alert" or "2 new alerts".
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
 }
 
 // oneLine makes a name safe inside a chat message: no new lines, no hidden

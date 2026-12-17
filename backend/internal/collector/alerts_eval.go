@@ -109,7 +109,7 @@ func clip(s string, n int) string {
 // closeUnmonitored ends alerts of BMCs an operator stopped monitoring or
 // removed: no observation will ever resolve them.
 func (e *AlertEvaluator) closeUnmonitored(ctx context.Context, q *store.Queries) error {
-	reason := "Pemantauan BMC dihentikan"
+	reason := "BMC monitoring stopped"
 	ids, err := q.ResolveUnmonitoredAlerts(ctx, reason)
 	if err != nil {
 		return err
@@ -184,7 +184,7 @@ func (e *AlertEvaluator) conditions(ctx context.Context, q *store.Queries) ([]al
 		return nil, err
 	}
 	collectorDown := ci.Monitored > 0 && now.Sub(ci.LastCollectorSeen) > time.Duration(set.CollectorOfflineS)*time.Second
-	c := alerts.Condition{Key: alerts.Key{Rule: "collector_offline"}, Severity: "critical", Title: "Collector tidak aktif",
+	c := alerts.Condition{Key: alerts.Key{Rule: "collector_offline"}, Severity: "critical", Title: "Collector offline",
 		ObservedAt: now, Evidence: map[string]any{"monitored_endpoints": ci.Monitored}}
 	if collectorDown {
 		c.State = alerts.Bad
@@ -196,7 +196,7 @@ func (e *AlertEvaluator) conditions(ctx context.Context, q *store.Queries) ([]al
 	}
 	add(c)
 	lag := now.Sub(ci.OldestDue)
-	c = alerts.Condition{Key: alerts.Key{Rule: "poll_lag"}, Severity: "warning", Title: "Polling tertunda", ObservedAt: now,
+	c = alerts.Condition{Key: alerts.Key{Rule: "poll_lag"}, Severity: "warning", Title: "Polling delayed", ObservedAt: now,
 		Evidence: map[string]any{"lag_seconds": int(lag.Seconds())}}
 	switch {
 	case collectorDown:
@@ -238,8 +238,8 @@ func (e *AlertEvaluator) conditions(ctx context.Context, q *store.Queries) ([]al
 			attempt = *r.LastAttemptAt
 		}
 		for _, x := range []struct{ rule, conn, title string }{
-			{"bmc_auth_failed", "auth_failed", "Kredensial BMC ditolak"},
-			{"bmc_tls_failed", "tls_failed", "Sertifikat BMC tidak cocok"},
+			{"bmc_auth_failed", "auth_failed", "BMC credentials rejected"},
+			{"bmc_tls_failed", "tls_failed", "BMC certificate mismatch"},
 		} {
 			c := base(x.rule, "critical", x.title+": "+r.DeviceName)
 			if conn == x.conn {
@@ -249,7 +249,7 @@ func (e *AlertEvaluator) conditions(ctx context.Context, q *store.Queries) ([]al
 			}
 			add(c)
 		}
-		c := base("bmc_unreachable", "critical", "BMC tidak menjawab: "+r.DeviceName)
+		c := base("bmc_unreachable", "critical", "BMC unreachable: "+r.DeviceName)
 		c.Evidence["consecutive_failures"] = r.Failures
 		switch {
 		case collectorDown:
@@ -259,7 +259,7 @@ func (e *AlertEvaluator) conditions(ctx context.Context, q *store.Queries) ([]al
 			c = healthyAt(c)
 		}
 		add(c)
-		c = base("data_stale", "warning", "Data basi: "+r.DeviceName)
+		c = base("data_stale", "warning", "Stale data: "+r.DeviceName)
 		if r.LastSuccessAt != nil {
 			c.Evidence["last_success_at"] = *r.LastSuccessAt
 		}
@@ -305,9 +305,9 @@ func (e *AlertEvaluator) conditions(ctx context.Context, q *store.Queries) ([]al
 			at = *r.GroupSuccessAt
 		}
 		retired := r.RetiredAt != nil
-		crit := mk("component_critical", "critical", "Komponen kritis")
-		warn := mk("component_warning", "warning", "Komponen peringatan")
-		miss := mk("component_missing", "warning", "Komponen diduga hilang")
+		crit := mk("component_critical", "critical", "Critical component")
+		warn := mk("component_warning", "warning", "Component warning")
+		miss := mk("component_missing", "warning", "Component suspected missing")
 		if fresh {
 			crit.ObservedAt, warn.ObservedAt, miss.ObservedAt = at, at, at
 			switch {
@@ -376,7 +376,7 @@ func (e *AlertEvaluator) inletCondition(add func(alerts.Condition), rows []store
 	}
 	c := alerts.Condition{Key: alerts.Key{Rule: "inlet_temperature", EndpointID: ptr(r0.EndpointID), Scope: r0.Scope},
 		SiteID: ptr(r0.SiteID), DeviceID: ptr(r0.DeviceID), Severity: "warning",
-		Title: fmt.Sprintf("Suhu inlet tinggi: %s", r0.DeviceName),
+		Title: fmt.Sprintf("High inlet temperature: %s", r0.DeviceName),
 		Evidence: map[string]any{"device": r0.DeviceName, "sensor": r0.Scope, "source": r0.SourcePath, "values_c": vals,
 			"warn_c": set.InletWarnC, "crit_c": set.InletCritC}}
 	if len(vals) == 0 {
