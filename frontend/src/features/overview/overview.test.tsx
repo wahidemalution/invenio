@@ -110,7 +110,8 @@ describe('current by rack sits under the chart and stays short', () => {
     expect(rows).toHaveLength(8)
     expect(rows[0]).toHaveTextContent('R01')
     expect(rows[7]).toHaveTextContent('R08')
-    expect(screen.getByText('Showing the 8 racks with the highest current, of 12.')).toBeInTheDocument()
+    const foot = screen.getByText('Top 8 of 12 racks by current').closest('.table-foot')!
+    expect(within(foot as HTMLElement).getByRole('link', { name: 'View all 12 racks' })).toHaveAttribute('href', '/infrastructure/racks')
   })
 })
 

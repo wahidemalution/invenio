@@ -31,7 +31,10 @@ export function RackAmps({ siteId }: { siteId?: string }) {
           <TableCell>{r.open_alerts > 0 ? <Status tone="critical">{r.open_alerts} {r.open_alerts === 1 ? 'issue' : 'issues'}</Status> : <Status tone="healthy">None</Status>}</TableCell>
         </TableRow>)}</TableBody>
       </Table></div>
-      {racks.length > SHOWN && <p className="table-note">Showing the {SHOWN} racks with the highest current, of {racks.length}.</p>}
+      {racks.length > SHOWN && <div className="table-foot">
+        <span>Top {SHOWN} of {racks.length} racks by current</span>
+        <Link className="device-link" to="/infrastructure/racks">View all {racks.length} racks</Link>
+      </div>}
     </QueryState>
   </Section>
 }

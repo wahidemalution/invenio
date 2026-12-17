@@ -759,4 +759,5 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
 }
 .split-editor .field { align-content: start; }
 .split-editor .vlan-pick { max-height: none; overflow: visible; }
-.table-note { font-size: .8125rem; color: var(--muted-foreground); margin: 10px 0 0; }
+.table-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 12px 15px; border-top: 1px solid var(--border); font-size: .8125rem; color: var(--muted-foreground); }
+.table-foot a { color: var(--foreground); font-weight: 550; min-height: 24px; display: inline-flex; align-items: center; }
