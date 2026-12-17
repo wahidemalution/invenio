@@ -427,6 +427,39 @@ from 100%. Tests: `TestRackCurrentLimit`, `TestSitePowerCoverage` limit
 assertions, `forms.test.ts`, `power.test.tsx`, `overview.test.tsx`,
 `pages.test.tsx` (each RED, then GREEN).
 
+### English user interface (2026-12-17, ADR-0015)
+
+The app is English only, following the owner's handoff
+(`redesign-advice/invenio-english-translation-handoff.md`). ADR-0015 replaces
+ADR-0002's UI language; AGENTS.md says so. What changed:
+
+- Frontend: every screen, dialog, error message (`auth/messages.ts`, values
+  only), accessible name and chart text, hidden screens included. `lang="en"`,
+  numbers and dates in en-GB ("19.08 A", "1 Dec 2026"); the time zone stays
+  and prints as "GMT+7". Real singular/plural ("1 of 1 server reporting").
+  CSS selectors that named tables by their old labels follow the new ones.
+- Backend: collector alert titles and the automatic resolve reasons,
+  notifications ("2 new alerts, 1 resolved alert"), the Excel energy report
+  (sheet "Energy", file `energy-...xlsx`), the notification-channel resolve
+  text in `operations.sql` (sqlc regenerated). Alerts already stored in
+  Indonesian are shown in English on read by `alerts.DisplayTitle` (exact old
+  templates per rule; unknown text unchanged; the database is not rewritten).
+- Demo seed and `scripts/canary-add-server.py` prompts (not run).
+
+Indonesian left on purpose: user data (names, reasons, notes), raw BMC
+messages, the legacy template table in `backend/internal/alerts/legacy.go`,
+CSV import still accepting `ya`/`tidak`, the URL `/ganti-password`,
+`mockup/` and historical docs.
+
+Checks: `scripts/test.sh go-unit` and `go-integration` pass (new
+`TestLegacyAlertTextShownInEnglish`, legacy formatter unit tests, Excel sheet
+test); `web-unit` 278/278, build, 0 vulnerabilities; e2e 68/68 (first run 6
+failed: three locators matched two English names, fixed with `exact`; the
+logout test raced the logout request and now waits for it, which also made the
+two viewer tests run). Demo rebuilt; all 20 screens checked in a browser:
+English headings, no Indonesian app text, no horizontal overflow, no console
+errors.
+
 ## Next
 
 The owner allowed reading one R640 (2026-12-14) and adds it with `scripts/canary-add-server.py`. The stack for it is up and empty: `scripts/canary.sh`, https://localhost:9445. The R640 is being read since 2026-12-14 09:43 UTC; comparing its values with the iDRAC page and the 24 hours are open.

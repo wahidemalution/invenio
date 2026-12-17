@@ -27,15 +27,15 @@ test.afterAll(async () => { await page.close() })
 async function login(p: Page, user: string, pw: string) {
   await p.getByLabel('Username').fill(user)
   await p.getByLabel('Password', { exact: true }).fill(pw)
-  await p.getByRole('button', { name: 'Masuk' }).click()
+  await p.getByRole('button', { name: 'Sign in' }).click()
 }
 
 async function changePassword(p: Page, current: string, next: string) {
-  await expect(p.getByRole('heading', { name: 'Buat password baru' })).toBeVisible()
-  await p.getByLabel('Password saat ini').fill(current)
-  await p.getByLabel('Password baru', { exact: true }).fill(next)
-  await p.getByLabel('Ulangi password baru').fill(next)
-  await p.getByRole('button', { name: 'Simpan password' }).click()
+  await expect(p.getByRole('heading', { name: 'Set a new password' })).toBeVisible()
+  await p.getByLabel('Current password').fill(current)
+  await p.getByLabel('New password', { exact: true }).fill(next)
+  await p.getByLabel('Confirm new password').fill(next)
+  await p.getByRole('button', { name: 'Save password' }).click()
 }
 
 test('health endpoints and API errors are reachable through the proxy', async ({ request }) => {
@@ -53,18 +53,18 @@ test('health endpoints and API errors are reachable through the proxy', async ({
 test('signed-out deep link goes to login; wrong password gives a generic error', async () => {
   await page.goto('/infrastructure/racks')
   await expect(page).toHaveURL(/\/login\?next=%2Finfrastructure%2Fracks$/)
-  await expect(page.getByRole('heading', { name: 'Masuk ke workspace' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Sign in to your workspace' })).toBeVisible()
   await login(page, ADMIN, 'FAKE_PASSWORD_wrong_0')
-  await expect(page.getByRole('alert')).toContainText('Username atau password salah')
+  await expect(page.getByRole('alert')).toContainText('Incorrect username or password')
 })
 
 test('first login forces a password change, then opens the requested page', async () => {
   await login(page, ADMIN, TEMP)
   await expect(page).toHaveURL(/\/ganti-password$/)
   await changePassword(page, TEMP, ADMIN_PW)
-  await expect(page.getByRole('heading', { level: 1, name: 'Ikhtisar infrastruktur' })).toBeVisible()
-  const status = page.getByRole('table', { name: 'Status sistem' })
-  await expect(status.getByText('Terhubung')).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Infrastructure overview' })).toBeVisible()
+  const status = page.getByRole('table', { name: 'System status' })
+  await expect(status.getByText('Connected')).toBeVisible()
 })
 
 test('session cookie is HttpOnly, Secure and host-only', async () => {
@@ -88,41 +88,41 @@ test('mutation without CSRF token is rejected', async () => {
 
 test('admin creates a viewer and grants a global viewer role', async () => {
   await page.goto('/settings/users')
-  await expect(page.getByRole('heading', { level: 1, name: 'Pengguna' })).toBeVisible()
-  await page.getByRole('button', { name: 'Tambah pengguna' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Tambah pengguna' })
+  await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible()
+  await page.getByRole('button', { name: 'Add user' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add user' })
   await dialog.getByLabel('Username').fill('e2e.viewer')
-  await dialog.getByLabel('Nama tampilan').fill('Viewer E2E')
-  await dialog.getByLabel('Password sementara').fill(VIEWER_TEMP)
-  await dialog.getByRole('button', { name: 'Buat pengguna' }).click()
+  await dialog.getByLabel('Display name').fill('Viewer E2E')
+  await dialog.getByLabel('Temporary password').fill(VIEWER_TEMP)
+  await dialog.getByRole('button', { name: 'Create user' }).click()
   await expect(dialog).toBeHidden()
 
   await page.getByRole('link', { name: /Viewer E2E/ }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Viewer E2E' })).toBeVisible()
-  await expect(page.getByText('Belum ada peran.')).toBeVisible()
-  await page.getByLabel('Peran').selectOption('viewer')
-  await page.getByRole('button', { name: 'Berikan peran' }).click()
-  const grants = page.getByRole('table', { name: 'Peran pengguna' })
+  await expect(page.getByText('No roles assigned.')).toBeVisible()
+  await page.getByLabel('Role').selectOption('viewer')
+  await page.getByRole('button', { name: 'Grant role' }).click()
+  const grants = page.getByRole('table', { name: 'User roles' })
   await expect(grants.getByRole('cell', { name: 'Viewer', exact: true })).toBeVisible()
-  await expect(grants.getByRole('cell', { name: 'Semua site', exact: true })).toBeVisible()
+  await expect(grants.getByRole('cell', { name: 'All sites', exact: true })).toBeVisible()
 })
 
 test('audit shows the login failure, the user creation and the grant', async () => {
   await page.goto('/settings/audit')
-  const table = page.getByRole('table', { name: 'Jejak audit' })
-  await expect(table.getByRole('cell', { name: 'Buat pengguna', exact: true })).toBeVisible()
-  await expect(table.getByRole('cell', { name: 'Berikan peran', exact: true })).toBeVisible()
-  await expect(table.getByText('alasan: invalid_credentials')).toBeVisible()
+  const table = page.getByRole('table', { name: 'Audit trail' })
+  await expect(table.getByRole('cell', { name: 'User created', exact: true })).toBeVisible()
+  await expect(table.getByRole('cell', { name: 'Role granted', exact: true })).toBeVisible()
+  await expect(table.getByText('reason: invalid_credentials')).toBeVisible()
 })
 
 test('keyboard user reaches content via skip link; theme toggles', async () => {
   await page.goto('/overview')
-  await expect(page.getByRole('heading', { level: 1, name: 'Ikhtisar infrastruktur' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Infrastructure overview' })).toBeVisible()
   await page.keyboard.press('Tab')
-  await expect(page.getByRole('link', { name: 'Langsung ke konten' })).toBeFocused()
-  await page.getByRole('button', { name: /Gunakan tema/ }).click()
+  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused()
+  await page.getByRole('button', { name: /Switch to (dark|light) theme/ }).click()
   await expect(page.locator('html')).toHaveClass(/dark/)
-  await page.getByRole('button', { name: /Gunakan tema/ }).click()
+  await page.getByRole('button', { name: /Switch to (dark|light) theme/ }).click()
 })
 
 test('mobile layout has no horizontal overflow on overview, users and login', async ({ browser }) => {
@@ -132,14 +132,14 @@ test('mobile layout has no horizontal overflow on overview, users and login', as
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
   }
-  await page.getByRole('button', { name: 'Buka navigasi' }).click()
-  await expect(page.getByRole('dialog', { name: 'Navigasi' })).toBeVisible()
+  await page.getByRole('button', { name: 'Open navigation' }).click()
+  await expect(page.getByRole('dialog', { name: 'Navigation' })).toBeVisible()
   await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 1280, height: 800 })
 
   const anon = await browser.newPage({ viewport: { width: 375, height: 800 } })
   await anon.goto('/login')
-  await expect(anon.getByRole('heading', { name: 'Masuk ke workspace' })).toBeVisible()
+  await expect(anon.getByRole('heading', { name: 'Sign in to your workspace' })).toBeVisible()
   expect(await anon.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
   await anon.close()
 })
@@ -147,8 +147,12 @@ test('mobile layout has no horizontal overflow on overview, users and login', as
 test('logout ends the session server-side', async () => {
   await page.goto('/overview')
   await page.getByRole('button', { name: /Admin E2E/ }).click()
-  await page.getByRole('button', { name: 'Keluar' }).click()
+  const loggedOut = page.waitForResponse(r => r.url().endsWith('/api/v1/auth/logout') && r.request().method() === 'POST')
+  await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login$/)
+  // The app leaves the workspace before the logout request returns; wait for it
+  // so the next navigation really has no session.
+  expect((await loggedOut).ok()).toBe(true)
   await page.goto('/settings/users')
   await expect(page).toHaveURL(/\/login\?next=/)
 })
@@ -158,13 +162,13 @@ test('viewer sees only what the role allows', async ({ browser }) => {
   await v.goto('/login')
   await login(v, 'e2e.viewer', VIEWER_TEMP)
   await changePassword(v, VIEWER_TEMP, VIEWER_PW)
-  await expect(v.getByRole('heading', { level: 1, name: 'Ikhtisar infrastruktur' })).toBeVisible()
-  const nav = v.getByRole('navigation', { name: 'Navigasi utama' })
-  await expect(nav.getByRole('link', { name: 'Akun saya' })).toBeVisible()
-  await expect(nav.getByRole('link', { name: 'Pengguna' })).toHaveCount(0)
+  await expect(v.getByRole('heading', { level: 1, name: 'Infrastructure overview' })).toBeVisible()
+  const nav = v.getByRole('navigation', { name: 'Main navigation' })
+  await expect(nav.getByRole('link', { name: 'My Account' })).toBeVisible()
+  await expect(nav.getByRole('link', { name: 'Users' })).toHaveCount(0)
   await expect(nav.getByRole('link', { name: 'Audit' })).toHaveCount(0)
   await v.goto('/settings/users')
-  await expect(v.getByRole('heading', { name: 'Tidak ada izin' })).toBeVisible()
+  await expect(v.getByRole('heading', { name: 'Access denied' })).toBeVisible()
   const api = await v.request.get('/api/v1/users')
   expect(api.status()).toBe(403)
   await v.close()

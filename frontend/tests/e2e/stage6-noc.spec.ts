@@ -11,7 +11,7 @@ const PINS = Object.fromEntries((process.env.E2E_BMC_PINS ?? '').split(',').filt
 
 const run = Date.now().toString(36).toUpperCase().slice(-5)
 const NAME = `srv-noc-${run.toLowerCase()}`
-const TITLE = `Komponen kritis: ${NAME} DIMM_A2`
+const TITLE = `Critical component: ${NAME} DIMM_A2`
 const SHOTS = 'tests/shots'
 
 test.describe.configure({ mode: 'serial' })
@@ -30,7 +30,7 @@ async function call<T = Record<string, unknown>>(method: string, path: string, b
   expect(res.ok(), `${method} ${path}: ${res.status()} ${await res.text()}`).toBeTruthy()
   return (res.status() === 204 ? {} : await res.json()) as T
 }
-const alerts = () => page.getByRole('table', { name: 'Daftar alert' })
+const alerts = () => page.getByRole('table', { name: 'Alert list' })
 const alertRow = () => alerts().getByRole('row').filter({ hasText: TITLE })
 
 test.beforeAll(async ({ browser }) => {
@@ -40,16 +40,16 @@ test.beforeAll(async ({ browser }) => {
   await page.goto('/login')
   await page.getByLabel('Username').fill(ADMIN)
   await page.getByLabel('Password', { exact: true }).fill(ADMIN_PW)
-  await page.getByRole('button', { name: 'Masuk' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Ikhtisar infrastruktur' })).toBeVisible()
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Infrastructure overview' })).toBeVisible()
   await ensureInventoryAdmin(page)
   // Acknowledging alerts is a NOC permission; the administrator lacks it.
   await page.goto('/settings/users')
   await page.getByRole('link', { name: /Admin E2E/ }).click()
-  const grants = page.getByRole('table', { name: 'Peran pengguna' })
-  await page.locator('label', { hasText: 'Peran' }).locator('select').selectOption('noc_operator')
+  const grants = page.getByRole('table', { name: 'User roles' })
+  await page.locator('label', { hasText: 'Role' }).locator('select').selectOption('noc_operator')
   const before = await grants.getByRole('row').count()
-  await page.getByRole('button', { name: 'Berikan peran' }).click()
+  await page.getByRole('button', { name: 'Grant role' }).click()
   await expect(grants.getByRole('row')).toHaveCount(before + 1)
 
   const existing = await call<{ items: { id: string; host: string; row_version: number }[] }>('GET', '/bmc/endpoints?limit=200')
@@ -72,20 +72,20 @@ test('a critical DIMM opens an alert on the overview', async () => {
   test.setTimeout(180_000) // enrolment, first component poll, next evaluation
   await page.goto(`/infrastructure/devices/${deviceId}`)
   await page.getByRole('tab', { name: 'BMC' }).click()
-  await page.getByRole('button', { name: 'Daftarkan BMC' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Daftarkan BMC' })
-  await dialog.getByLabel('Alamat IP BMC').fill('192.0.2.12')
-  await dialog.getByLabel('Sidik jari SHA-256').fill(PINS['12']!)
-  await dialog.getByLabel('Username BMC').fill('dcim-monitor')
-  await dialog.getByLabel('Password BMC').fill('FAKE_PASSWORD_bmc_12')
-  await dialog.getByRole('button', { name: 'Daftarkan dan uji' }).click()
-  await expect(page.getByRole('list', { name: 'Data BMC' }).getByText('Siap')).toBeVisible({ timeout: 20_000 })
-  await page.getByRole('button', { name: 'Mulai pemantauan' }).click()
-  await expect(page.getByRole('button', { name: 'Hentikan pemantauan' })).toBeEnabled()
+  await page.getByRole('button', { name: 'Register BMC' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Register BMC' })
+  await dialog.getByLabel('BMC IP address').fill('192.0.2.12')
+  await dialog.getByLabel('SHA-256 fingerprint').fill(PINS['12']!)
+  await dialog.getByLabel('BMC username').fill('dcim-monitor')
+  await dialog.getByLabel('BMC password').fill('FAKE_PASSWORD_bmc_12')
+  await dialog.getByRole('button', { name: 'Register and test' }).click()
+  await expect(page.getByRole('list', { name: 'BMC details' }).getByText('Ready')).toBeVisible({ timeout: 20_000 })
+  await page.getByRole('button', { name: 'Start monitoring' }).click()
+  await expect(page.getByRole('button', { name: 'Stop monitoring' })).toBeEnabled()
   await page.goto('/overview')
-  await expect(alertRow().getByText('Kritis', { exact: true })).toBeVisible({ timeout: 120_000 })
+  await expect(alertRow().getByText('Critical', { exact: true })).toBeVisible({ timeout: 120_000 })
   await page.getByLabel('Site').selectOption(siteId)
-  await expect(page.getByLabel('Ringkasan metrik').getByText('212 W')).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByLabel('Key metrics').getByText('212 W')).toBeVisible({ timeout: 60_000 })
   await expect(alertRow()).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/m6-overview.png`, fullPage: true })
 })
@@ -101,61 +101,61 @@ test('acknowledge shows evidence, actor and history, and reaches open pages live
   await alertRow().getByRole('button', { name: TITLE, exact: true }).click()
   await expect(page).toHaveURL(/\/monitoring\/alerts\?alert=/)
   const dialog = page.getByRole('dialog', { name: TITLE })
-  await expect(dialog.getByLabel('Bukti')).toContainText('SYNTH-DIMM-1-2')
-  await dialog.getByRole('button', { name: 'Akui' }).click()
+  await expect(dialog.getByLabel('Evidence')).toContainText('SYNTH-DIMM-1-2')
+  await dialog.getByRole('button', { name: 'Acknowledge alert' }).click()
   await expect.poll(seen, { timeout: 5_000 }).toContain('alert.changed')
-  await expect(dialog.getByRole('list', { name: 'Riwayat alert' })).toContainText(`Diakui oleh ${ADMIN}`)
-  await expect(dialog.getByRole('button', { name: 'Akui' })).toHaveCount(0)
+  await expect(dialog.getByRole('list', { name: 'Alert history' })).toContainText(`Acknowledged by ${ADMIN}`)
+  await expect(dialog.getByRole('button', { name: 'Acknowledge alert' })).toHaveCount(0)
   await page.screenshot({ path: `${SHOTS}/m6-alert-detail.png` })
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
-  await expect(alertRow().getByText('Diakui', { exact: true })).toBeVisible()
+  await expect(alertRow().getByText('Acknowledged', { exact: true })).toBeVisible()
 })
 
 test('a maintenance window suppresses the alert and can end early', async () => {
   test.setTimeout(150_000) // two evaluations of 30 s
   await page.goto('/operations/maintenance')
-  await page.getByRole('button', { name: 'Jadwalkan pemeliharaan' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Jadwalkan pemeliharaan' })
+  await page.getByRole('button', { name: 'Schedule maintenance' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Schedule maintenance' })
   await dialog.getByLabel('Site').selectOption(siteId)
-  await dialog.getByLabel('Hanya perangkat tertentu').check()
+  await dialog.getByLabel('Selected devices only').check()
   await dialog.getByLabel(NAME).check()
-  await dialog.getByLabel('Alasan').fill(`Ganti DIMM ${run}`)
+  await dialog.getByLabel('Reason').fill(`Ganti DIMM ${run}`)
   await page.screenshot({ path: `${SHOTS}/m6-maintenance-create.png` })
-  await dialog.getByRole('button', { name: 'Simpan jadwal' }).click()
+  await dialog.getByRole('button', { name: 'Save schedule' }).click()
   await expect(dialog).toBeHidden()
-  const row = page.getByRole('table', { name: 'Jendela pemeliharaan' }).getByRole('row').filter({ hasText: `Ganti DIMM ${run}` })
-  await expect(row.getByText('Berlangsung')).toBeVisible()
-  await expect(row.getByText('1 perangkat')).toBeVisible()
+  const row = page.getByRole('table', { name: 'Maintenance windows' }).getByRole('row').filter({ hasText: `Ganti DIMM ${run}` })
+  await expect(row.getByText('Active')).toBeVisible()
+  await expect(row.getByText('1 device')).toBeVisible()
   await page.goto('/monitoring/alerts')
-  await expect(alertRow().getByText('Ditekan pemeliharaan')).toBeVisible({ timeout: 60_000 })
+  await expect(alertRow().getByText('Suppressed by maintenance')).toBeVisible({ timeout: 60_000 })
   await page.screenshot({ path: `${SHOTS}/m6-alerts.png`, fullPage: true })
   await page.goto('/operations/maintenance')
   await page.screenshot({ path: `${SHOTS}/m6-maintenance.png`, fullPage: true })
-  await row.getByRole('button', { name: /^Akhiri/ }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Akhiri sekarang' }).click()
+  await row.getByRole('button', { name: /^End/ }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'End now' }).click()
   await expect(row).toHaveCount(0)
-  await page.getByLabel('Tampilkan yang sudah lewat').check()
-  await expect(row.getByText('Diakhiri lebih awal')).toBeVisible()
+  await page.getByLabel('Show past windows').check()
+  await expect(row.getByText('Ended early')).toBeVisible()
   await page.goto('/monitoring/alerts')
   await expect(alertRow()).toBeVisible()
-  await expect(alertRow().getByText('Ditekan pemeliharaan')).toHaveCount(0, { timeout: 60_000 })
+  await expect(alertRow().getByText('Suppressed by maintenance')).toHaveCount(0, { timeout: 60_000 })
 })
 
 test('power page charts a device with an energy estimate', async () => {
   test.setTimeout(150_000) // the estimate needs two telemetry samples
   await page.goto('/monitoring/power')
-  await page.getByLabel('Perangkat').selectOption({ label: NAME })
-  await page.getByRole('tablist', { name: 'Rentang grafik' }).getByRole('tab', { name: '1 jam' }).click()
-  const chart = page.getByRole('img', { name: /Grafik Konsumsi daya/ })
+  await page.getByLabel('Device').selectOption({ label: NAME })
+  await page.getByRole('tablist', { name: 'Chart range' }).getByRole('tab', { name: '1 hour' }).click()
+  const chart = page.getByRole('img', { name: /Power consumption.* chart\./ })
   await expect(chart).toBeVisible()
-  await expect(page.getByText(/^Perkiraan energi/)).toBeVisible({ timeout: 130_000 })
+  await expect(page.getByText(/^Estimated energy/)).toBeVisible({ timeout: 130_000 })
   await chart.focus()
   await page.keyboard.press('ArrowLeft')
   await expect(page.getByText(/· 212 W/)).toBeVisible()
-  await page.getByText('Tampilkan sebagai tabel').click()
-  await expect(page.getByRole('table', { name: 'Data Konsumsi daya' })).toContainText('212 W')
-  await page.getByText('Tampilkan sebagai tabel').click()
+  await page.getByText('Show as table').click()
+  await expect(page.getByRole('table', { name: /^Power consumption.* data$/ })).toContainText('212 W')
+  await page.getByText('Show as table').click()
   await page.screenshot({ path: `${SHOTS}/m6-power.png`, fullPage: true })
 })
 
@@ -164,13 +164,13 @@ test('resolving needs a reason, and the still-critical DIMM opens a new alert', 
   await page.goto('/monitoring/alerts')
   await alertRow().getByRole('button', { name: TITLE, exact: true }).click()
   const dialog = page.getByRole('dialog', { name: TITLE })
-  await dialog.getByRole('button', { name: 'Selesaikan' }).click()
-  await expect(dialog.getByRole('alert')).toHaveText('Isi alasan minimal 3 karakter.')
-  await dialog.getByLabel('Alasan penyelesaian').fill('DIMM dijadwalkan untuk diganti')
-  await dialog.getByRole('button', { name: 'Selesaikan' }).click()
-  await expect(dialog.getByRole('button', { name: 'Selesaikan' })).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Resolve alert' }).click()
+  await expect(dialog.getByRole('alert')).toHaveText('Enter a reason of at least 3 characters.')
+  await dialog.getByLabel('Resolution reason').fill('DIMM dijadwalkan untuk diganti')
+  await dialog.getByRole('button', { name: 'Resolve alert' }).click()
+  await expect(dialog.getByRole('button', { name: 'Resolve alert' })).toHaveCount(0)
   await page.keyboard.press('Escape')
-  await expect(alertRow().getByText('Terbuka', { exact: true })).toBeVisible({ timeout: 60_000 })
+  await expect(alertRow().getByText('Open', { exact: true })).toBeVisible({ timeout: 60_000 })
 })
 
 test('power history, rack power and the energy report with its Excel file', async () => {
@@ -180,37 +180,37 @@ test('power history, rack power and the energy report with its Excel file', asyn
   await expect.poll(async () => (await call<{ buckets: unknown[] }>('GET', `/monitoring/power/history?range=1h&rack_id=${rackId}`)).buckets.length, { timeout: 1_320_000, intervals: [5_000] }).toBeGreaterThan(0)
   await expect.poll(async () => (await call<{ rows: { kwh: number | null }[] }>('GET', `/reports/energy?group=rack&period=day&rack_id=${rackId}`)).rows.at(-1)?.kwh ?? 0, { timeout: 1_320_000, intervals: [5_000] }).toBeGreaterThan(0)
 
-  // ADR-0014: the fleet power chart moved from the overview to Daya & Termal.
+  // ADR-0014: the fleet power chart moved from the overview to Power & Thermal.
   await page.goto('/monitoring/power')
   await page.getByLabel('Site', { exact: true }).selectOption(siteId)
-  await page.getByRole('tab', { name: '1 jam' }).click()
-  const chart = page.getByRole('img', { name: /Grafik daya server/ })
+  await page.getByRole('tab', { name: '1 hour' }).click()
+  const chart = page.getByRole('img', { name: /Server power chart/ })
   await chart.focus()
   await page.keyboard.press('End')
-  await expect(page.getByText(/212 W \(1 server terbaca\)/)).toBeVisible()
+  await expect(page.getByText(/212 W \(1 server reporting\)/)).toBeVisible()
 
   await page.goto(`/infrastructure/racks/${rackId}`)
-  await expect(page.getByLabel('Ringkasan rack')).toContainText('212 W')
-  await page.getByRole('tab', { name: 'Daya & energi' }).click()
-  await expect(page.getByRole('table', { name: 'Rincian energi' })).toContainText('1 dari 1')
+  await expect(page.getByLabel('Rack summary')).toContainText('212 W')
+  await page.getByRole('tab', { name: 'Power & energy' }).click()
+  await expect(page.getByRole('table', { name: 'Energy details' })).toContainText('1 of 1')
   await page.screenshot({ path: `${SHOTS}/m6-rack-power.png`, fullPage: true })
 
   await page.goto('/monitoring/energy')
   await page.getByLabel('Site').selectOption(siteId)
-  for (const name of ['Mingguan', 'Bulanan', 'Tahunan', 'Harian']) {
+  for (const name of ['Weekly', 'Monthly', 'Yearly', 'Daily']) {
     await page.getByRole('tab', { name }).click()
-    await expect(page.getByRole('table', { name: 'Rincian energi' })).toContainText(`N${run}`)
+    await expect(page.getByRole('table', { name: 'Energy details' })).toContainText(`N${run}`)
   }
   await page.screenshot({ path: `${SHOTS}/m6-energy.png`, fullPage: true })
   const download = page.waitForEvent('download')
-  await page.getByRole('link', { name: 'Unduh Excel' }).click()
-  expect((await download).suggestedFilename()).toMatch(/^energi-rack-day_.*\.xlsx$/)
+  await page.getByRole('link', { name: 'Download Excel' }).click()
+  expect((await download).suggestedFilename()).toMatch(/^energy-rack-day_.*\.xlsx$/)
   expect(await (await download).failure()).toBeNull()
 })
 
 const screens = [
-  ['overview', '/overview', 'Daftar alert'], ['alerts', '/monitoring/alerts', 'Daftar alert'],
-  ['power', '/monitoring/power', 'Daya per site'], ['energy', '/monitoring/energy', 'Rincian energi'], ['maintenance', '/operations/maintenance', '']
+  ['overview', '/overview', 'Alert list'], ['alerts', '/monitoring/alerts', 'Alert list'],
+  ['power', '/monitoring/power', 'Power by site'], ['energy', '/monitoring/energy', 'Energy details'], ['maintenance', '/operations/maintenance', '']
 ] as const
 
 test('mobile layouts have no horizontal overflow', async ({ browser }) => {
@@ -221,8 +221,8 @@ test('mobile layouts have no horizontal overflow', async ({ browser }) => {
     await expect(p.getByRole('heading', { level: 1 })).toBeVisible()
     if (table) await expect(p.getByRole('table', { name: table })).toBeVisible()
     if (name === 'power') {
-      await p.getByLabel('Perangkat').selectOption({ label: NAME })
-      await expect(p.getByRole('img', { name: /Grafik Konsumsi daya/ })).toBeVisible()
+      await p.getByLabel('Device').selectOption({ label: NAME })
+      await expect(p.getByRole('img', { name: /Power consumption.* chart\./ })).toBeVisible()
     }
     expect(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), path).toBeLessThanOrEqual(0)
     await p.screenshot({ path: `${SHOTS}/m6-${name}-mobile.png`, fullPage: true })
@@ -232,17 +232,17 @@ test('mobile layouts have no horizontal overflow', async ({ browser }) => {
 
 test('dark theme', async () => {
   await page.goto('/overview')
-  await page.getByRole('button', { name: /Gunakan tema/ }).click()
+  await page.getByRole('button', { name: /Switch to (dark|light) theme/ }).click()
   await expect(page.locator('html')).toHaveClass(/dark/)
   for (const [name, path, table] of screens) {
     await page.goto(path)
     if (table) await expect(page.getByRole('table', { name: table })).toBeVisible()
     if (name === 'power') {
-      await page.getByLabel('Perangkat').selectOption({ label: NAME })
-      await page.getByRole('tablist', { name: 'Rentang grafik' }).getByRole('tab', { name: '1 jam' }).click()
-      await expect(page.getByRole('img', { name: /Grafik Konsumsi daya/ })).toBeVisible()
+      await page.getByLabel('Device').selectOption({ label: NAME })
+      await page.getByRole('tablist', { name: 'Chart range' }).getByRole('tab', { name: '1 hour' }).click()
+      await expect(page.getByRole('img', { name: /Power consumption.* chart\./ })).toBeVisible()
     }
     await page.screenshot({ path: `${SHOTS}/m6-${name}-dark.png`, fullPage: true })
   }
-  await page.getByRole('button', { name: /Gunakan tema/ }).click()
+  await page.getByRole('button', { name: /Switch to (dark|light) theme/ }).click()
 })
