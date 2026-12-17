@@ -1,18 +1,21 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type Device, type Interface } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { EditorPreview, EditorSection, PreviewCard, SplitEditor } from '@/components/editor/SplitEditor'
+import { changed } from '@/components/editor/changed'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { CheckField, SelectField } from '@/components/form/Controls'
 import { Field, FormError } from '@/components/form/Field'
+import { Fact, Facts } from '@/components/layout/Facts'
 import { Section } from '@/components/layout/Section'
 import { Status } from '@/components/status/Status'
 import { errorText } from '@/features/auth/messages'
 import { cableStatusLabel, formatSpeed, interfaceKindLabel, peerText, validateInterface, type InterfaceFormValues } from './cables'
-import type { FieldErrors } from './forms'
-import { fetchAll, orNone, QueryState } from './shared'
+import { wholeNumber, type FieldErrors } from './forms'
+import { fetchAll, NONE, orNone, QueryState } from './shared'
 import { ipamStatusLabel, ipamStatusTone, membershipOf, membershipPayload, validateMembership, vlanText, type VlanMembership } from './ipam'
 
 function refresh(client: ReturnType<typeof useQueryClient>) {
@@ -21,10 +24,12 @@ function refresh(client: ReturnType<typeof useQueryClient>) {
 
 function InterfaceDialog({ device, item, onClose }: { device: Device; item?: Interface; onClose: () => void }) {
   const client = useQueryClient()
-  const [form, setForm] = useState<InterfaceFormValues>({
+  const formId = useId()
+  const [initial] = useState<InterfaceFormValues>(() => ({
     name: item?.name ?? '', kind: item?.kind ?? 'rj45', speed_mbps: item?.speed_mbps?.toString() ?? '',
     mac_address: item?.mac_address ?? '', description: item?.description ?? '', enabled: item?.enabled ?? true
-  })
+  }))
+  const [form, setForm] = useState<InterfaceFormValues>(initial)
   const [errors, setErrors] = useState<FieldErrors>({})
   const [error, setError] = useState('')
   const save = useMutation({
@@ -46,31 +51,48 @@ function InterfaceDialog({ device, item, onClose }: { device: Device; item?: Int
     if (v) save.mutate(v)
   }
   const set = (k: 'name' | 'speed_mbps' | 'mac_address' | 'description') => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value })
-  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-    <DialogContent className="overlay">
-      <DialogHeader>
-        <DialogTitle>{item ? `Edit interface ${item.name}` : `Add interface to ${device.name}`}</DialogTitle>
-        <DialogDescription>Enabled reflects the operator's intent. Observed operational status is not recorded.</DialogDescription>
-      </DialogHeader>
-      <form className="auth-form" onSubmit={submit} noValidate>
+  const speed = wholeNumber(form.speed_mbps)
+  const name = form.name.trim()
+  const extraOpen = !!(errors.description || initial.mac_address || initial.description)
+
+  return <SplitEditor
+    title={item ? `Edit interface ${item.name}` : `Add interface to ${device.name}`}
+    description="Enabled reflects the operator's intent. Observed operational status is not recorded."
+    formId={formId} busy={save.isPending} dirty={changed(initial, form)} onClose={onClose}
+    submitLabel={item ? 'Save changes' : 'Add interface'}
+    footerNote="Nothing is saved until you select the button."
+    preview={<EditorPreview state={item ? 'Proposed changes, not saved' : 'Draft, not saved'}>
+      <PreviewCard title={name || <span className="preview-empty">Unnamed interface</span>} subtitle={`${device.name} › ${name || 'new interface'}`}>
+        <Facts label="Interface preview">
+          <Fact label="Device">{device.name}</Fact>
+          <Fact label="Type">{interfaceKindLabel[form.kind] ?? form.kind}</Fact>
+          <Fact label="Speed">{speed === null || Number.isNaN(speed) || speed < 1 ? NONE : formatSpeed(speed)}</Fact>
+          <Fact label="MAC address"><span className="mono">{form.mac_address.trim() || NONE}</span></Fact>
+          <Fact label="Admin state">{form.enabled ? 'Enabled' : 'Disabled'}<small className="block muted">Operator intent</small></Fact>
+          <Fact label="Link state">Not recorded</Fact>
+          {item && <Fact label="Cable">{item.cable ? (peerText(item) ?? 'Cable without a readable peer') : NONE}</Fact>}
+          <Fact label="Description" wide>{form.description.trim() || NONE}</Fact>
+        </Facts>
+      </PreviewCard>
+    </EditorPreview>}>
+    <form id={formId} onSubmit={submit} noValidate>
+      <EditorSection title="Interface">
         <Field label="Interface name" value={form.name} onChange={set('name')} error={errors.name} maxLength={64} autoFocus spellCheck={false} />
         <div className="field-row">
           <SelectField label="Type" value={form.kind} onChange={e => setForm({ ...form, kind: e.target.value })}
             options={Object.entries(interfaceKindLabel).map(([value, label]) => ({ value, label }))} />
           <Field label="Speed (Mbps)" inputMode="numeric" value={form.speed_mbps} onChange={set('speed_mbps')} error={errors.speed_mbps} />
         </div>
+        <CheckField label="Enabled" checked={form.enabled} onChange={e => setForm({ ...form, enabled: e.target.checked })} />
+      </EditorSection>
+      <EditorSection title="Additional information" description="MAC address and description." optional open={extraOpen}>
         <Field label="MAC address" value={form.mac_address} onChange={set('mac_address')} spellCheck={false} className="mono"
           hint="Optional. Format aa:bb:cc:dd:ee:ff; the server normalizes case and separators." />
         <Field label="Description" value={form.description} onChange={set('description')} error={errors.description} maxLength={200} />
-        <CheckField label="Enabled" checked={form.enabled} onChange={e => setForm({ ...form, enabled: e.target.checked })} />
-        <FormError>{error}</FormError>
-        <div className="form-actions">
-          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : item ? 'Save changes' : 'Add interface'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-        </div>
-      </form>
-    </DialogContent>
-  </Dialog>
+      </EditorSection>
+      <FormError>{error}</FormError>
+    </form>
+  </SplitEditor>
 }
 
 function DeleteDialog({ item, onClose }: { item: Interface; onClose: () => void }) {
@@ -96,11 +118,16 @@ function DeleteDialog({ item, onClose }: { item: Interface; onClose: () => void 
   </Dialog>
 }
 
+/** Membership as sorted pairs, so ticking a VLAN off and on again does not count as a change. */
+const membershipKey = (m: VlanMembership) => Object.entries(m).sort(([a], [b]) => a.localeCompare(b))
+
 /** Replaces the VLAN membership of one interface. Only global VLANs and VLANs of the device's site are offered. */
 function VlanDialog({ device, item, onClose }: { device: Device; item: Interface; onClose: () => void }) {
   const client = useQueryClient()
+  const formId = useId()
   const all = useQuery({ queryKey: ['vlans', 'all'], queryFn: () => fetchAll(c => api.allVlans(c)) })
-  const [member, setMember] = useState<VlanMembership>(() => membershipOf(item.vlans))
+  const [initial] = useState<VlanMembership>(() => membershipOf(item.vlans))
+  const [member, setMember] = useState<VlanMembership>(initial)
   const [error, setError] = useState('')
   const save = useMutation({
     mutationFn: () => api.setInterfaceVlans(item.id, membershipPayload(member)),
@@ -110,13 +137,34 @@ function VlanDialog({ device, item, onClose }: { device: Device; item: Interface
   const usable = (all.data ?? []).filter(v => v.site_id === null || v.site_id === device.site_id)
   const problem = validateMembership(member)
   const toggle = (id: string, on: boolean) => setMember(prev => { const n = { ...prev }; if (on) n[id] = 'tagged'; else delete n[id]; return n })
-  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-    <DialogContent className="overlay">
-      <DialogHeader>
-        <DialogTitle>VLANs for interface {item.name}</DialogTitle>
-        <DialogDescription>Select assigned VLANs. At most one may be untagged. This list replaces the current membership.</DialogDescription>
-      </DialogHeader>
-      <form className="auth-form" noValidate onSubmit={e => { e.preventDefault(); setError(''); if (!problem) save.mutate() }}>
+  // Selected VLANs for the preview, described from the loaded list or, before it loads, from the interface itself.
+  const selected = Object.entries(member).map(([id, mode]) => {
+    const v = all.data?.find(x => x.id === id) ?? item.vlans.find(x => x.vlan_id === id)
+    return { id, mode, vid: v?.vid ?? null, name: v?.name ?? null }
+  }).sort((a, b) => (a.vid ?? 0) - (b.vid ?? 0))
+  const untagged = selected.filter(s => s.mode === 'untagged')
+  const describe = (s: { vid: number | null; name: string | null }) => s.vid === null ? NONE : `VLAN ${s.vid}${s.name ? ` ${s.name}` : ''}`
+
+  return <SplitEditor
+    title={`VLANs for interface ${item.name}`}
+    description="Select assigned VLANs. At most one may be untagged. This list replaces the current membership."
+    formId={formId} busy={save.isPending} canSubmit={!problem && !all.isPending}
+    dirty={changed(membershipKey(initial), membershipKey(member))} onClose={onClose}
+    submitLabel="Save VLANs"
+    footerNote="Nothing is saved until you select the button."
+    preview={<EditorPreview state="Proposed membership, not saved">
+      <PreviewCard title={item.name} subtitle={`${device.name} › ${item.name}`}>
+        <Facts label="VLAN membership preview">
+          <Fact label="Selected VLANs">{selected.length}</Fact>
+          <Fact label="Untagged">{untagged.length ? untagged.map(describe).join(', ') : 'None'}</Fact>
+          <Fact label="Membership" wide>{selected.length
+            ? <ul className="plain-list" aria-label="Selected VLANs">{selected.map(s => <li key={s.id}><span>{describe(s)} · {s.mode === 'untagged' ? 'Untagged' : 'Tagged'}</span></li>)}</ul>
+            : 'No VLANs. Saving removes every VLAN from this interface.'}</Fact>
+        </Facts>
+      </PreviewCard>
+    </EditorPreview>}>
+    <form id={formId} noValidate onSubmit={e => { e.preventDefault(); setError(''); if (!problem) save.mutate() }}>
+      <EditorSection title="Available VLANs" description="Global VLANs and VLANs of this device's site.">
         <QueryState query={all} what="VLANs" isEmpty={!usable.length} emptyText="No VLANs for this site yet. Create one on the VLANs & VRFs page.">
           <ul className="vlan-pick" aria-label="Available VLANs">{usable.map(v => <li key={v.id}>
             <CheckField label={`VLAN ${v.vid} ${v.name} (${v.site_code ?? 'Global'})`} checked={v.id in member} onChange={e => toggle(v.id, e.target.checked)} />
@@ -125,14 +173,10 @@ function VlanDialog({ device, item, onClose }: { device: Device; item: Interface
           </li>)}</ul>
         </QueryState>
         {problem && <p className="field-error" role="alert">{problem}</p>}
-        <FormError>{error}</FormError>
-        <div className="form-actions">
-          <Button type="submit" disabled={save.isPending || !!problem || all.isPending}>{save.isPending ? 'Saving…' : 'Save VLANs'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-        </div>
-      </form>
-    </DialogContent>
-  </Dialog>
+      </EditorSection>
+      <FormError>{error}</FormError>
+    </form>
+  </SplitEditor>
 }
 
 /** Interfaces of one device. `writable` is false for read-only users and archived devices. */

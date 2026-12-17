@@ -1,11 +1,14 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type User } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { EditorNotice, EditorPreview, EditorSection, PreviewCard, SplitEditor } from '@/components/editor/SplitEditor'
+import { changed } from '@/components/editor/changed'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Field, FormError } from '@/components/form/Field'
+import { Fact, Facts } from '@/components/layout/Facts'
 import { Section } from '@/components/layout/Section'
 import { Status } from '@/components/status/Status'
 import { errorText } from '@/features/auth/messages'
@@ -21,17 +24,21 @@ function UserStatus({ user }: { user: User }) {
 
 function CreateUserDialog({ onClose }: { onClose: () => void }) {
   const client = useQueryClient()
-  const [form, setForm] = useState({ username: '', display_name: '', temporary_password: '' })
+  const formId = useId()
+  // The temporary password is kept apart so it never enters the dirty snapshot or the preview.
+  const [initial] = useState({ username: '', display_name: '' })
+  const [form, setForm] = useState(initial)
+  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const create = useMutation({
-    mutationFn: () => api.createUser({ ...form, username: form.username.trim().toLowerCase() }),
+    mutationFn: () => api.createUser({ username: form.username.trim().toLowerCase(), display_name: form.display_name, temporary_password: password }),
     onSuccess: () => { void client.invalidateQueries({ queryKey: ['users'] }); onClose() },
     onError: err => setError(errorText(err))
   })
 
   function submit(e: FormEvent) {
     e.preventDefault()
-    if (!form.username.trim() || !form.display_name.trim() || [...form.temporary_password].length < 12) {
+    if (!form.username.trim() || !form.display_name.trim() || [...password].length < 12) {
       setError('Complete all fields. The temporary password must be at least 12 characters.')
       return
     }
@@ -40,26 +47,37 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
   }
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value })
-  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-    <DialogContent className="overlay">
-      <DialogHeader>
-        <DialogTitle>Add user</DialogTitle>
-        <DialogDescription>The user must change their temporary password on first sign-in. Assign roles after creating the account.</DialogDescription>
-      </DialogHeader>
-      <form className="auth-form" onSubmit={submit} noValidate>
+  const username = form.username.trim().toLowerCase()
+  return <SplitEditor
+    title="Add user"
+    description="The user must change their temporary password on first sign-in. Assign roles after creating the account."
+    formId={formId} busy={create.isPending} dirty={changed(initial, form) || password !== ''} onClose={onClose}
+    submitLabel="Create user"
+    footerNote="Nothing is saved until you select the button."
+    preview={<EditorPreview>
+      <PreviewCard title={form.display_name.trim() || <span className="preview-empty">No display name yet</span>}
+        subtitle={username || 'No username yet'} status={<Status tone="warning">Password change required</Status>}>
+        <Facts label="User preview">
+          <Fact label="Display name">{form.display_name.trim() || '—'}</Fact>
+          <Fact label="Username">{username || '—'}</Fact>
+          <Fact label="Roles" wide>None yet</Fact>
+        </Facts>
+      </PreviewCard>
+      <EditorNotice title="Roles are granted after the account is created." />
+    </EditorPreview>}>
+    <form id={formId} onSubmit={submit} noValidate>
+      <EditorSection title="Account">
         <Field label="Username" autoCapitalize="none" spellCheck={false} value={form.username} onChange={set('username')} autoFocus
           hint="Lowercase letters, numbers, dots, underscores, or hyphens." />
         <Field label="Display name" value={form.display_name} onChange={set('display_name')} />
-        <Field label="Temporary password" type="password" autoComplete="new-password" value={form.temporary_password} onChange={set('temporary_password')}
+      </EditorSection>
+      <EditorSection title="Temporary password">
+        <Field label="Temporary password" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)}
           hint="At least 12 characters. Share it through a separate channel, not a group chat." />
-        <FormError>{error}</FormError>
-        <div className="form-actions">
-          <Button type="submit" disabled={create.isPending}>{create.isPending ? 'Saving…' : 'Create user'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-        </div>
-      </form>
-    </DialogContent>
-  </Dialog>
+      </EditorSection>
+      <FormError>{error}</FormError>
+    </form>
+  </SplitEditor>
 }
 
 export function UsersPage() {

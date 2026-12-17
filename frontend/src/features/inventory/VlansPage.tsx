@@ -1,8 +1,10 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type Vlan, type Vrf } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { EditorSection, SplitEditor } from '@/components/editor/SplitEditor'
+import { changed } from '@/components/editor/changed'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { SelectField } from '@/components/form/Controls'
 import { Field, FormError } from '@/components/form/Field'
@@ -11,6 +13,7 @@ import { Status } from '@/components/status/Status'
 import { errorText } from '@/features/auth/messages'
 import type { FieldErrors } from './forms'
 import { validateVlan, validateVrf } from './ipam'
+import { VlanPreview, VrfPreview } from './networkPreviews'
 import { orNone, QueryState, usePermission, useSites } from './shared'
 
 export const useVrfs = () => useQuery<Vrf[]>({ queryKey: ['vrfs'], queryFn: async () => (await api.vrfs()).items })
@@ -19,10 +22,12 @@ function refresh(client: ReturnType<typeof useQueryClient>) {
   for (const k of ['vrfs', 'vlans', 'prefixes']) void client.invalidateQueries({ queryKey: [k] })
 }
 
-function VrfDialog({ vrf, onClose }: { vrf?: Vrf; onClose: () => void }) {
+export function VrfDialog({ vrf, onClose }: { vrf?: Vrf; onClose: () => void }) {
   const client = useQueryClient()
-  const [name, setName] = useState(vrf?.name ?? '')
-  const [description, setDescription] = useState(vrf?.description ?? '')
+  const formId = useId()
+  const [initial] = useState(() => ({ name: vrf?.name ?? '', description: vrf?.description ?? '' }))
+  const [name, setName] = useState(initial.name)
+  const [description, setDescription] = useState(initial.description)
   const [errors, setErrors] = useState<FieldErrors>({})
   const [error, setError] = useState('')
   const save = useMutation({
@@ -36,23 +41,21 @@ function VrfDialog({ vrf, onClose }: { vrf?: Vrf; onClose: () => void }) {
     setErrors(r.ok ? {} : r.errors)
     if (r.ok) save.mutate(r.value)
   }
-  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-    <DialogContent className="overlay">
-      <DialogHeader>
-        <DialogTitle>{vrf ? `Edit VRF ${vrf.name}` : 'Add VRF'}</DialogTitle>
-        <DialogDescription>VRFs separate address spaces. Names must be unique.</DialogDescription>
-      </DialogHeader>
-      <form className="auth-form" onSubmit={submit} noValidate>
+  return <SplitEditor
+    title={vrf ? `Edit VRF ${vrf.name}` : 'Add VRF'}
+    description="VRFs separate address spaces. Names must be unique."
+    formId={formId} busy={save.isPending} dirty={changed(initial, { name, description })} onClose={onClose}
+    submitLabel={vrf ? 'Save changes' : 'Create VRF'}
+    footerNote="Nothing is saved until you select the button."
+    preview={<VrfPreview name={name} description={description} isDefault={vrf?.is_default} prefixCount={vrf?.prefix_count} editing={!!vrf} />}>
+    <form id={formId} onSubmit={submit} noValidate>
+      <EditorSection title="Identity">
         <Field label="VRF name" value={name} onChange={e => setName(e.target.value)} error={errors.name} maxLength={64} autoFocus />
         <Field label="Description" value={description} onChange={e => setDescription(e.target.value)} error={errors.description} maxLength={200} />
-        <FormError>{error}</FormError>
-        <div className="form-actions">
-          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : vrf ? 'Save changes' : 'Create VRF'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-        </div>
-      </form>
-    </DialogContent>
-  </Dialog>
+      </EditorSection>
+      <FormError>{error}</FormError>
+    </form>
+  </SplitEditor>
 }
 
 function ConfirmDelete({ title, text, label, run, onClose }: { title: string; text: string; label: string; run: () => Promise<void>; onClose: () => void }) {
@@ -71,11 +74,13 @@ function ConfirmDelete({ title, text, label, run, onClose }: { title: string; te
   </Dialog>
 }
 
-function VlanDialog({ vlan, onClose }: { vlan?: Vlan; onClose: () => void }) {
+export function VlanDialog({ vlan, onClose }: { vlan?: Vlan; onClose: () => void }) {
   const client = useQueryClient()
   const perm = usePermission()
   const sites = useSites()
-  const [form, setForm] = useState({ site_id: vlan?.site_id ?? '', vid: vlan ? String(vlan.vid) : '', name: vlan?.name ?? '', description: vlan?.description ?? '' })
+  const formId = useId()
+  const [initial] = useState(() => ({ site_id: vlan?.site_id ?? '', vid: vlan ? String(vlan.vid) : '', name: vlan?.name ?? '', description: vlan?.description ?? '' }))
+  const [form, setForm] = useState(initial)
   const [errors, setErrors] = useState<FieldErrors>({})
   const [error, setError] = useState('')
   const save = useMutation({
@@ -92,26 +97,28 @@ function VlanDialog({ vlan, onClose }: { vlan?: Vlan; onClose: () => void }) {
     if (r.ok) save.mutate(r.value)
   }
   const siteOptions = (sites.data ?? []).filter(s => perm.can('inventory.write', s.id)).map(s => ({ value: s.id, label: `${s.code} · ${s.name}` }))
-  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-    <DialogContent className="overlay">
-      <DialogHeader>
-        <DialogTitle>{vlan ? `Edit VLAN ${vlan.vid}` : 'Add VLAN'}</DialogTitle>
-        <DialogDescription>{vlan ? 'VLAN ID and site cannot be changed.' : 'VLAN IDs are unique within a site and among global VLANs.'}</DialogDescription>
-      </DialogHeader>
-      <form className="auth-form" onSubmit={submit} noValidate>
-        {!vlan && <SelectField label="Site" value={form.site_id} onChange={e => setForm({ ...form, site_id: e.target.value })}
-          placeholder={perm.global('inventory.write') ? 'Global (all sites)' : 'Select a site'} options={siteOptions} />}
-        {!vlan && <Field label="VLAN ID" inputMode="numeric" value={form.vid} onChange={e => setForm({ ...form, vid: e.target.value })} error={errors.vid} autoFocus hint="1 to 4094." />}
+  const site = sites.data?.find(s => s.id === form.site_id)
+  const scope = vlan ? vlan.site_code ?? 'Global' : site ? `${site.code} · ${site.name}` : perm.global('inventory.write') ? 'Global (all sites)' : null
+  return <SplitEditor
+    title={vlan ? `Edit VLAN ${vlan.vid}` : 'Add VLAN'}
+    description={vlan ? 'VLAN ID and site cannot be changed.' : 'VLAN IDs are unique within a site and among global VLANs.'}
+    formId={formId} busy={save.isPending} dirty={changed(initial, form)} onClose={onClose}
+    submitLabel={vlan ? 'Save changes' : 'Create VLAN'}
+    footerNote="Nothing is saved until you select the button."
+    preview={<VlanPreview vid={form.vid} name={form.name} scope={scope} description={form.description} interfaceCount={vlan?.interface_count} editing={!!vlan} />}>
+    <form id={formId} onSubmit={submit} noValidate>
+      <EditorSection title="Identity">
+        {!vlan && <div className="field-row">
+          <SelectField label="Site" value={form.site_id} onChange={e => setForm({ ...form, site_id: e.target.value })}
+            placeholder={perm.global('inventory.write') ? 'Global (all sites)' : 'Select a site'} options={siteOptions} />
+          <Field label="VLAN ID" inputMode="numeric" value={form.vid} onChange={e => setForm({ ...form, vid: e.target.value })} error={errors.vid} autoFocus hint="1 to 4094." />
+        </div>}
         <Field label="VLAN name" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} error={errors.name} maxLength={64} autoFocus={!!vlan} />
         <Field label="Description" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} error={errors.description} maxLength={200} />
-        <FormError>{error}</FormError>
-        <div className="form-actions">
-          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : vlan ? 'Save changes' : 'Create VLAN'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-        </div>
-      </form>
-    </DialogContent>
-  </Dialog>
+      </EditorSection>
+      <FormError>{error}</FormError>
+    </form>
+  </SplitEditor>
 }
 
 type Dlg = { k: 'vrf'; vrf?: Vrf } | { k: 'vrf-del'; vrf: Vrf } | { k: 'vlan'; vlan?: Vlan } | { k: 'vlan-del'; vlan: Vlan }

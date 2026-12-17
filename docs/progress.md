@@ -460,6 +460,15 @@ two viewer tests run). Demo rebuilt; all 20 screens checked in a browser:
 English headings, no Indonesian app text, no horizontal overflow, no console
 errors.
 
+### Split editor (2026-12-17, ADR-0016)
+
+- Create/edit dialogs open as a wide split editor: read-only preview left, form right, fixed header and footer. Below 900 px the panes stack (form first); below 640 px the editor fills the screen with 44 px footer buttons.
+- One close guard: Cancel, Close, Escape and outside click ask "Discard your changes?" when the form is dirty; busy blocks closing.
+- Migrated: device, rack, install/move (real rack drawing, confirm still waits for the server dry run), site, room, device type, interface, interface VLANs, prefix, allocate, IP address, VRF, VLAN, cable create/edit, BMC enrol/edit/rotate, management network, BMC identity review, maintenance window, create user. Confirmations, password/MFA, alert ack/resolve and imports stay compact.
+- Previews use only the draft and data already loaded: no invented counts or readings, "—" when missing. BMC and user previews never contain passwords, usernames, PEM or fingerprints; dirty state uses only a "secret field has text" flag.
+- Fixed on the way: unticking "Release from device now" on an IP address no longer sends a device picked before the release (test written first, seen failing).
+- Evidence: `scripts/test.sh web-unit` 327/327 (24 files), build OK, 0 vulnerabilities; `scripts/test-e2e.sh` 68/68 (15.0 min); demo click-through of 11 editors in light and dark at 1440 and 390 px: all open, page and editor overflow 0, console clean.
+
 ## Next
 
 The owner allowed reading one R640 (2026-12-14) and adds it with `scripts/canary-add-server.py`. The stack for it is up and empty: `scripts/canary.sh`, https://localhost:9445. The R640 is being read since 2026-12-14 09:43 UTC; comparing its values with the iDRAC page and the 24 hours are open.

@@ -1,16 +1,20 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type IpAddress } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { EditorSection, SplitEditor } from '@/components/editor/SplitEditor'
+import { changed } from '@/components/editor/changed'
+import { Fact, Facts } from '@/components/layout/Facts'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { CheckField, SelectField } from '@/components/form/Controls'
 import { Field, FormError } from '@/components/form/Field'
 import { Section } from '@/components/layout/Section'
 import { Status } from '@/components/status/Status'
 import { errorText } from '@/features/auth/messages'
-import { InterfaceBinder } from './InterfaceBinder'
+import { InterfaceBinder, type BinderPick } from './InterfaceBinder'
+import { AddressPreview } from './networkPreviews'
 import type { FieldErrors } from './forms'
 import { ipamStatusLabel, ipamStatusOptions, ipamStatusTone, validateAddress, type AddressFormValues } from './ipam'
 import { fetchAll, orNone, usePermission, useSites } from './shared'
@@ -28,9 +32,12 @@ function refresh(client: ReturnType<typeof useQueryClient>) {
 export function AddressDialog({ address, siteId, onClose }: { address?: IpAddress; siteId?: string; onClose: () => void }) {
   const client = useQueryClient()
   const vrfs = useVrfs()
-  const [form, setForm] = useState<AddressFormValues>({ vrf_id: address?.vrf_id ?? '', address: address?.address ?? '', status: address?.status ?? 'active', description: address?.description ?? '' })
+  const formId = useId()
+  const [initial] = useState<AddressFormValues>(() => ({ vrf_id: address?.vrf_id ?? '', address: address?.address ?? '', status: address?.status ?? 'active', description: address?.description ?? '' }))
+  const [form, setForm] = useState<AddressFormValues>(initial)
   const [interfaceId, setInterfaceId] = useState('')
   const [deviceId, setDeviceId] = useState('')
+  const [pick, setPick] = useState<BinderPick>({ device: null, iface: null })
   const [unbind, setUnbind] = useState(false)
   const [errors, setErrors] = useState<FieldErrors>({})
   const [error, setError] = useState('')
@@ -56,33 +63,39 @@ export function AddressDialog({ address, siteId, onClose }: { address?: IpAddres
     if (v) save.mutate(v)
   }
   const defaultVrf = vrfs.data?.find(v => v.is_default)
-  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-    <DialogContent className="overlay">
-      <DialogHeader>
-        <DialogTitle>{address ? `Edit address ${address.address}` : 'Add IP address'}</DialogTitle>
-        <DialogDescription>{address ? 'Address and VRF cannot be changed.' : 'The address must be within an existing prefix in the selected VRF.'}</DialogDescription>
-      </DialogHeader>
-      <form className="auth-form" onSubmit={submit} noValidate>
+  const vrfLabel = address ? address.vrf_name : form.vrf_id ? vrfs.data?.find(v => v.id === form.vrf_id)?.name ?? null : defaultVrf ? `${defaultVrf.name} (default)` : null
+  // What the save would record: release, a newly chosen device, or the current binding unchanged.
+  const picked = deviceId ? (pick.device ? (interfaceId && pick.iface ? `${pick.device} : ${pick.iface}` : `${pick.device}, no interface`) : '—') : null
+  const binding = unbind ? 'Released from the device when saved'
+    : picked ?? (address?.device_name ? `${address.device_name}${address.interface_name ? ` : ${address.interface_name}` : ''}` : 'Not assigned to a device')
+
+  return <SplitEditor
+    title={address ? `Edit address ${address.address}` : 'Add IP address'}
+    description={address ? 'Address and VRF cannot be changed.' : 'The address must be within an existing prefix in the selected VRF.'}
+    formId={formId} busy={save.isPending} dirty={changed({ ...initial, deviceId: '', interfaceId: '', unbind: false }, { ...form, deviceId, interfaceId, unbind })} onClose={onClose}
+    submitLabel={address ? 'Save changes' : 'Create address'}
+    footerNote="Nothing is saved until you select the button."
+    preview={<AddressPreview address={form.address} vrf={vrfLabel} prefix={address?.prefix ?? null} status={form.status} description={form.description} binding={binding} editing={!!address} />}>
+    <form id={formId} onSubmit={submit} noValidate>
+      <EditorSection title="Address">
         {address
-          ? <dl className="facts"><div><dt>Address</dt><dd className="mono">{address.address}</dd></div><div><dt>VRF</dt><dd>{address.vrf_name}</dd></div><div><dt>Prefix</dt><dd className="mono">{address.prefix}</dd></div>
-            <div><dt>Used by</dt><dd>{address.device_name ? boundText(address) : 'Not assigned to a device'}</dd></div></dl>
-          : <>
+          ? <Facts label="Fixed after creation"><Fact label="Address"><span className="mono">{address.address}</span></Fact><Fact label="VRF">{address.vrf_name}</Fact>
+            <Fact label="Prefix"><span className="mono">{address.prefix}</span></Fact><Fact label="Used by">{address.device_name ? boundText(address) : 'Not assigned to a device'}</Fact></Facts>
+          : <div className="field-row">
+            <Field label="IP address" value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} error={errors.address} autoFocus spellCheck={false} className="mono" hint="Without a prefix length, for example 192.0.2.10." />
             <SelectField label="VRF" value={form.vrf_id} onChange={e => setForm({ ...form, vrf_id: e.target.value })}
               placeholder={defaultVrf ? `${defaultVrf.name} (default)` : 'Default VRF'} options={(vrfs.data ?? []).filter(v => !v.is_default).map(v => ({ value: v.id, label: v.name }))} />
-            <Field label="IP address" value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} error={errors.address} autoFocus spellCheck={false} className="mono" hint="Without a prefix length, for example 192.0.2.10." />
-          </>}
+          </div>}
         <SelectField label="Status" value={form.status} onChange={e => setForm({ ...form, status: e.target.value as AddressFormValues['status'] })} options={ipamStatusOptions} />
         <Field label="Description" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} error={errors.description} maxLength={200} />
-        {address?.device_id && <CheckField label="Release from device now" checked={unbind} onChange={e => setUnbind(e.target.checked)} />}
-        {!unbind && <InterfaceBinder siteId={address?.site_id ?? siteId} interfaceId={interfaceId} onChange={setInterfaceId} onDeviceChange={setDeviceId} idPrefix="addr" />}
-        <FormError>{error}</FormError>
-        <div className="form-actions">
-          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : address ? 'Save changes' : 'Create address'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-        </div>
-      </form>
-    </DialogContent>
-  </Dialog>
+      </EditorSection>
+      <EditorSection title="Device binding">
+        {address?.device_id && <CheckField label="Release from device now" checked={unbind} onChange={e => { setUnbind(e.target.checked); setDeviceId(''); setInterfaceId('') }} />}
+        {!unbind && <InterfaceBinder siteId={address?.site_id ?? siteId} interfaceId={interfaceId} onChange={setInterfaceId} onDeviceChange={setDeviceId} onPick={setPick} idPrefix="addr" />}
+      </EditorSection>
+      <FormError>{error}</FormError>
+    </form>
+  </SplitEditor>
 }
 
 function DeleteAddressDialog({ address, onClose }: { address: IpAddress; onClose: () => void }) {

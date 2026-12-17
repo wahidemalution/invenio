@@ -114,7 +114,9 @@ describe('device BMC tab', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Register BMC' }))
     const dialog = await screen.findByRole('dialog')
     await userEvent.type(within(dialog).getByLabelText('BMC IP address'), '192.0.2.11')
-    await userEvent.type(within(dialog).getByLabelText('SHA-256 fingerprint'), 'ab'.repeat(32))
+    // A fingerprint is pasted, not typed; typing 64 characters only slows the test.
+    await userEvent.click(within(dialog).getByLabelText('SHA-256 fingerprint'))
+    await userEvent.paste('ab'.repeat(32))
     await userEvent.type(within(dialog).getByLabelText('BMC username'), 'dcim-monitor')
     const pw = within(dialog).getByLabelText('BMC password')
     expect(pw).toHaveAttribute('type', 'password')

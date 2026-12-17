@@ -1,15 +1,19 @@
-import { Fragment, useState, type FormEvent } from 'react'
+import { Fragment, useId, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type Prefix, type PrefixUtilization } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { EditorSection, SplitEditor } from '@/components/editor/SplitEditor'
+import { changed } from '@/components/editor/changed'
+import { Fact, Facts } from '@/components/layout/Facts'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { SelectField } from '@/components/form/Controls'
 import { Field, FormError } from '@/components/form/Field'
 import { Section } from '@/components/layout/Section'
 import { Status } from '@/components/status/Status'
 import { errorText } from '@/features/auth/messages'
-import { InterfaceBinder } from './InterfaceBinder'
+import { InterfaceBinder, type BinderPick } from './InterfaceBinder'
+import { AllocatePreview, PrefixPreview } from './networkPreviews'
 import { formatBig, formatPercent, groupByVrf, ipamStatusLabel, ipamStatusOptions, ipamStatusTone, networkTypeLabel, networkTypes, validatePrefix, type PrefixFormValues } from './ipam'
 import { PrefixAddresses } from './PrefixAddresses'
 import type { FieldErrors } from './forms'
@@ -49,16 +53,18 @@ function refresh(client: ReturnType<typeof useQueryClient>) {
   for (const k of ['prefixes', 'prefix-util', 'addresses', 'vrfs']) void client.invalidateQueries({ queryKey: [k] })
 }
 
-function PrefixDialog({ prefix, onClose }: { prefix?: Prefix; onClose: () => void }) {
+export function PrefixDialog({ prefix, onClose }: { prefix?: Prefix; onClose: () => void }) {
   const client = useQueryClient()
   const perm = usePermission()
   const vrfs = useVrfs()
   const sites = useSites()
+  const formId = useId()
   const defaultVrf = vrfs.data?.find(v => v.is_default)
-  const [form, setForm] = useState<PrefixFormValues>({
+  const [initial] = useState<PrefixFormValues>(() => ({
     vrf_id: prefix?.vrf_id ?? '', network: prefix?.network ?? '', site_id: prefix?.site_id ?? '',
     status: prefix?.status ?? 'active', role: prefix?.role ?? '', description: prefix?.description ?? ''
-  })
+  }))
+  const [form, setForm] = useState<PrefixFormValues>(initial)
   const [errors, setErrors] = useState<FieldErrors>({})
   const [error, setError] = useState('')
   const save = useMutation({
@@ -79,35 +85,49 @@ function PrefixDialog({ prefix, onClose }: { prefix?: Prefix; onClose: () => voi
     if (v) save.mutate(v)
   }
   const siteOptions = (sites.data ?? []).filter(s => perm.can('inventory.write', s.id)).map(s => ({ value: s.id, label: `${s.code} · ${s.name}` }))
-  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-    <DialogContent className="overlay">
-      <DialogHeader>
-        <DialogTitle>{prefix ? `Edit prefix ${prefix.network}` : 'Add prefix'}</DialogTitle>
-        <DialogDescription>{prefix ? 'Prefix, VRF, and site cannot be changed after creation. Delete and recreate the prefix if they are incorrect.' : 'The parent prefix is selected automatically from the smallest containing prefix in the same VRF.'}</DialogDescription>
-      </DialogHeader>
-      <form className="auth-form" onSubmit={submit} noValidate>
+  const vrfLabel = prefix ? prefix.vrf_name : form.vrf_id ? vrfs.data?.find(v => v.id === form.vrf_id)?.name ?? null : defaultVrf ? `${defaultVrf.name} (default)` : null
+  const site = sites.data?.find(s => s.id === form.site_id)
+  const siteLabel = prefix ? prefix.site_code ?? 'Global' : site ? `${site.code} · ${site.name}` : perm.global('inventory.write') ? 'Global' : null
+  // Edit only: utilization the page already loaded when the row was opened. Never fetched here.
+  const utilization = prefix ? client.getQueryData<PrefixUtilization>(['prefix-util', prefix.id]) : undefined
+  const extraOpen = !!(errors.description || initial.description)
+
+  return <SplitEditor
+    title={prefix ? `Edit prefix ${prefix.network}` : 'Add prefix'}
+    description={prefix ? 'Prefix, VRF, and site cannot be changed after creation. Delete and recreate the prefix if they are incorrect.' : 'The parent prefix is selected automatically from the smallest containing prefix in the same VRF.'}
+    formId={formId} busy={save.isPending} dirty={changed(initial, form)} onClose={onClose}
+    submitLabel={prefix ? 'Save changes' : 'Create prefix'}
+    footerNote="Nothing is saved until you select the button."
+    preview={<PrefixPreview network={form.network} vrf={vrfLabel} site={siteLabel} status={form.status} role={form.role} description={form.description}
+      editing={!!prefix} addressCount={prefix?.address_count} utilization={utilization} />}>
+    <form id={formId} onSubmit={submit} noValidate>
+      <EditorSection title="Network">
         {prefix
-          ? <dl className="facts"><div><dt>Prefix</dt><dd className="mono">{prefix.network}</dd></div><div><dt>VRF</dt><dd>{prefix.vrf_name}</dd></div><div><dt>Site</dt><dd>{prefix.site_code ?? 'Global'}</dd></div></dl>
+          ? <Facts label="Fixed after creation"><Fact label="Prefix"><span className="mono">{prefix.network}</span></Fact><Fact label="VRF">{prefix.vrf_name}</Fact><Fact label="Site">{prefix.site_code ?? 'Global'}</Fact></Facts>
           : <>
-            <SelectField label="VRF" value={form.vrf_id} onChange={e => setForm({ ...form, vrf_id: e.target.value })}
-              placeholder={defaultVrf ? `${defaultVrf.name} (default)` : 'Default VRF'} options={(vrfs.data ?? []).filter(v => !v.is_default).map(v => ({ value: v.id, label: v.name }))} />
             <Field label="Prefix (CIDR)" value={form.network} onChange={e => setForm({ ...form, network: e.target.value })} error={errors.network} autoFocus spellCheck={false} className="mono"
               hint="Example: 192.0.2.0/24 or 2001:db8::/32." />
-            <SelectField label="Site" value={form.site_id} onChange={e => setForm({ ...form, site_id: e.target.value })}
-              placeholder={perm.global('inventory.write') ? 'Global (no site)' : 'Select a site'} options={siteOptions} />
+            <div className="field-row">
+              <SelectField label="VRF" value={form.vrf_id} onChange={e => setForm({ ...form, vrf_id: e.target.value })}
+                placeholder={defaultVrf ? `${defaultVrf.name} (default)` : 'Default VRF'} options={(vrfs.data ?? []).filter(v => !v.is_default).map(v => ({ value: v.id, label: v.name }))} />
+              <SelectField label="Site" value={form.site_id} onChange={e => setForm({ ...form, site_id: e.target.value })}
+                placeholder={perm.global('inventory.write') ? 'Global (no site)' : 'Select a site'} options={siteOptions} />
+            </div>
           </>}
-        <SelectField label="Status" value={form.status} onChange={e => setForm({ ...form, status: e.target.value as PrefixFormValues['status'] })} options={ipamStatusOptions} />
-        <SelectField label="Network type" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })} error={errors.role} placeholder="Not specified"
-          options={networkTypes.some(t => t.value === form.role) || !form.role ? networkTypes : [...networkTypes, { value: form.role, label: form.role }]} />
-        <Field label="Description" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} error={errors.description} maxLength={200} />
-        <FormError>{error}</FormError>
-        <div className="form-actions">
-          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : prefix ? 'Save changes' : 'Create prefix'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+      </EditorSection>
+      <EditorSection title="Use">
+        <div className="field-row">
+          <SelectField label="Status" value={form.status} onChange={e => setForm({ ...form, status: e.target.value as PrefixFormValues['status'] })} options={ipamStatusOptions} />
+          <SelectField label="Network type" value={form.role} onChange={e => setForm({ ...form, role: e.target.value })} error={errors.role} placeholder="Not specified"
+            options={networkTypes.some(t => t.value === form.role) || !form.role ? networkTypes : [...networkTypes, { value: form.role, label: form.role }]} />
         </div>
-      </form>
-    </DialogContent>
-  </Dialog>
+      </EditorSection>
+      <EditorSection title="Description" optional open={extraOpen}>
+        <Field label="Description" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} error={errors.description} maxLength={200} />
+      </EditorSection>
+      <FormError>{error}</FormError>
+    </form>
+  </SplitEditor>
 }
 
 function DeletePrefixDialog({ prefix, onClose }: { prefix: Prefix; onClose: () => void }) {
@@ -129,10 +149,12 @@ function DeletePrefixDialog({ prefix, onClose }: { prefix: Prefix; onClose: () =
   </Dialog>
 }
 
-function AllocateDialog({ prefix, onClose }: { prefix: Prefix; onClose: () => void }) {
+export function AllocateDialog({ prefix, onClose }: { prefix: Prefix; onClose: () => void }) {
   const client = useQueryClient()
+  const formId = useId()
   const [description, setDescription] = useState('')
   const [interfaceId, setInterfaceId] = useState('')
+  const [pick, setPick] = useState<BinderPick>({ device: null, iface: null })
   const [error, setError] = useState('')
   const [result, setResult] = useState('')
   const alloc = useMutation({
@@ -140,26 +162,35 @@ function AllocateDialog({ prefix, onClose }: { prefix: Prefix; onClose: () => vo
     onSuccess: a => { setResult(a.address); refresh(client) },
     onError: err => setError(errorText(err))
   })
-  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
+  const title = `Allocate an address from ${prefix.network}`
+  // The address is shown only once the server has assigned it; the request is gone, so a plain dialog closes at once.
+  if (result) return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay">
       <DialogHeader>
-        <DialogTitle>Allocate an address from {prefix.network}</DialogTitle>
+        <DialogTitle>{title}</DialogTitle>
         <DialogDescription>Allocates the lowest available usable address. Does not change DNS, DHCP, or routing.</DialogDescription>
       </DialogHeader>
-      {result ? <>
-        <p className="form-success" role="status">Address allocated: <strong className="mono">{result}</strong></p>
-        <div className="form-actions"><Button onClick={onClose}>Close</Button></div>
-      </> : <form className="auth-form" noValidate onSubmit={e => { e.preventDefault(); setError(''); alloc.mutate() }}>
-        <Field label="Description" value={description} onChange={e => setDescription(e.target.value)} maxLength={200} autoFocus />
-        <InterfaceBinder siteId={prefix.site_id ?? undefined} interfaceId={interfaceId} onChange={setInterfaceId} idPrefix="alloc" />
-        <FormError>{error}</FormError>
-        <div className="form-actions">
-          <Button type="submit" disabled={alloc.isPending}>{alloc.isPending ? 'Allocating…' : 'Allocate address'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-        </div>
-      </form>}
+      <p className="form-success" role="status">Address allocated: <strong className="mono">{result}</strong></p>
+      <div className="form-actions"><Button onClick={onClose}>Close</Button></div>
     </DialogContent>
   </Dialog>
+  return <SplitEditor
+    title={title}
+    description="Allocates the lowest available usable address. Does not change DNS, DHCP, or routing."
+    formId={formId} busy={alloc.isPending} busyLabel="Allocating…" dirty={description !== '' || pick.device !== null || interfaceId !== ''} onClose={onClose}
+    submitLabel="Allocate address"
+    footerNote="The address is assigned when you select the button."
+    preview={<AllocatePreview network={prefix.network} vrf={prefix.vrf_name} site={prefix.site_code ?? 'Global'} device={pick.device} iface={interfaceId ? pick.iface : null} description={description} />}>
+    <form id={formId} noValidate onSubmit={e => { e.preventDefault(); setError(''); alloc.mutate() }}>
+      <EditorSection title="Address">
+        <Field label="Description" value={description} onChange={e => setDescription(e.target.value)} maxLength={200} autoFocus />
+      </EditorSection>
+      <EditorSection title="Interface binding">
+        <InterfaceBinder siteId={prefix.site_id ?? undefined} interfaceId={interfaceId} onChange={setInterfaceId} onPick={setPick} idPrefix="alloc" />
+      </EditorSection>
+      <FormError>{error}</FormError>
+    </form>
+  </SplitEditor>
 }
 
 type Dlg = { kind: 'create' } | { kind: 'edit' | 'delete' | 'allocate'; prefix: Prefix }

@@ -1,23 +1,28 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type ManagementCidr } from '@/api/client'
 import { Button } from '@/components/ui/button'
+import { EditorNotice, EditorPreview, EditorSection, PreviewCard, SplitEditor } from '@/components/editor/SplitEditor'
+import { changed } from '@/components/editor/changed'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { SelectField } from '@/components/form/Controls'
 import { Field, FormError } from '@/components/form/Field'
+import { Fact, Facts } from '@/components/layout/Facts'
 import { Section } from '@/components/layout/Section'
 import { Status } from '@/components/status/Status'
 import { errorText } from '@/features/auth/messages'
 import { orNone, QueryState, usePermission, useSites } from '@/features/inventory/shared'
 import { connectivityView, NONE, statusView } from './bmc'
 
-function CidrForm({ siteOptions, onDone }: { siteOptions: { value: string; label: string }[]; onDone: () => void }) {
+function CidrDialog({ siteOptions, onDone }: { siteOptions: { value: string; label: string }[]; onDone: () => void }) {
   const client = useQueryClient()
-  const [site, setSite] = useState(siteOptions.length === 1 ? siteOptions[0]!.value : '')
-  const [cidr, setCidr] = useState('')
-  const [port, setPort] = useState('443')
-  const [description, setDescription] = useState('')
+  const formId = useId()
+  const [initial] = useState(() => ({ site: siteOptions.length === 1 ? siteOptions[0]!.value : '', cidr: '', port: '443', description: '' }))
+  const [site, setSite] = useState(initial.site)
+  const [cidr, setCidr] = useState(initial.cidr)
+  const [port, setPort] = useState(initial.port)
+  const [description, setDescription] = useState(initial.description)
   const [error, setError] = useState('')
   const create = useMutation({
     mutationFn: () => api.createManagementCidr({ site_id: site, cidr: cidr.trim(), port: Number(port), description: description.trim() || null }),
@@ -31,15 +36,36 @@ function CidrForm({ siteOptions, onDone }: { siteOptions: { value: string; label
     setError('')
     create.mutate()
   }
-  return <form className="auth-form" onSubmit={submit} noValidate aria-label="Add management network">
-    <p className="field-hint">Minimum /8 for IPv4 or /32 for IPv6. Loopback, link-local, and multicast addresses are always rejected.</p>
-    <SelectField label="Site" value={site} onChange={e => setSite(e.target.value)} options={siteOptions} placeholder="Select site" />
-    <Field label="Network (CIDR)" value={cidr} onChange={e => setCidr(e.target.value)} spellCheck={false} placeholder="e.g. 192.0.2.0/24" />
-    <Field label="BMC HTTPS port" value={port} onChange={e => setPort(e.target.value)} inputMode="numeric" />
-    <Field label="Description" value={description} onChange={e => setDescription(e.target.value)} maxLength={200} />
-    <FormError>{error}</FormError>
-    <div className="form-actions"><Button type="submit" disabled={create.isPending}>{create.isPending ? 'Saving…' : 'Approve network'}</Button><Button type="button" variant="ghost" onClick={onDone}>Cancel</Button></div>
-  </form>
+  const p = Number(port)
+  const siteLabel = siteOptions.find(o => o.value === site)?.label
+  return <SplitEditor
+    title="Add management network"
+    description="The collector only connects to BMC addresses inside approved networks and ports."
+    formId={formId} busy={create.isPending} dirty={changed(initial, { site, cidr, port, description })} onClose={onDone}
+    submitLabel="Approve network"
+    footerNote="Nothing is saved until you select the button."
+    preview={<EditorPreview>
+      <PreviewCard title={cidr.trim() ? <code>{cidr.trim()}</code> : <span className="preview-empty">No network entered</span>} subtitle="BMC management network">
+        <Facts label="Management network preview">
+          <Fact label="Site" wide>{siteLabel ?? NONE}</Fact>
+          <Fact label="BMC HTTPS port">{Number.isInteger(p) && p >= 1 && p <= 65535 ? p : NONE}</Fact>
+          <Fact label="Description" wide>{description.trim() || NONE}</Fact>
+        </Facts>
+      </PreviewCard>
+      <EditorNotice title="Only approved management networks are contacted; nothing is scanned." />
+    </EditorPreview>}>
+    <form id={formId} onSubmit={submit} noValidate aria-label="Add management network">
+      <EditorSection title="Network" description="Minimum /8 for IPv4 or /32 for IPv6. Loopback, link-local, and multicast addresses are always rejected.">
+        <SelectField label="Site" value={site} onChange={e => setSite(e.target.value)} options={siteOptions} placeholder="Select site" />
+        <div className="field-row">
+          <Field label="Network (CIDR)" value={cidr} onChange={e => setCidr(e.target.value)} spellCheck={false} placeholder="e.g. 192.0.2.0/24" autoFocus />
+          <Field label="BMC HTTPS port" value={port} onChange={e => setPort(e.target.value)} inputMode="numeric" />
+        </div>
+        <Field label="Description" value={description} onChange={e => setDescription(e.target.value)} maxLength={200} />
+      </EditorSection>
+      <FormError>{error}</FormError>
+    </form>
+  </SplitEditor>
 }
 
 function CidrTable({ items, manageable }: { items: ManagementCidr[]; manageable: (siteId: string) => boolean }) {
@@ -90,8 +116,8 @@ export function ManagementCidrsPage() {
     <div className="stack">
       <Section title="BMC management networks" detail="The collector only connects to addresses within these networks and ports. No network scanning is performed.">
         <div className="section-body">
-          {canManage && !adding && <div className="form-actions panel-actions"><Button onClick={() => setAdding(true)}>Add network</Button></div>}
-          {adding && <CidrForm siteOptions={manageSites.map(s => ({ value: s.id, label: `${s.code} · ${s.name}` }))} onDone={() => setAdding(false)} />}
+          {canManage && <div className="form-actions panel-actions"><Button onClick={() => setAdding(true)}>Add network</Button></div>}
+          {adding && <CidrDialog siteOptions={manageSites.map(s => ({ value: s.id, label: `${s.code} · ${s.name}` }))} onDone={() => setAdding(false)} />}
           <QueryState query={cidrs} what="management networks" isEmpty={!cidrs.data?.items.length}
             emptyText={canManage ? 'No approved management networks yet. Add a BMC network before registering BMCs.' : 'No approved management networks yet.'}>
             <CidrTable items={cidrs.data?.items ?? []} manageable={id => perm.can('credentials.manage', id)} />

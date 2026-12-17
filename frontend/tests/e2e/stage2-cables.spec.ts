@@ -138,6 +138,9 @@ test('a second cable on a connected interface is refused', async () => {
   // Same label in the same site is refused by the API.
   await expect(dialog.getByRole('alert')).toContainText('Another cable already uses this label')
   await dialog.getByRole('button', { name: 'Cancel' }).click()
+  // The form holds unsaved input, so the split editor asks first (ADR-0016).
+  await dialog.getByRole('button', { name: 'Discard changes' }).click()
+  await expect(dialog).toBeHidden()
 })
 
 test('the API refuses a second cable on a connected interface even if the UI is bypassed', async () => {
@@ -184,6 +187,8 @@ test('disconnecting frees both interfaces', async () => {
   await pick(create.getByLabel('Device A', { exact: true }), SW1)
   await expect(create.getByLabel('Interface A', { exact: true }).locator('option', { hasText: 'eth0' })).toBeEnabled()
   await create.getByRole('button', { name: 'Cancel' }).click()
+  await create.getByRole('button', { name: 'Discard changes' }).click()
+  await expect(create).toBeHidden()
 })
 
 test('connections page has no horizontal overflow at 375px', async () => {

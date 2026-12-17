@@ -1,11 +1,14 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type MaintenanceWindow } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { EditorNotice, EditorPreview, EditorSection, PreviewCard, SplitEditor } from '@/components/editor/SplitEditor'
+import { changed } from '@/components/editor/changed'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { CheckField, SelectField, TextAreaField } from '@/components/form/Controls'
 import { Field, FormError } from '@/components/form/Field'
+import { Fact, Facts } from '@/components/layout/Facts'
 import { Section } from '@/components/layout/Section'
 import { Status, type Tone } from '@/components/status/Status'
 import { errorText } from '@/features/auth/messages'
@@ -20,6 +23,15 @@ function stateOf(w: MaintenanceWindow): { tone: Tone; label: string } {
 }
 const canEnd = (w: MaintenanceWindow) => !w.ended_early_at && Date.parse(w.ends_at) > Date.now()
 const MAX_MS = 14 * 24 * 3600_000
+const NONE = '—'
+
+/** Whole minutes as "1 d 2 h 30 min"; parts that are zero are left out. */
+function duration(ms: number) {
+  const m = Math.round(ms / 60_000)
+  const parts = [[Math.floor(m / 1440), 'd'], [Math.floor(m % 1440 / 60), 'h'], [m % 60, 'min']] as const
+  return parts.filter(([n]) => n > 0).map(([n, u]) => `${n} ${u}`).join(' ') || '0 min'
+}
+const listNames = (names: string[]) => names.length <= 5 ? names.join(', ') : `${names.slice(0, 5).join(', ')} and ${names.length - 5} more`
 
 function CreateDialog({ onClose }: { onClose: () => void }) {
   const tz = useDisplayTimezone()
@@ -27,13 +39,18 @@ function CreateDialog({ onClose }: { onClose: () => void }) {
   const perm = usePermission()
   const sites = useSites()
   const options = (sites.data ?? []).filter(s => perm.can('alerts.ack', s.id)).map(s => ({ value: s.id, label: `${s.code} · ${s.name}` }))
-  const [siteId, setSite] = useState('')
-  const [some, setSome] = useState(false)
-  const [picked, setPicked] = useState<string[]>([])
+  const formId = useId()
+  const [initial] = useState(() => ({
+    siteId: '', some: false, picked: [] as string[],
+    start: isoToZoned(new Date(), tz), end: isoToZoned(new Date(Date.now() + 2 * 3600_000), tz), reason: ''
+  }))
+  const [siteId, setSite] = useState(initial.siteId)
+  const [some, setSome] = useState(initial.some)
+  const [picked, setPicked] = useState<string[]>(initial.picked)
   const [find, setFind] = useState('')
-  const [start, setStart] = useState(() => isoToZoned(new Date(), tz))
-  const [end, setEnd] = useState(() => isoToZoned(new Date(Date.now() + 2 * 3600_000), tz))
-  const [reason, setReason] = useState('')
+  const [start, setStart] = useState(initial.start)
+  const [end, setEnd] = useState(initial.end)
+  const [reason, setReason] = useState(initial.reason)
   const [error, setError] = useState('')
   const devices = useQuery({ queryKey: ['devices', 'maintenance', siteId], queryFn: () => fetchAll(c => api.devices({ site_id: siteId }, c)), enabled: some && !!siteId })
   const save = useMutation({
@@ -57,13 +74,34 @@ function CreateDialog({ onClose }: { onClose: () => void }) {
     save.mutate({ site_id: siteId, ...(some ? { device_ids: picked } : {}), starts_at: from, ends_at: to, reason: reason.trim() })
   }
   const shown = (devices.data ?? []).filter(d => d.name.toLowerCase().includes(find.trim().toLowerCase()))
-  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-    <DialogContent className="overlay">
-      <DialogHeader>
-        <DialogTitle>Schedule maintenance</DialogTitle>
-        <DialogDescription>Alerts are still recorded during this window but marked Suppressed by maintenance. Monitoring continues.</DialogDescription>
-      </DialogHeader>
-      <form className="auth-form" onSubmit={submit} noValidate>
+  const from = zonedToISO(start, tz)
+  const to = zonedToISO(end, tz)
+  const span = from && to && to > from ? Date.parse(to) - Date.parse(from) : null
+  const siteLabel = options.find(o => o.value === siteId)?.label
+  const pickedNames = (devices.data ?? []).filter(d => picked.includes(d.id)).map(d => d.name)
+  const preview = <EditorPreview>
+    <PreviewCard title={reason.trim() || <span className="preview-empty">No reason yet</span>} subtitle={siteLabel ?? 'No site selected'}>
+      <Facts label="Maintenance preview">
+        <Fact label="Site" wide>{siteLabel ?? NONE}</Fact>
+        <Fact label="Scope" wide>{!some ? 'Entire site'
+          : <>{picked.length} selected {picked.length === 1 ? 'device' : 'devices'}{pickedNames.length > 0 && <small className="block muted">{listNames(pickedNames)}</small>}</>}</Fact>
+        <Fact label="Starts">{formatTime(from, tz)}</Fact>
+        <Fact label="Ends">{formatTime(to, tz)}</Fact>
+        <Fact label="Duration">{span === null ? NONE : duration(span)}</Fact>
+        <Fact label="Time zone">{tz}</Fact>
+      </Facts>
+    </PreviewCard>
+    <EditorNotice title="Alerts are suppressed; monitoring continues." />
+  </EditorPreview>
+  return <SplitEditor
+    title="Schedule maintenance"
+    description="Alerts are still recorded during this window but marked Suppressed by maintenance. Monitoring continues."
+    formId={formId} busy={save.isPending} onClose={onClose} submitLabel="Save schedule"
+    dirty={changed(initial, { siteId, some, picked, start, end, reason })}
+    footerNote="Nothing is saved until you select the button."
+    preview={preview}>
+    <form id={formId} onSubmit={submit} noValidate>
+      <EditorSection title="Scope">
         <SelectField label="Site" value={siteId} placeholder="Select site" options={options} onChange={e => { setSite(e.target.value); setPicked([]) }} />
         <CheckField label="Selected devices only" checked={some} onChange={e => setSome(e.target.checked)} hint="Otherwise, the window applies to the entire site." />
         {some && siteId && <fieldset className="device-picker">
@@ -77,17 +115,19 @@ function CreateDialog({ onClose }: { onClose: () => void }) {
             </div>
           </QueryState>
         </fieldset>}
-        <Field label="Starts" type="datetime-local" value={start} onChange={e => setStart(e.target.value)} />
-        <Field label="Ends" type="datetime-local" value={end} onChange={e => setEnd(e.target.value)} hint={`Time zone: ${tz}. Maximum 14 days.`} />
-        <TextAreaField label="Reason" value={reason} maxLength={500} rows={2} onChange={e => setReason(e.target.value)} />
-        <FormError>{error}</FormError>
-        <div className="form-actions">
-          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save schedule'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+      </EditorSection>
+      <EditorSection title="Time">
+        <div className="field-row">
+          <Field label="Starts" type="datetime-local" value={start} onChange={e => setStart(e.target.value)} />
+          <Field label="Ends" type="datetime-local" value={end} onChange={e => setEnd(e.target.value)} hint={`Time zone: ${tz}. Maximum 14 days.`} />
         </div>
-      </form>
-    </DialogContent>
-  </Dialog>
+      </EditorSection>
+      <EditorSection title="Reason">
+        <TextAreaField label="Reason" value={reason} maxLength={500} rows={2} onChange={e => setReason(e.target.value)} />
+      </EditorSection>
+      <FormError>{error}</FormError>
+    </form>
+  </SplitEditor>
 }
 
 function EndDialog({ w, onClose }: { w: MaintenanceWindow; onClose: () => void }) {

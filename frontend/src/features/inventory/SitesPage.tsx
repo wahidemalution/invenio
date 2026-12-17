@@ -1,15 +1,17 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, type Room, type Site } from '@/api/client'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { EditorNotice, EditorPreview, EditorSection, PreviewCard, SplitEditor } from '@/components/editor/SplitEditor'
+import { changed } from '@/components/editor/changed'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { CheckField, SelectField } from '@/components/form/Controls'
 import { Field, FormError } from '@/components/form/Field'
+import { Fact, Facts } from '@/components/layout/Facts'
 import { Section } from '@/components/layout/Section'
 import { Status, type Tone } from '@/components/status/Status'
 import { errorText } from '@/features/auth/messages'
-import { orNone, QueryState, usePermission, useRooms, useSites } from './shared'
+import { NONE, orNone, QueryState, usePermission, useRooms, useSites } from './shared'
 
 const siteStatus: Record<Site['status'], { tone: Tone; label: string }> = {
   planned: { tone: 'unknown', label: 'Planned' },
@@ -21,12 +23,14 @@ const statusOptions = Object.entries(siteStatus).map(([value, s]) => ({ value, l
 /** Trimmed text, or null when empty, for optional text columns. */
 const nullable = (v: string) => v.trim() === '' ? null : v.trim()
 
-function SiteDialog({ site, onClose }: { site?: Site; onClose: () => void }) {
+function SiteDialog({ site, roomCount, onClose }: { site?: Site; roomCount?: number | null; onClose: () => void }) {
   const client = useQueryClient()
-  const [form, setForm] = useState({
+  const formId = useId()
+  const [initial] = useState(() => ({
     code: site?.code ?? '', name: site?.name ?? '', timezone: site?.timezone ?? 'Asia/Jakarta',
     address: site?.address ?? '', status: site?.status ?? 'active', allow_half_depth: site?.allow_half_depth ?? true
-  })
+  }))
+  const [form, setForm] = useState(initial)
   const [error, setError] = useState('')
   const save = useMutation({
     mutationFn: () => site
@@ -46,35 +50,58 @@ function SiteDialog({ site, onClose }: { site?: Site; onClose: () => void }) {
     setError('')
     save.mutate()
   }
-  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-    <DialogContent className="overlay">
-      <DialogHeader>
-        <DialogTitle>{site ? `Edit site ${site.code}` : 'Add site'}</DialogTitle>
-        <DialogDescription>{site ? 'Site code cannot be changed.' : 'A site is a physical location, such as a data center. Rooms and racks are created within it.'}</DialogDescription>
-      </DialogHeader>
-      <form className="auth-form" onSubmit={submit} noValidate>
+  const code = site ? site.code : form.code.trim().toUpperCase()
+  const st = siteStatus[form.status]
+  return <SplitEditor
+    title={site ? `Edit site ${site.code}` : 'Add site'}
+    description={site ? 'Site code cannot be changed.' : 'A site is a physical location, such as a data center. Rooms and racks are created within it.'}
+    formId={formId} busy={save.isPending} dirty={changed(initial, form)} onClose={onClose}
+    submitLabel={site ? 'Save changes' : 'Create site'}
+    footerNote="Nothing is saved until you select the button."
+    preview={<EditorPreview state={site ? 'Proposed changes, not saved' : 'Draft, not saved'}>
+      <PreviewCard
+        title={form.name.trim() || <span className="preview-empty">Unnamed site</span>}
+        subtitle={code || 'No site code yet'}
+        status={<Status tone={st.tone}>{st.label}</Status>}>
+        <Facts label="Site preview">
+          <Fact label="Site code">{code || NONE}</Fact>
+          <Fact label="Time zone">{form.timezone.trim() || NONE}</Fact>
+          <Fact label="Address" wide>{form.address.trim() || NONE}</Fact>
+          <Fact label="Rooms">{site ? (roomCount ?? NONE) : 'Added after the site is created'}</Fact>
+          {site && <Fact label="Half-depth devices">{form.allow_half_depth ? 'Allowed' : 'Not allowed'}</Fact>}
+        </Facts>
+        <p className="hw-caption">{code || 'Site'} › rooms › racks</p>
+      </PreviewCard>
+      {site && site.allow_half_depth && !form.allow_half_depth && <EditorNotice title="Half-depth devices will not be allowed.">
+        When disabled, every device occupies both the front and rear faces.
+      </EditorNotice>}
+    </EditorPreview>}>
+    <form id={formId} onSubmit={submit} noValidate>
+      <EditorSection title="Identity">
         {!site && <Field label="Site code" value={form.code} onChange={set('code')} autoFocus autoCapitalize="characters" spellCheck={false} hint="Uppercase letters, digits, or hyphens, for example DC-JKT1." />}
         <Field label="Site name" value={form.name} onChange={set('name')} maxLength={200} autoFocus={!!site} />
+      </EditorSection>
+      <EditorSection title="Location">
         <Field label="Time zone" value={form.timezone} onChange={set('timezone')} spellCheck={false} hint="IANA time zone name, for example Asia/Jakarta." />
         <Field label="Address" value={form.address} onChange={set('address')} />
+      </EditorSection>
+      <EditorSection title={site ? 'Status and policy' : 'Status'}>
         <SelectField label="Site status" value={form.status} onChange={e => setForm({ ...form, status: e.target.value as Site['status'] })} options={statusOptions} />
         {site && <CheckField label="Allow half-depth devices" checked={form.allow_half_depth}
           onChange={e => setForm({ ...form, allow_half_depth: e.target.checked })}
           hint="When disabled, every device occupies both the front and rear faces." />}
-        <FormError>{error}</FormError>
-        <div className="form-actions">
-          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : site ? 'Save changes' : 'Create site'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-        </div>
-      </form>
-    </DialogContent>
-  </Dialog>
+      </EditorSection>
+      <FormError>{error}</FormError>
+    </form>
+  </SplitEditor>
 }
 
-function RoomDialog({ siteId, siteCode, room, onClose }: { siteId: string; siteCode: string; room?: Room; onClose: () => void }) {
+function RoomDialog({ siteId, siteCode, siteName, room, onClose }: { siteId: string; siteCode: string; siteName: string; room?: Room; onClose: () => void }) {
   const client = useQueryClient()
-  const [code, setCode] = useState(room?.code ?? '')
-  const [name, setName] = useState(room?.name ?? '')
+  const formId = useId()
+  const [initial] = useState(() => ({ code: room?.code ?? '', name: room?.name ?? '' }))
+  const [code, setCode] = useState(initial.code)
+  const [name, setName] = useState(initial.name)
   const [error, setError] = useState('')
   const save = useMutation({
     mutationFn: () => room
@@ -89,23 +116,29 @@ function RoomDialog({ siteId, siteCode, room, onClose }: { siteId: string; siteC
     setError('')
     save.mutate()
   }
-  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-    <DialogContent className="overlay">
-      <DialogHeader>
-        <DialogTitle>{room ? `Rename room ${room.code}` : `Add room to ${siteCode}`}</DialogTitle>
-        <DialogDescription>{room ? 'Only the name can be changed.' : 'Room codes must be unique within a site.'}</DialogDescription>
-      </DialogHeader>
-      <form className="auth-form" onSubmit={submit} noValidate>
+  const roomCode = room ? room.code : code.trim().toUpperCase()
+  return <SplitEditor
+    title={room ? `Rename room ${room.code}` : `Add room to ${siteCode}`}
+    description={room ? 'Only the name can be changed.' : 'Room codes must be unique within a site.'}
+    formId={formId} busy={save.isPending} dirty={changed(initial, { code, name })} onClose={onClose}
+    submitLabel={room ? 'Save name' : 'Create room'}
+    footerNote="Nothing is saved until you select the button."
+    preview={<EditorPreview state={room ? 'Proposed changes, not saved' : 'Draft, not saved'}>
+      <PreviewCard title={name.trim() || <span className="preview-empty">Unnamed room</span>} subtitle={`${siteCode} › ${roomCode || 'new room'}`}>
+        <Facts label="Room preview">
+          <Fact label="Site">{`${siteCode} · ${siteName}`}</Fact>
+          <Fact label="Room code">{roomCode || NONE}</Fact>
+        </Facts>
+      </PreviewCard>
+    </EditorPreview>}>
+    <form id={formId} onSubmit={submit} noValidate>
+      <EditorSection title="Room">
         {!room && <Field label="Room code" value={code} onChange={e => setCode(e.target.value)} autoFocus autoCapitalize="characters" spellCheck={false} />}
         <Field label="Room name" value={name} onChange={e => setName(e.target.value)} maxLength={200} autoFocus={!!room} />
-        <FormError>{error}</FormError>
-        <div className="form-actions">
-          <Button type="submit" disabled={save.isPending}>{save.isPending ? 'Saving…' : room ? 'Save name' : 'Create room'}</Button>
-          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-        </div>
-      </form>
-    </DialogContent>
-  </Dialog>
+      </EditorSection>
+      <FormError>{error}</FormError>
+    </form>
+  </SplitEditor>
 }
 
 type Editing = { kind: 'site'; site?: Site } | { kind: 'room'; site: Site; room?: Room }
@@ -152,7 +185,7 @@ export function SitesPage() {
         })}
       </div>
     </QueryState>
-    {editing?.kind === 'site' && <SiteDialog site={editing.site} onClose={() => setEditing(null)} />}
-    {editing?.kind === 'room' && <RoomDialog siteId={editing.site.id} siteCode={editing.site.code} room={editing.room} onClose={() => setEditing(null)} />}
+    {editing?.kind === 'site' && <SiteDialog site={editing.site} roomCount={editing.site && rooms.data ? roomsOf(editing.site.id).length : null} onClose={() => setEditing(null)} />}
+    {editing?.kind === 'room' && <RoomDialog siteId={editing.site.id} siteCode={editing.site.code} siteName={editing.site.name} room={editing.room} onClose={() => setEditing(null)} />}
   </>
 }

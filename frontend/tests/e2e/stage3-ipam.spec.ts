@@ -112,6 +112,9 @@ test('create an address and refuse a duplicate with a clear message', async () =
   await again.getByRole('button', { name: 'Create address' }).click()
   await expect(again.getByRole('alert')).toContainText('already in use')
   await again.getByRole('button', { name: 'Cancel' }).click()
+  // The form holds unsaved input, so the split editor asks first (ADR-0016).
+  await again.getByRole('button', { name: 'Discard changes' }).click()
+  await expect(again).toBeHidden()
 })
 
 test('allocation returns the lowest free usable address, then the next one', async () => {
