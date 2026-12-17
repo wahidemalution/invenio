@@ -21,7 +21,7 @@ export function RackDialog({ rack, onClose, onSaved }: { rack?: Rack; onClose: (
   const rooms = useRooms()
   const [form, setForm] = useState<RackFormValues>({
     room_id: rack?.room_id ?? '', code: rack?.code ?? '', name: rack?.name ?? '', height_u: String(rack?.height_u ?? 42),
-    rated_power_w: rack?.rated_power_w?.toString() ?? '', width_mm: rack?.width_mm?.toString() ?? '', depth_mm: rack?.depth_mm?.toString() ?? '',
+    rated_current_a: rack?.rated_current_a?.toString().replace('.', ',') ?? '', width_mm: rack?.width_mm?.toString() ?? '', depth_mm: rack?.depth_mm?.toString() ?? '',
     numbering: (rack?.numbering as RackFormValues['numbering'] | undefined) ?? 'bottom_up'
   })
   const [archive, setArchive] = useState(false)
@@ -32,10 +32,10 @@ export function RackDialog({ rack, onClose, onSaved }: { rack?: Rack; onClose: (
   const save = useMutation({
     mutationFn: (v: NonNullable<ReturnType<typeof read>>) => rack
       ? api.updateRack(rack.id, {
-        row_version: rack.row_version, name: v.name, height_u: v.height_u, rated_power_w: v.rated_power_w, width_mm: v.width_mm,
+        row_version: rack.row_version, name: v.name, height_u: v.height_u, rated_current_a: v.rated_current_a, width_mm: v.width_mm,
         depth_mm: v.depth_mm, numbering: v.numbering, ...(archive ? { status: 'archived' as const } : {})
       })
-      : api.createRack({ room_id: v.room_id, code: v.code, name: v.name, height_u: v.height_u, rated_power_w: v.rated_power_w, width_mm: v.width_mm, depth_mm: v.depth_mm, numbering: v.numbering }),
+      : api.createRack({ room_id: v.room_id, code: v.code, name: v.name, height_u: v.height_u, rated_current_a: v.rated_current_a, width_mm: v.width_mm, depth_mm: v.depth_mm, numbering: v.numbering }),
     onSuccess: saved => {
       void client.invalidateQueries({ queryKey: ['racks'] })
       void client.invalidateQueries({ queryKey: ['rack'] })
@@ -65,7 +65,7 @@ export function RackDialog({ rack, onClose, onSaved }: { rack?: Rack; onClose: (
     <DialogContent className="overlay">
       <DialogHeader>
         <DialogTitle>{rack ? `Ubah rack ${rack.code}` : 'Tambah rack'}</DialogTitle>
-        <DialogDescription>{rack ? 'Kode dan ruangan tidak dapat diubah.' : 'Rack ditempatkan di satu ruangan. Rating daya diisi manual dan bukan hasil pengukuran.'}</DialogDescription>
+        <DialogDescription>{rack ? 'Kode dan ruangan tidak dapat diubah.' : 'Rack ditempatkan di satu ruangan. Batas arus diisi manual sesuai jatah listrik dari datacenter.'}</DialogDescription>
       </DialogHeader>
       <form className="auth-form" onSubmit={submit} noValidate>
         {!rack && <SelectField label="Ruangan" value={form.room_id} onChange={e => setForm({ ...form, room_id: e.target.value })}
@@ -75,7 +75,7 @@ export function RackDialog({ rack, onClose, onSaved }: { rack?: Rack; onClose: (
         <Field label="Nama rack" value={form.name} onChange={set('name')} error={errors.name} />
         <div className="field-row">
           <Field label="Tinggi (U)" inputMode="numeric" value={form.height_u} onChange={set('height_u')} error={errors.height_u} />
-          <Field label="Rating daya (W)" inputMode="numeric" value={form.rated_power_w} onChange={set('rated_power_w')} error={errors.rated_power_w} hint="Opsional. Kosongkan jika belum diketahui." />
+          <Field label="Batas arus (A)" inputMode="decimal" value={form.rated_current_a} onChange={set('rated_current_a')} error={errors.rated_current_a} hint="Jatah ampere rack dari datacenter, misalnya 16. Opsional." />
         </div>
         <div className="field-row">
           <Field label="Lebar (mm)" inputMode="numeric" value={form.width_mm} onChange={set('width_mm')} error={errors.width_mm} />

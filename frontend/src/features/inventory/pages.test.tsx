@@ -34,7 +34,7 @@ function renderAt(path: string) {
 
 const site = { id: 's1', code: 'DC1', name: 'Data Center Satu', timezone: 'Asia/Jakarta', address: null, status: 'active', allow_half_depth: true, row_version: 1, created_at: '2026-12-01T00:00:00Z' }
 const rack = {
-  id: 'k1', site_id: 's1', room_id: 'r1', room_code: 'R1', room_name: 'Ruang Server', code: 'A01', name: 'Rack A01', height_u: 42, rated_power_w: null,
+  id: 'k1', site_id: 's1', room_id: 'r1', room_code: 'R1', room_name: 'Ruang Server', code: 'A01', name: 'Rack A01', height_u: 42, rated_power_w: null, rated_current_a: null as number | null,
   width_mm: null, depth_mm: null, numbering: 'bottom_up', status: 'active', row_version: 1, used_u: 10, reserved_u: 4, device_count: 3, created_at: '2026-12-01T00:00:00Z'
 }
 
@@ -80,17 +80,63 @@ describe('moving between the user page and the sites page', () => {
 })
 
 describe('racks page', () => {
-  it('shows exact utilization numbers and a dash for a missing rating, never 0', async () => {
+  it('shows exact utilization numbers and an unentered limit as such, never 0', async () => {
     mockApi(readOnly, {
       '/api/v1/racks': { items: [rack], next_cursor: null }, '/api/v1/sites': { items: [site], next_cursor: null }, '/api/v1/rooms': { items: [], next_cursor: null }
     })
     renderAt('/infrastructure/racks')
     const table = await screen.findByRole('table', { name: 'Daftar rack' })
     expect(within(table).getByText(/Terpakai 10 U · Dipesan 4 U · Bebas 28 U/)).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: 'Rating (manual)' })).toBeInTheDocument()
-    expect(within(table).getAllByRole('cell').some(c => c.textContent === '—')).toBe(true)
-    expect(within(table).queryByText('0 W')).not.toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: 'Arus' })).toBeInTheDocument()
+    expect(within(table).getByText('Batas belum diisi')).toBeInTheDocument()
+    expect(within(table).queryByText('0 A')).not.toBeInTheDocument()
+    // Rack codes repeat across datacenters, so each row names its site.
+    expect(within(table).getByText('DC1 · R1')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Tambah rack' })).not.toBeInTheDocument()
+  })
+  it('lists the measured ampere of each rack against its limit (ADR-0014 amendment)', async () => {
+    const group = { id: 'k1', name: 'Rack A01', site_id: 's1', watts: 1500, fresh: 2, monitored: 2, total: 3, amps: 13.2, amps_fresh: 2, open_alerts: 0, rated_current_a: 16 }
+    mockApi(perms(...readOnly, { permission: 'monitoring.read', all_sites: true, site_ids: [] }), {
+      '/api/v1/racks': { items: [{ ...rack, rated_current_a: 16 }, { ...rack, id: 'k2', code: 'A02', name: 'Rack A02', rated_current_a: 32 }], next_cursor: null },
+      '/api/v1/sites': { items: [site], next_cursor: null }, '/api/v1/rooms': { items: [], next_cursor: null },
+      '/api/v1/monitoring/power': { total: { ...group, id: null }, sites: [], racks: [group], devices: null }
+    })
+    renderAt('/infrastructure/racks')
+    const table = await screen.findByRole('table', { name: 'Daftar rack' })
+    const [first, second] = within(table).getAllByRole('row').slice(1)
+    expect(await within(first!).findByText('13,2 A')).toBeInTheDocument()
+    expect(within(first!).getByText('83% dari 16 A').closest('.status')).toHaveClass('status-warning')
+    expect(within(first!).getByText('2 dari 3 server terbaca')).toBeInTheDocument()
+    expect(within(second!).getByText('—')).toBeInTheDocument()
+    expect(within(second!).getByText('Batas 32 A')).toBeInTheDocument()
+  })
+  it('creates a rack with an ampere limit and asks no watts', async () => {
+    const created: unknown[] = []
+    mockApi(writer, {
+      '/api/v1/racks': { items: [], next_cursor: null }, '/api/v1/sites': { items: [site], next_cursor: null },
+      '/api/v1/rooms': { items: [{ id: 'r1', site_id: 's1', code: 'R1', name: 'Ruang Server', row_version: 1, created_at: '2026-12-01T00:00:00Z' }], next_cursor: null }
+    })
+    const base = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input) === '/api/v1/racks' && init?.method === 'POST') {
+        created.push(JSON.parse(String(init.body)))
+        return new Response(JSON.stringify({ ...rack, rated_current_a: 16.5 }), { status: 201 })
+      }
+      return base(input, init)
+    })
+    renderAt('/infrastructure/racks')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Tambah rack' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Tambah rack' })
+    expect(within(dialog).queryByLabelText(/Rating daya/)).not.toBeInTheDocument()
+    await user.selectOptions(within(dialog).getByLabelText('Ruangan'), 'r1')
+    await user.type(within(dialog).getByLabelText('Kode rack'), 'a09')
+    await user.type(within(dialog).getByLabelText('Nama rack'), 'Rack A09')
+    await user.type(within(dialog).getByLabelText('Batas arus (A)'), '16,5')
+    await user.click(within(dialog).getByRole('button', { name: 'Buat rack' }))
+    await waitFor(() => expect(created).toHaveLength(1))
+    expect(created[0]).toMatchObject({ code: 'A09', rated_current_a: 16.5 })
+    expect(created[0]).not.toHaveProperty('rated_power_w')
   })
   it('shows an empty state for a filter with no racks', async () => {
     mockApi(readOnly, { '/api/v1/racks': { items: [], next_cursor: null }, '/api/v1/sites': { items: [], next_cursor: null }, '/api/v1/rooms': { items: [], next_cursor: null } })
@@ -103,7 +149,7 @@ describe('rack detail', () => {
   it('shows no invented telemetry: power is a dash with the manual rating beside it', async () => {
     mockApi(readOnly, {
       '/api/v1/racks/k1/elevation': {
-        rack: { ...rack, rated_power_w: 8000 },
+        rack: { ...rack, rated_power_w: 8000, rated_current_a: 16 },
         placements: [{ placement_id: 'p1', device_id: 'd1', device_name: 'srv-01', lifecycle: 'active', asset_tag: null, manufacturer_name: 'Contoh', type_model: 'M1', category: 'server', start_u: 10, height_u: 2, face: 'full' }],
         reservations: [], non_rack_devices: [{ device_id: 'd2', device_name: 'pdu-kiri', lifecycle: 'active', mounting_note: 'Vertikal sisi kiri', type_model: 'PDU1', category: 'pdu', manufacturer_name: 'Contoh' }], free_u: 30
       }
@@ -121,6 +167,8 @@ describe('rack detail', () => {
     expect(screen.queryByRole('button', { name: 'Tambah reservasi' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('tab', { name: 'Daya & energi' }))
     expect(screen.getByText('Rating (manual)').nextElementSibling).toHaveTextContent('8000 W')
+    // Without a reading the limit is said once, not repeated as a share.
+    expect(screen.getByText('Batas arus (manual)').nextElementSibling).toHaveTextContent(/^16 A$/)
     expect(within(screen.getByRole('tabpanel', { name: 'Daya & energi' })).getByText(/tidak punya izin melihat pemantauan/)).toBeInTheDocument()
   })
   it('shows the monitored power of this rack with coverage, its history and its energy record', async () => {

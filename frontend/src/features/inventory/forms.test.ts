@@ -46,19 +46,28 @@ describe('validateDevice', () => {
 })
 
 describe('validateRack', () => {
-  const base: RackFormValues = { room_id: 'r1', code: ' a01 ', name: 'Rack A01', height_u: '42', rated_power_w: '', width_mm: '', depth_mm: '', numbering: 'bottom_up' }
+  const base: RackFormValues = { room_id: 'r1', code: ' a01 ', name: 'Rack A01', height_u: '42', rated_current_a: '', width_mm: '', depth_mm: '', numbering: 'bottom_up' }
   it('uppercases the code and keeps an empty rating as null, not 0', () => {
     const r = validateRack(base, 'create')
     expect(r.ok).toBe(true)
     if (r.ok) {
       expect(r.value.code).toBe('A01')
-      expect(r.value.rated_power_w).toBeNull()
+      expect(r.value.rated_current_a).toBeNull()
     }
   })
-  it('rejects heights outside 1..100 and non-numeric power', () => {
+  it('rejects heights outside 1..100', () => {
     for (const height_u of ['0', '101', 'x', '']) expect(validateRack({ ...base, height_u }, 'create').ok).toBe(false)
-    const r = validateRack({ ...base, rated_power_w: '0' }, 'create')
-    expect(r.ok).toBe(false)
+  })
+  it('reads the ampere limit with a comma or a dot, and refuses 0, over 1000 or text', () => {
+    for (const [raw, want] of [['16', 16], ['16,5', 16.5], [' 32.5 ', 32.5]] as const) {
+      const r = validateRack({ ...base, rated_current_a: raw }, 'create')
+      expect(r.ok && r.value.rated_current_a).toBe(want)
+    }
+    for (const raw of ['0', '-1', '1001', 'x', '1,2,3']) {
+      const r = validateRack({ ...base, rated_current_a: raw }, 'create')
+      expect(r.ok).toBe(false)
+      if (!r.ok) expect(r.errors.rated_current_a).toBe('Batas arus harus angka di atas 0 sampai 1000 A, atau kosongkan.')
+    }
   })
   it('requires a room and code on create only', () => {
     expect(validateRack({ ...base, room_id: '', code: '' }, 'create').ok).toBe(false)

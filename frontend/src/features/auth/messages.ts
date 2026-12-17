@@ -117,6 +117,7 @@ const byField: Record<string, string> = {
   start_u: 'U awal harus bilangan bulat mulai dari 1.',
   reason: 'Alasan wajib diisi, maksimal 500 karakter.',
   rated_power_w: 'Rating daya harus bilangan bulat positif.',
+  rated_current_a: 'Batas arus harus angka di atas 0 sampai 1000 A.',
   timezone: 'Zona waktu tidak dikenal.',
   interface_templates: 'Template antarmuka tidak valid. Nama harus unik dalam satu tipe.',
   category: 'Kategori tidak dikenal.',

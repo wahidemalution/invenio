@@ -194,7 +194,7 @@ SELECT count(*)::integer FROM devices WHERE site_id = sqlc.arg(site_id) AND id =
 -- device, with whether it is monitored (T36). No rack: nil uuid; no
 -- reading: value NULL (sample_at is then meaningless).
 -- name: DevicePowerRows :many
-SELECT d.id AS device_id, d.site_id, s.name AS site_name, COALESCE(rp.rack_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS rack_id, COALESCE(rk.name, '')::text AS rack_name,
+SELECT d.id AS device_id, d.site_id, s.name AS site_name, COALESCE(rp.rack_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS rack_id, COALESCE(rk.name, '')::text AS rack_name, rk.rated_current_a AS rack_rated_current_a,
   (e.id IS NOT NULL AND e.status = 'ready' AND e.monitoring_enabled AND e.archived_at IS NULL)::boolean AS monitored,
   lp.value, COALESCE(lp.sample_at, 'epoch'::timestamptz)::timestamptz AS sample_at,
   la.value AS amps, COALESCE(la.sample_at, 'epoch'::timestamptz)::timestamptz AS amps_at,

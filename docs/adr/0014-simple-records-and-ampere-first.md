@@ -70,3 +70,11 @@ hourly rollups of `current_a` (scope `''`, never per PSU). The API is
 not counted, every point says how many servers were read, and a bucket with
 fewer servers than the busiest one is drawn dashed. Ampere is never derived
 from watts.
+
+Racks carry a hand-entered ampere limit, `racks.rated_current_a` (the
+datacenter's allotment, above 0 and at most 1000 A, null when not entered).
+The rack form asks "Batas arus (A)" instead of a watt rating; an existing watt
+rating is kept and still shown on the rack page when set. The rack list, the
+rack page and the overview show measured ampere as "x A" with "n% dari y A",
+a warning badge from 80% and a critical one from 100%. The limit is never
+derived from watts, and the share is only shown when both numbers exist.

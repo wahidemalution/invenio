@@ -55,12 +55,19 @@ export function validateDevice(v: DeviceFormValues, mode: 'create' | 'edit'): Va
 }
 
 export interface RackFormValues {
-  room_id: string; code: string; name: string; height_u: string; rated_power_w: string
+  room_id: string; code: string; name: string; height_u: string; rated_current_a: string
   width_mm: string; depth_mm: string; numbering: 'bottom_up' | 'top_down'
 }
 
+/** A decimal written with a comma or a dot; empty is null, anything else unreadable is NaN. */
+export function decimalNumber(raw: string): number | null {
+  const t = raw.trim().replace(',', '.')
+  if (t === '') return null
+  return /^\d+(\.\d+)?$/.test(t) ? Number(t) : Number.NaN
+}
+
 export function validateRack(v: RackFormValues, mode: 'create' | 'edit'): Validation<{
-  room_id: string; code: string; name: string; height_u: number; rated_power_w: number | null
+  room_id: string; code: string; name: string; height_u: number; rated_current_a: number | null
   width_mm: number | null; depth_mm: number | null; numbering: 'bottom_up' | 'top_down'
 }> {
   const errors: FieldErrors = {}
@@ -69,8 +76,8 @@ export function validateRack(v: RackFormValues, mode: 'create' | 'edit'): Valida
   if (!v.name.trim()) errors.name = 'Nama rack wajib diisi.'
   const height = wholeNumber(v.height_u)
   if (height === null || Number.isNaN(height) || height < 1 || height > 100) errors.height_u = 'Tinggi harus bilangan bulat 1 sampai 100 U.'
-  const power = wholeNumber(v.rated_power_w)
-  if (power !== null && (Number.isNaN(power) || power < 1)) errors.rated_power_w = 'Rating daya harus bilangan bulat positif, atau kosongkan jika belum diketahui.'
+  const amps = decimalNumber(v.rated_current_a)
+  if (amps !== null && (Number.isNaN(amps) || amps <= 0 || amps > 1000)) errors.rated_current_a = 'Batas arus harus angka di atas 0 sampai 1000 A, atau kosongkan.'
   const width = wholeNumber(v.width_mm)
   if (width !== null && (Number.isNaN(width) || width < 1)) errors.width_mm = 'Lebar harus bilangan bulat positif dalam mm.'
   const depth = wholeNumber(v.depth_mm)
@@ -80,7 +87,7 @@ export function validateRack(v: RackFormValues, mode: 'create' | 'edit'): Valida
     ok: true,
     value: {
       room_id: v.room_id, code: v.code.trim().toUpperCase(), name: v.name.trim(), height_u: height as number,
-      rated_power_w: power, width_mm: width, depth_mm: depth, numbering: v.numbering
+      rated_current_a: amps, width_mm: width, depth_mm: depth, numbering: v.numbering
     }
   }
 }

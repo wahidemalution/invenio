@@ -82,6 +82,20 @@ export function ampsText(a: number | null | undefined): string {
   return a === null || a === undefined ? NONE : num(2).format(a) + ' A'
 }
 
+/** Share of a rack's hand-entered ampere limit that is drawn (ADR-0014 amendment). */
+export function limitText(amps: number | null | undefined, limit: number | null | undefined): string {
+  if (limit === null || limit === undefined) return 'Batas belum diisi'
+  if (amps === null || amps === undefined) return `Batas ${ampsText(limit)}`
+  return `${Math.round(amps / limit * 100)}% dari ${ampsText(limit)}`
+}
+
+/** Warning from 80% of the limit, critical from 100%; nothing when either number is missing. */
+export function limitTone(amps: number | null | undefined, limit: number | null | undefined): 'warning' | 'critical' | undefined {
+  if (limit === null || limit === undefined || amps === null || amps === undefined) return undefined
+  const share = amps / limit
+  return share >= 1 ? 'critical' : share >= 0.8 ? 'warning' : undefined
+}
+
 export function ampsCoverage(g: Pick<PowerGroup, 'amps_fresh' | 'total'>): string {
   return g.amps_fresh === 0 ? 'Arus tidak dilaporkan server' : `Arus terbaca di ${g.amps_fresh} dari ${g.total} server`
 }

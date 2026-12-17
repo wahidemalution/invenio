@@ -57,6 +57,10 @@ const dcs = [
   { code: 'EDGE2', name: 'EDGE2 (demo)' }, { code: 'DTP', name: 'DTP (demo)' }
 ]
 // [name suffix, type, start U]; the first server is the monitored one.
+// Hand-entered ampere limit per rack. R04 is deliberately low so the demo shows
+// the warning and over-limit states with only one monitored server per rack;
+// R05 has none entered.
+const rackLimit = { 1: 16, 2: 16, 3: 10, 4: 1.2, 5: null }
 const rackServers = r => [[`${r}1`, r === 5 ? 'r630' : 'r640', 10], [`${r}2`, 'r640', 11], [`${r}3`, 'r630', 12], [`${r}4`, 'r730', 14], [`${r}5`, 'r720', 16]]
 
 let serial = 1000
@@ -83,7 +87,7 @@ for (const [i, dc] of dcs.entries()) {
   let internet = 32 * i + 2
   for (let r = 1; r <= 5; r++) {
     const code = `R0${r}`
-    const rack_id = (await post('/racks', { room_id, code, name: `Rack ${code}`, height_u: 42, rated_power_w: 6000 })).id
+    const rack_id = (await post('/racks', { room_id, code, name: `Rack ${code}`, height_u: 42, rated_current_a: rackLimit[r] })).id
     const place = async (name, t, start_u, lifecycle, sn) => {
       const id = (await post('/devices', { site_id, type_id: types[t], name, lifecycle, serial_number: sn ?? `DEMO-${serial}`, asset_tag: `DEMO-A${serial}`, owner_label: 'Tim Infrastruktur' })).id
       serial++

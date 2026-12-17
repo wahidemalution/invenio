@@ -4,6 +4,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -550,5 +551,49 @@ func TestInventoryMutationsAreAudited(t *testing.T) {
 		if !got[want] {
 			t.Errorf("audit trail lacks %s", want)
 		}
+	}
+}
+
+// The ampere a rack may draw is entered by hand; it is never derived from
+// watts and the database refuses nonsense (ADR-0014 amendment).
+func TestRackCurrentLimit(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	l := e.lab(admin, "AMP1")
+	r := admin.do("POST", "/racks", map[string]any{"room_id": l.room, "code": "a02", "name": "Rack A02", "height_u": 42, "rated_current_a": 16.5})
+	expect(t, r, 201, "")
+	if r.body["rated_current_a"] != 16.5 {
+		t.Fatalf("create: %s", r.raw)
+	}
+	id := str(t, r, "id")
+	r = admin.do("GET", "/racks/"+l.rack, nil)
+	if r.body["rated_current_a"] != nil {
+		t.Fatalf("unset limit must be null, not 0: %s", r.raw)
+	}
+	for _, bad := range []any{0, -1, 1001} {
+		expect(t, admin.do("POST", "/racks", map[string]any{"room_id": l.room, "code": "a09", "name": "x", "height_u": 42, "rated_current_a": bad}), 422, "validation_failed")
+	}
+	rk := admin.do("GET", "/racks/"+id, nil)
+	r = admin.do("PATCH", "/racks/"+id, map[string]any{"row_version": num(rk, "row_version"), "rated_current_a": 32})
+	expect(t, r, 200, "")
+	if r.body["rated_current_a"] != 32.0 {
+		t.Fatalf("update: %s", r.raw)
+	}
+	r = admin.do("PATCH", "/racks/"+id, map[string]any{"row_version": num(r, "row_version"), "name": "Rack A02 baru"})
+	if r.body["rated_current_a"] != 32.0 {
+		t.Fatalf("absent field must be kept: %s", r.raw)
+	}
+	expect(t, admin.do("PATCH", "/racks/"+id, map[string]any{"row_version": num(r, "row_version"), "rated_current_a": 0}), 422, "validation_failed")
+	r = admin.do("PATCH", "/racks/"+id, map[string]any{"row_version": num(r, "row_version"), "rated_current_a": nil})
+	expect(t, r, 200, "")
+	if r.body["rated_current_a"] != nil {
+		t.Fatalf("null must clear: %s", r.raw)
+	}
+	r = admin.do("GET", "/racks?site_id="+l.site, nil)
+	if !strings.Contains(r.raw, `"rated_current_a":null`) {
+		t.Fatalf("list must carry the limit: %s", r.raw)
+	}
+	if _, err := e.admin.Exec(context.Background(), `UPDATE racks SET rated_current_a = 0 WHERE id = $1`, id); err == nil {
+		t.Fatal("the database must refuse a limit of 0 A")
 	}
 }

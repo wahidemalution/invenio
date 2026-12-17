@@ -2110,6 +2110,8 @@ export interface components {
             height_u: number;
             /** @description Manually entered rating */
             rated_power_w: number | null;
+            /** @description Ampere the rack may draw (the datacenter allotment), entered by hand. Null when not entered; never derived from watts. */
+            rated_current_a: number | null;
             width_mm: number | null;
             depth_mm: number | null;
             /** @enum {string} */
@@ -2132,6 +2134,7 @@ export interface components {
             name: string;
             height_u: number;
             rated_power_w?: number | null;
+            rated_current_a?: number | null;
             width_mm?: number | null;
             depth_mm?: number | null;
             /**
@@ -2145,6 +2148,7 @@ export interface components {
             name?: string;
             height_u?: number;
             rated_power_w?: number | null;
+            rated_current_a?: number | null;
             width_mm?: number | null;
             depth_mm?: number | null;
             /** @enum {string} */
@@ -3319,6 +3323,8 @@ export interface components {
             racks: (components["schemas"]["PowerGroup"] & {
                 /** Format: uuid */
                 site_id: string;
+                /** @description Hand-entered ampere limit of the rack; null when not entered. */
+                rated_current_a: number | null;
             })[];
             /** @description Servers of the requested rack; null without rack_id. */
             devices: {

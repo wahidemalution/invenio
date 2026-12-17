@@ -562,6 +562,7 @@ type RackUpdate struct {
 	Name            string
 	HeightU         int32
 	RatedPowerW     *int32
+	RatedCurrentA   *float64
 	WidthMm         *int32
 	DepthMm         *int32
 	Numbering       string
@@ -601,7 +602,7 @@ func (s *Service) UpdateRack(ctx context.Context, in RackUpdate, inTx func(*stor
 				map[string]any{"lanes_in_use": ext.LaneCount})
 		}
 		out, err = q.UpdateRack(ctx, store.UpdateRackParams{
-			ID: cur.ID, Name: in.Name, HeightU: in.HeightU, RatedPowerW: in.RatedPowerW, WidthMm: in.WidthMm,
+			ID: cur.ID, Name: in.Name, HeightU: in.HeightU, RatedPowerW: in.RatedPowerW, RatedCurrentA: in.RatedCurrentA, WidthMm: in.WidthMm,
 			DepthMm: in.DepthMm, Numbering: in.Numbering, Status: in.Status, RowVersion: in.ExpectedVersion})
 		if err != nil {
 			return err

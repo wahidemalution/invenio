@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MetricSeries } from '@/api/client'
-import { coverageText, energyText, niceTicks, tickText, splitSegments, summarize, wattsText, ampsText, ampsCoverage } from './power'
+import { coverageText, energyText, niceTicks, tickText, splitSegments, summarize, wattsText, ampsText, ampsCoverage, limitText, limitTone } from './power'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 12, 3, min)).toISOString()
 const b = (min: number, v: number, count = 1) => ({ start: at(min), count, min: v - 1, max: v + 1, avg: v, covered_seconds: 60 })
@@ -79,5 +79,22 @@ describe('niceTicks', () => {
     expect(new Set(t).size).toBe(t.length)
     expect(t[0]).toBeLessThan(1.82)
     expect(t.at(-1)).toBeGreaterThan(1.82)
+  })
+})
+
+describe('rack ampere limit (ADR-0014 amendment)', () => {
+  it('says how much of the limit is drawn, or why it cannot', () => {
+    expect(limitText(7.5, 16)).toBe('47% dari 16 A')
+    expect(limitText(null, 16)).toBe('Batas 16 A')
+    expect(limitText(7.5, null)).toBe('Batas belum diisi')
+    expect(limitText(null, null)).toBe('Batas belum diisi')
+    expect(limitText(16.5, 16)).toBe('103% dari 16 A')
+  })
+  it('warns from 80% and is critical from 100%, and says nothing without both numbers', () => {
+    expect(limitTone(12, 16)).toBeUndefined()
+    expect(limitTone(12.8, 16)).toBe('warning')
+    expect(limitTone(16, 16)).toBe('critical')
+    expect(limitTone(null, 16)).toBeUndefined()
+    expect(limitTone(20, null)).toBeUndefined()
   })
 })

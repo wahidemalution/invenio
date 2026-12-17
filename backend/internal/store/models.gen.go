@@ -540,20 +540,21 @@ type Prefix struct {
 }
 
 type Rack struct {
-	ID          uuid.UUID `json:"id"`
-	RoomID      uuid.UUID `json:"room_id"`
-	SiteID      uuid.UUID `json:"site_id"`
-	Code        string    `json:"code"`
-	Name        string    `json:"name"`
-	HeightU     int32     `json:"height_u"`
-	RatedPowerW *int32    `json:"rated_power_w"`
-	WidthMm     *int32    `json:"width_mm"`
-	DepthMm     *int32    `json:"depth_mm"`
-	Numbering   string    `json:"numbering"`
-	Status      string    `json:"status"`
-	RowVersion  int32     `json:"row_version"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID            uuid.UUID `json:"id"`
+	RoomID        uuid.UUID `json:"room_id"`
+	SiteID        uuid.UUID `json:"site_id"`
+	Code          string    `json:"code"`
+	Name          string    `json:"name"`
+	HeightU       int32     `json:"height_u"`
+	RatedPowerW   *int32    `json:"rated_power_w"`
+	WidthMm       *int32    `json:"width_mm"`
+	DepthMm       *int32    `json:"depth_mm"`
+	Numbering     string    `json:"numbering"`
+	Status        string    `json:"status"`
+	RowVersion    int32     `json:"row_version"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+	RatedCurrentA *float64  `json:"rated_current_a"`
 }
 
 type RackOccupancy struct {

@@ -296,29 +296,30 @@ func (a *api) canRead2(r *http.Request, site uuid.UUID) bool {
 // ---- Racks -----------------------------------------------------------------
 
 type rackDTO struct {
-	ID          string    `json:"id"`
-	SiteID      string    `json:"site_id"`
-	RoomID      string    `json:"room_id"`
-	RoomCode    string    `json:"room_code"`
-	RoomName    string    `json:"room_name"`
-	Code        string    `json:"code"`
-	Name        string    `json:"name"`
-	HeightU     int32     `json:"height_u"`
-	RatedPowerW *int32    `json:"rated_power_w"`
-	WidthMm     *int32    `json:"width_mm"`
-	DepthMm     *int32    `json:"depth_mm"`
-	Numbering   string    `json:"numbering"`
-	Status      string    `json:"status"`
-	RowVersion  int32     `json:"row_version"`
-	UsedU       int32     `json:"used_u"`
-	ReservedU   int32     `json:"reserved_u"`
-	DeviceCount int32     `json:"device_count"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID            string    `json:"id"`
+	SiteID        string    `json:"site_id"`
+	RoomID        string    `json:"room_id"`
+	RoomCode      string    `json:"room_code"`
+	RoomName      string    `json:"room_name"`
+	Code          string    `json:"code"`
+	Name          string    `json:"name"`
+	HeightU       int32     `json:"height_u"`
+	RatedPowerW   *int32    `json:"rated_power_w"`
+	RatedCurrentA *float64  `json:"rated_current_a"`
+	WidthMm       *int32    `json:"width_mm"`
+	DepthMm       *int32    `json:"depth_mm"`
+	Numbering     string    `json:"numbering"`
+	Status        string    `json:"status"`
+	RowVersion    int32     `json:"row_version"`
+	UsedU         int32     `json:"used_u"`
+	ReservedU     int32     `json:"reserved_u"`
+	DeviceCount   int32     `json:"device_count"`
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 func toRackDTO(m store.GetRackSummaryRow) rackDTO {
 	return rackDTO{ID: m.ID.String(), SiteID: m.SiteID.String(), RoomID: m.RoomID.String(), RoomCode: m.RoomCode, RoomName: m.RoomName,
-		Code: m.Code, Name: m.Name, HeightU: m.HeightU, RatedPowerW: m.RatedPowerW, WidthMm: m.WidthMm, DepthMm: m.DepthMm,
+		Code: m.Code, Name: m.Name, HeightU: m.HeightU, RatedPowerW: m.RatedPowerW, RatedCurrentA: m.RatedCurrentA, WidthMm: m.WidthMm, DepthMm: m.DepthMm,
 		Numbering: m.Numbering, Status: m.Status, RowVersion: m.RowVersion, UsedU: m.UsedU, ReservedU: m.ReservedU,
 		DeviceCount: m.DeviceCount, CreatedAt: m.CreatedAt}
 }
@@ -363,14 +364,15 @@ func (a *api) listRacks(w http.ResponseWriter, r *http.Request) {
 }
 
 type createRackRequest struct {
-	RoomID      string `json:"room_id"`
-	Code        string `json:"code"`
-	Name        string `json:"name"`
-	HeightU     int32  `json:"height_u"`
-	RatedPowerW *int32 `json:"rated_power_w"`
-	WidthMm     *int32 `json:"width_mm"`
-	DepthMm     *int32 `json:"depth_mm"`
-	Numbering   string `json:"numbering"`
+	RoomID        string   `json:"room_id"`
+	Code          string   `json:"code"`
+	Name          string   `json:"name"`
+	HeightU       int32    `json:"height_u"`
+	RatedPowerW   *int32   `json:"rated_power_w"`
+	RatedCurrentA *float64 `json:"rated_current_a"`
+	WidthMm       *int32   `json:"width_mm"`
+	DepthMm       *int32   `json:"depth_mm"`
+	Numbering     string   `json:"numbering"`
 }
 
 func validateRackFields(w http.ResponseWriter, r *http.Request, name string, height int32, power, width, depth *int32, numbering string) bool {
@@ -391,6 +393,15 @@ func validateRackFields(w http.ResponseWriter, r *http.Request, name string, hei
 		return true
 	}
 	return false
+}
+
+// validRackCurrent checks the hand-entered ampere limit of a rack.
+func validRackCurrent(w http.ResponseWriter, r *http.Request, amps *float64) bool {
+	if amps != nil && (*amps <= 0 || *amps > 1000) {
+		invalid(w, r, "rated_current_a", "Current limit must be above 0 and at most 1000 A.")
+		return false
+	}
+	return true
 }
 
 func (a *api) createRack(w http.ResponseWriter, r *http.Request) {
@@ -423,13 +434,13 @@ func (a *api) createRack(w http.ResponseWriter, r *http.Request) {
 		invalid(w, r, "code", "Code must be 1 to 32 characters: A-Z, 0-9, dot, underscore and hyphen.")
 		return
 	}
-	if !validateRackFields(w, r, req.Name, req.HeightU, req.RatedPowerW, req.WidthMm, req.DepthMm, req.Numbering) {
+	if !validateRackFields(w, r, req.Name, req.HeightU, req.RatedPowerW, req.WidthMm, req.DepthMm, req.Numbering) || !validRackCurrent(w, r, req.RatedCurrentA) {
 		return
 	}
 	var out store.GetRackSummaryRow
 	err = a.inTx(r, func(q *store.Queries) error {
 		rk, err := q.CreateRack(r.Context(), store.CreateRackParams{RoomID: roomID, SiteID: room.SiteID, Code: req.Code, Name: req.Name,
-			HeightU: req.HeightU, RatedPowerW: req.RatedPowerW, WidthMm: req.WidthMm, DepthMm: req.DepthMm, Numbering: req.Numbering})
+			HeightU: req.HeightU, RatedPowerW: req.RatedPowerW, WidthMm: req.WidthMm, DepthMm: req.DepthMm, Numbering: req.Numbering, RatedCurrentA: req.RatedCurrentA})
 		if err != nil {
 			return err
 		}
@@ -469,14 +480,15 @@ func (a *api) getRack(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateRackRequest struct {
-	RowVersion  int32           `json:"row_version"`
-	Name        *string         `json:"name"`
-	HeightU     *int32          `json:"height_u"`
-	RatedPowerW optional[int32] `json:"rated_power_w"`
-	WidthMm     optional[int32] `json:"width_mm"`
-	DepthMm     optional[int32] `json:"depth_mm"`
-	Numbering   *string         `json:"numbering"`
-	Status      *string         `json:"status"`
+	RowVersion    int32             `json:"row_version"`
+	Name          *string           `json:"name"`
+	HeightU       *int32            `json:"height_u"`
+	RatedPowerW   optional[int32]   `json:"rated_power_w"`
+	RatedCurrentA optional[float64] `json:"rated_current_a"`
+	WidthMm       optional[int32]   `json:"width_mm"`
+	DepthMm       optional[int32]   `json:"depth_mm"`
+	Numbering     *string           `json:"numbering"`
+	Status        *string           `json:"status"`
 }
 
 func (a *api) updateRack(w http.ResponseWriter, r *http.Request) {
@@ -489,7 +501,7 @@ func (a *api) updateRack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := inventory.RackUpdate{RackID: cur.ID, ExpectedVersion: req.RowVersion, Name: cur.Name, HeightU: cur.HeightU,
-		RatedPowerW: req.RatedPowerW.or(cur.RatedPowerW), WidthMm: req.WidthMm.or(cur.WidthMm), DepthMm: req.DepthMm.or(cur.DepthMm),
+		RatedPowerW: req.RatedPowerW.or(cur.RatedPowerW), RatedCurrentA: req.RatedCurrentA.or(cur.RatedCurrentA), WidthMm: req.WidthMm.or(cur.WidthMm), DepthMm: req.DepthMm.or(cur.DepthMm),
 		Numbering: cur.Numbering, Status: cur.Status}
 	if req.Name != nil {
 		in.Name = strings.TrimSpace(*req.Name)
@@ -507,7 +519,7 @@ func (a *api) updateRack(w http.ResponseWriter, r *http.Request) {
 		}
 		in.Status = *req.Status
 	}
-	if !validateRackFields(w, r, in.Name, in.HeightU, in.RatedPowerW, in.WidthMm, in.DepthMm, in.Numbering) {
+	if !validateRackFields(w, r, in.Name, in.HeightU, in.RatedPowerW, in.WidthMm, in.DepthMm, in.Numbering) || !validRackCurrent(w, r, in.RatedCurrentA) {
 		return
 	}
 	updated, err := a.inv.UpdateRack(r.Context(), in, func(q *store.Queries, rk store.Rack) error {

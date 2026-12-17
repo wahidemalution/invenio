@@ -37,8 +37,8 @@ LIMIT sqlc.arg(page_limit);
 -- ---- Racks ------------------------------------------------------------------
 
 -- name: CreateRack :one
-INSERT INTO racks (room_id, site_id, code, name, height_u, rated_power_w, width_mm, depth_mm, numbering)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO racks (room_id, site_id, code, name, height_u, rated_power_w, width_mm, depth_mm, numbering, rated_current_a)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 RETURNING *;
 
 -- name: GetRack :one
@@ -50,13 +50,13 @@ SELECT * FROM racks WHERE id = ANY(sqlc.arg(rack_ids)::uuid[]) ORDER BY id FOR U
 
 -- name: UpdateRack :one
 UPDATE racks SET name = $2, height_u = $3, rated_power_w = $4, width_mm = $5, depth_mm = $6,
-  numbering = $7, status = $8, row_version = row_version + 1
+  numbering = $7, status = $8, rated_current_a = $10, row_version = row_version + 1
 WHERE id = $1 AND row_version = $9
 RETURNING *;
 
 -- name: ListRacks :many
 SELECT r.id, r.room_id, r.site_id, r.code, r.name, r.height_u, r.rated_power_w, r.width_mm, r.depth_mm,
-  r.numbering, r.status, r.row_version, r.created_at, r.updated_at,
+  r.numbering, r.status, r.row_version, r.created_at, r.updated_at, r.rated_current_a,
   ro.code AS room_code, ro.name AS room_name,
   COALESCE((SELECT count(DISTINCT u)::int FROM rack_occupancies o,
       LATERAL generate_series(lower(o.occupied_u), upper(o.occupied_u) - 1) AS u
@@ -77,7 +77,7 @@ LIMIT sqlc.arg(page_limit);
 
 -- name: GetRackSummary :one
 SELECT r.id, r.room_id, r.site_id, r.code, r.name, r.height_u, r.rated_power_w, r.width_mm, r.depth_mm,
-  r.numbering, r.status, r.row_version, r.created_at, r.updated_at,
+  r.numbering, r.status, r.row_version, r.created_at, r.updated_at, r.rated_current_a,
   ro.code AS room_code, ro.name AS room_name,
   COALESCE((SELECT count(DISTINCT u)::int FROM rack_occupancies o,
       LATERAL generate_series(lower(o.occupied_u), upper(o.occupied_u) - 1) AS u

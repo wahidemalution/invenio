@@ -292,21 +292,22 @@ func (q *Queries) CreatePlacement(ctx context.Context, arg CreatePlacementParams
 
 const createRack = `-- name: CreateRack :one
 
-INSERT INTO racks (room_id, site_id, code, name, height_u, rated_power_w, width_mm, depth_mm, numbering)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-RETURNING id, room_id, site_id, code, name, height_u, rated_power_w, width_mm, depth_mm, numbering, status, row_version, created_at, updated_at
+INSERT INTO racks (room_id, site_id, code, name, height_u, rated_power_w, width_mm, depth_mm, numbering, rated_current_a)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING id, room_id, site_id, code, name, height_u, rated_power_w, width_mm, depth_mm, numbering, status, row_version, created_at, updated_at, rated_current_a
 `
 
 type CreateRackParams struct {
-	RoomID      uuid.UUID `json:"room_id"`
-	SiteID      uuid.UUID `json:"site_id"`
-	Code        string    `json:"code"`
-	Name        string    `json:"name"`
-	HeightU     int32     `json:"height_u"`
-	RatedPowerW *int32    `json:"rated_power_w"`
-	WidthMm     *int32    `json:"width_mm"`
-	DepthMm     *int32    `json:"depth_mm"`
-	Numbering   string    `json:"numbering"`
+	RoomID        uuid.UUID `json:"room_id"`
+	SiteID        uuid.UUID `json:"site_id"`
+	Code          string    `json:"code"`
+	Name          string    `json:"name"`
+	HeightU       int32     `json:"height_u"`
+	RatedPowerW   *int32    `json:"rated_power_w"`
+	WidthMm       *int32    `json:"width_mm"`
+	DepthMm       *int32    `json:"depth_mm"`
+	Numbering     string    `json:"numbering"`
+	RatedCurrentA *float64  `json:"rated_current_a"`
 }
 
 // ---- Racks ------------------------------------------------------------------
@@ -321,6 +322,7 @@ func (q *Queries) CreateRack(ctx context.Context, arg CreateRackParams) (Rack, e
 		arg.WidthMm,
 		arg.DepthMm,
 		arg.Numbering,
+		arg.RatedCurrentA,
 	)
 	var i Rack
 	err := row.Scan(
@@ -338,6 +340,7 @@ func (q *Queries) CreateRack(ctx context.Context, arg CreateRackParams) (Rack, e
 		&i.RowVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RatedCurrentA,
 	)
 	return i, err
 }
@@ -840,7 +843,7 @@ func (q *Queries) GetPlacementByDeviceForUpdate(ctx context.Context, deviceID uu
 }
 
 const getRack = `-- name: GetRack :one
-SELECT id, room_id, site_id, code, name, height_u, rated_power_w, width_mm, depth_mm, numbering, status, row_version, created_at, updated_at FROM racks WHERE id = $1
+SELECT id, room_id, site_id, code, name, height_u, rated_power_w, width_mm, depth_mm, numbering, status, row_version, created_at, updated_at, rated_current_a FROM racks WHERE id = $1
 `
 
 func (q *Queries) GetRack(ctx context.Context, id uuid.UUID) (Rack, error) {
@@ -861,12 +864,13 @@ func (q *Queries) GetRack(ctx context.Context, id uuid.UUID) (Rack, error) {
 		&i.RowVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RatedCurrentA,
 	)
 	return i, err
 }
 
 const getRackByCodes = `-- name: GetRackByCodes :one
-SELECT r.id, r.room_id, r.site_id, r.code, r.name, r.height_u, r.rated_power_w, r.width_mm, r.depth_mm, r.numbering, r.status, r.row_version, r.created_at, r.updated_at FROM racks r JOIN rooms ro ON ro.id = r.room_id
+SELECT r.id, r.room_id, r.site_id, r.code, r.name, r.height_u, r.rated_power_w, r.width_mm, r.depth_mm, r.numbering, r.status, r.row_version, r.created_at, r.updated_at, r.rated_current_a FROM racks r JOIN rooms ro ON ro.id = r.room_id
 WHERE r.site_id = $1 AND ro.code = $2 AND r.code = $3
 `
 
@@ -894,13 +898,14 @@ func (q *Queries) GetRackByCodes(ctx context.Context, arg GetRackByCodesParams) 
 		&i.RowVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RatedCurrentA,
 	)
 	return i, err
 }
 
 const getRackSummary = `-- name: GetRackSummary :one
 SELECT r.id, r.room_id, r.site_id, r.code, r.name, r.height_u, r.rated_power_w, r.width_mm, r.depth_mm,
-  r.numbering, r.status, r.row_version, r.created_at, r.updated_at,
+  r.numbering, r.status, r.row_version, r.created_at, r.updated_at, r.rated_current_a,
   ro.code AS room_code, ro.name AS room_name,
   COALESCE((SELECT count(DISTINCT u)::int FROM rack_occupancies o,
       LATERAL generate_series(lower(o.occupied_u), upper(o.occupied_u) - 1) AS u
@@ -915,25 +920,26 @@ WHERE r.id = $1
 `
 
 type GetRackSummaryRow struct {
-	ID          uuid.UUID `json:"id"`
-	RoomID      uuid.UUID `json:"room_id"`
-	SiteID      uuid.UUID `json:"site_id"`
-	Code        string    `json:"code"`
-	Name        string    `json:"name"`
-	HeightU     int32     `json:"height_u"`
-	RatedPowerW *int32    `json:"rated_power_w"`
-	WidthMm     *int32    `json:"width_mm"`
-	DepthMm     *int32    `json:"depth_mm"`
-	Numbering   string    `json:"numbering"`
-	Status      string    `json:"status"`
-	RowVersion  int32     `json:"row_version"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
-	RoomCode    string    `json:"room_code"`
-	RoomName    string    `json:"room_name"`
-	UsedU       int32     `json:"used_u"`
-	ReservedU   int32     `json:"reserved_u"`
-	DeviceCount int32     `json:"device_count"`
+	ID            uuid.UUID `json:"id"`
+	RoomID        uuid.UUID `json:"room_id"`
+	SiteID        uuid.UUID `json:"site_id"`
+	Code          string    `json:"code"`
+	Name          string    `json:"name"`
+	HeightU       int32     `json:"height_u"`
+	RatedPowerW   *int32    `json:"rated_power_w"`
+	WidthMm       *int32    `json:"width_mm"`
+	DepthMm       *int32    `json:"depth_mm"`
+	Numbering     string    `json:"numbering"`
+	Status        string    `json:"status"`
+	RowVersion    int32     `json:"row_version"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+	RatedCurrentA *float64  `json:"rated_current_a"`
+	RoomCode      string    `json:"room_code"`
+	RoomName      string    `json:"room_name"`
+	UsedU         int32     `json:"used_u"`
+	ReservedU     int32     `json:"reserved_u"`
+	DeviceCount   int32     `json:"device_count"`
 }
 
 func (q *Queries) GetRackSummary(ctx context.Context, id uuid.UUID) (GetRackSummaryRow, error) {
@@ -954,6 +960,7 @@ func (q *Queries) GetRackSummary(ctx context.Context, id uuid.UUID) (GetRackSumm
 		&i.RowVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RatedCurrentA,
 		&i.RoomCode,
 		&i.RoomName,
 		&i.UsedU,
@@ -1772,7 +1779,7 @@ func (q *Queries) ListRackUnplacedDevices(ctx context.Context, siteID uuid.UUID)
 
 const listRacks = `-- name: ListRacks :many
 SELECT r.id, r.room_id, r.site_id, r.code, r.name, r.height_u, r.rated_power_w, r.width_mm, r.depth_mm,
-  r.numbering, r.status, r.row_version, r.created_at, r.updated_at,
+  r.numbering, r.status, r.row_version, r.created_at, r.updated_at, r.rated_current_a,
   ro.code AS room_code, ro.name AS room_name,
   COALESCE((SELECT count(DISTINCT u)::int FROM rack_occupancies o,
       LATERAL generate_series(lower(o.occupied_u), upper(o.occupied_u) - 1) AS u
@@ -1804,25 +1811,26 @@ type ListRacksParams struct {
 }
 
 type ListRacksRow struct {
-	ID          uuid.UUID `json:"id"`
-	RoomID      uuid.UUID `json:"room_id"`
-	SiteID      uuid.UUID `json:"site_id"`
-	Code        string    `json:"code"`
-	Name        string    `json:"name"`
-	HeightU     int32     `json:"height_u"`
-	RatedPowerW *int32    `json:"rated_power_w"`
-	WidthMm     *int32    `json:"width_mm"`
-	DepthMm     *int32    `json:"depth_mm"`
-	Numbering   string    `json:"numbering"`
-	Status      string    `json:"status"`
-	RowVersion  int32     `json:"row_version"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
-	RoomCode    string    `json:"room_code"`
-	RoomName    string    `json:"room_name"`
-	UsedU       int32     `json:"used_u"`
-	ReservedU   int32     `json:"reserved_u"`
-	DeviceCount int32     `json:"device_count"`
+	ID            uuid.UUID `json:"id"`
+	RoomID        uuid.UUID `json:"room_id"`
+	SiteID        uuid.UUID `json:"site_id"`
+	Code          string    `json:"code"`
+	Name          string    `json:"name"`
+	HeightU       int32     `json:"height_u"`
+	RatedPowerW   *int32    `json:"rated_power_w"`
+	WidthMm       *int32    `json:"width_mm"`
+	DepthMm       *int32    `json:"depth_mm"`
+	Numbering     string    `json:"numbering"`
+	Status        string    `json:"status"`
+	RowVersion    int32     `json:"row_version"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+	RatedCurrentA *float64  `json:"rated_current_a"`
+	RoomCode      string    `json:"room_code"`
+	RoomName      string    `json:"room_name"`
+	UsedU         int32     `json:"used_u"`
+	ReservedU     int32     `json:"reserved_u"`
+	DeviceCount   int32     `json:"device_count"`
 }
 
 func (q *Queries) ListRacks(ctx context.Context, arg ListRacksParams) ([]ListRacksRow, error) {
@@ -1858,6 +1866,7 @@ func (q *Queries) ListRacks(ctx context.Context, arg ListRacksParams) ([]ListRac
 			&i.RowVersion,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.RatedCurrentA,
 			&i.RoomCode,
 			&i.RoomName,
 			&i.UsedU,
@@ -2000,7 +2009,7 @@ func (q *Queries) LockInventoryImport(ctx context.Context, id uuid.UUID) (Invent
 }
 
 const lockRacks = `-- name: LockRacks :many
-SELECT id, room_id, site_id, code, name, height_u, rated_power_w, width_mm, depth_mm, numbering, status, row_version, created_at, updated_at FROM racks WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE
+SELECT id, room_id, site_id, code, name, height_u, rated_power_w, width_mm, depth_mm, numbering, status, row_version, created_at, updated_at, rated_current_a FROM racks WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE
 `
 
 // Locks racks in id order so concurrent moves cannot deadlock.
@@ -2028,6 +2037,7 @@ func (q *Queries) LockRacks(ctx context.Context, rackIds []uuid.UUID) ([]Rack, e
 			&i.RowVersion,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.RatedCurrentA,
 		); err != nil {
 			return nil, err
 		}
@@ -2266,21 +2276,22 @@ func (q *Queries) UpdateDeviceType(ctx context.Context, arg UpdateDeviceTypePara
 
 const updateRack = `-- name: UpdateRack :one
 UPDATE racks SET name = $2, height_u = $3, rated_power_w = $4, width_mm = $5, depth_mm = $6,
-  numbering = $7, status = $8, row_version = row_version + 1
+  numbering = $7, status = $8, rated_current_a = $10, row_version = row_version + 1
 WHERE id = $1 AND row_version = $9
-RETURNING id, room_id, site_id, code, name, height_u, rated_power_w, width_mm, depth_mm, numbering, status, row_version, created_at, updated_at
+RETURNING id, room_id, site_id, code, name, height_u, rated_power_w, width_mm, depth_mm, numbering, status, row_version, created_at, updated_at, rated_current_a
 `
 
 type UpdateRackParams struct {
-	ID          uuid.UUID `json:"id"`
-	Name        string    `json:"name"`
-	HeightU     int32     `json:"height_u"`
-	RatedPowerW *int32    `json:"rated_power_w"`
-	WidthMm     *int32    `json:"width_mm"`
-	DepthMm     *int32    `json:"depth_mm"`
-	Numbering   string    `json:"numbering"`
-	Status      string    `json:"status"`
-	RowVersion  int32     `json:"row_version"`
+	ID            uuid.UUID `json:"id"`
+	Name          string    `json:"name"`
+	HeightU       int32     `json:"height_u"`
+	RatedPowerW   *int32    `json:"rated_power_w"`
+	WidthMm       *int32    `json:"width_mm"`
+	DepthMm       *int32    `json:"depth_mm"`
+	Numbering     string    `json:"numbering"`
+	Status        string    `json:"status"`
+	RowVersion    int32     `json:"row_version"`
+	RatedCurrentA *float64  `json:"rated_current_a"`
 }
 
 func (q *Queries) UpdateRack(ctx context.Context, arg UpdateRackParams) (Rack, error) {
@@ -2294,6 +2305,7 @@ func (q *Queries) UpdateRack(ctx context.Context, arg UpdateRackParams) (Rack, e
 		arg.Numbering,
 		arg.Status,
 		arg.RowVersion,
+		arg.RatedCurrentA,
 	)
 	var i Rack
 	err := row.Scan(
@@ -2311,6 +2323,7 @@ func (q *Queries) UpdateRack(ctx context.Context, arg UpdateRackParams) (Rack, e
 		&i.RowVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RatedCurrentA,
 	)
 	return i, err
 }

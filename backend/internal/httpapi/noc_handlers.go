@@ -227,6 +227,8 @@ type devicePowerDTO struct {
 type rackPowerDTO struct {
 	powerGroupDTO
 	SiteID uuid.UUID `json:"site_id"`
+	// RatedCurrentA is the hand-entered limit, never derived from watts.
+	RatedCurrentA *float64 `json:"rated_current_a"`
 }
 
 type powerSummaryDTO struct {
@@ -304,7 +306,7 @@ func (a *api) powerSummary(r *http.Request, sc auth.Scope, site, rack *uuid.UUID
 		k := racks[row.RackID]
 		if k == nil {
 			id := row.RackID
-			k = &rackPowerDTO{powerGroupDTO: powerGroupDTO{ID: &id, Name: row.RackName}, SiteID: row.SiteID}
+			k = &rackPowerDTO{powerGroupDTO: powerGroupDTO{ID: &id, Name: row.RackName}, SiteID: row.SiteID, RatedCurrentA: row.RackRatedCurrentA}
 			racks[id] = k
 			out.Racks = append(out.Racks, k)
 		}

@@ -7,6 +7,7 @@ import { api } from '@/api/client'
 import { QueryState, useSites } from '@/features/inventory/shared'
 import { MONITOR_REFRESH_MS } from '@/features/monitoring/monitoring'
 import { ampsText, readText, sortRacksByAmps } from '@/features/power/power'
+import { LimitNote } from '@/features/power/LimitNote'
 
 /** Main overview panel: measured input current per rack (ADR-0014). */
 export function RackAmps({ siteId }: { siteId?: string }) {
@@ -21,7 +22,7 @@ export function RackAmps({ siteId }: { siteId?: string }) {
         <TableBody>{racks.map(r => <TableRow key={r.id}>
           <TableCell><Link className="device-link" to={`/infrastructure/racks/${r.id}`}><strong className="mono">{r.name}</strong></Link>
             {siteCode.has(r.site_id) && <small className="block muted">{siteCode.get(r.site_id)}</small>}</TableCell>
-          <TableCell className="mono">{ampsText(r.amps)}</TableCell>
+          <TableCell><span className="mono">{ampsText(r.amps)}</span><LimitNote amps={r.amps} limit={r.rated_current_a} /></TableCell>
           <TableCell>{readText(r)}</TableCell>
           <TableCell>{r.open_alerts > 0 ? <Status tone="critical">{r.open_alerts} issue</Status> : <Status tone="healthy">Tidak ada</Status>}</TableCell>
         </TableRow>)}</TableBody>

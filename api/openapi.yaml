@@ -2369,7 +2369,7 @@ components:
         next_cursor: { type: [string, 'null'] }
     Rack:
       type: object
-      required: [id, site_id, room_id, room_code, room_name, code, name, height_u, rated_power_w, width_mm, depth_mm, numbering, status, row_version, used_u, reserved_u, device_count, created_at]
+      required: [id, site_id, room_id, room_code, room_name, code, name, height_u, rated_power_w, rated_current_a, width_mm, depth_mm, numbering, status, row_version, used_u, reserved_u, device_count, created_at]
       properties:
         id: { type: string, format: uuid }
         site_id: { type: string, format: uuid }
@@ -2380,6 +2380,7 @@ components:
         name: { type: string }
         height_u: { type: integer }
         rated_power_w: { type: [integer, 'null'], description: Manually entered rating, not a measurement. }
+        rated_current_a: { type: [number, 'null'], description: 'Ampere the rack may draw (the datacenter allotment), entered by hand. Null when not entered; never derived from watts.' }
         width_mm: { type: [integer, 'null'] }
         depth_mm: { type: [integer, 'null'] }
         numbering: { type: string, enum: [bottom_up, top_down] }
@@ -2399,6 +2400,7 @@ components:
         name: { type: string }
         height_u: { type: integer, minimum: 1, maximum: 100 }
         rated_power_w: { type: [integer, 'null'], minimum: 1 }
+        rated_current_a: { type: [number, 'null'], exclusiveMinimum: 0, maximum: 1000 }
         width_mm: { type: [integer, 'null'] }
         depth_mm: { type: [integer, 'null'] }
         numbering: { type: string, enum: [bottom_up, top_down], default: bottom_up }
@@ -2411,6 +2413,7 @@ components:
         name: { type: string }
         height_u: { type: integer, minimum: 1, maximum: 100 }
         rated_power_w: { type: [integer, 'null'] }
+        rated_current_a: { type: [number, 'null'], exclusiveMinimum: 0, maximum: 1000 }
         width_mm: { type: [integer, 'null'] }
         depth_mm: { type: [integer, 'null'] }
         numbering: { type: string, enum: [bottom_up, top_down] }
@@ -3549,7 +3552,7 @@ components:
       properties:
         total: { $ref: '#/components/schemas/PowerGroup' }
         sites: { type: array, items: { $ref: '#/components/schemas/PowerGroup' } }
-        racks: { type: array, items: { allOf: [{ $ref: '#/components/schemas/PowerGroup' }, { type: object, required: [site_id], properties: { site_id: { type: string, format: uuid } } }] } }
+        racks: { type: array, items: { allOf: [{ $ref: '#/components/schemas/PowerGroup' }, { type: object, required: [site_id, rated_current_a], properties: { site_id: { type: string, format: uuid }, rated_current_a: { type: [number, 'null'], description: 'Hand-entered ampere limit of the rack; null when not entered.' } } }] } }
         devices:
           type: [array, 'null']
           description: Servers of the requested rack; null without rack_id.

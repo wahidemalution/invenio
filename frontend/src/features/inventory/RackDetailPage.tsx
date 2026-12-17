@@ -23,7 +23,8 @@ import { EnergyUsage } from '@/features/power/EnergyUsage'
 import { PowerHistory } from '@/features/power/PowerHistory'
 import { ampsCoverage, ampsText, coverageText, wattsText } from '@/features/power/power'
 import { useRackPower } from '@/features/power/useRackPower'
-import { orNone, usePermission } from './shared'
+import { LimitNote } from '@/features/power/LimitNote'
+import { usePermission } from './shared'
 import { validateReservation, type FieldErrors, type ReservationFormValues } from './forms'
 
 function ReservationDialog({ rack, onClose }: { rack: Rack; onClose: () => void }) {
@@ -115,10 +116,11 @@ function RackPowerTab({ rack, allowed }: { rack: Rack; allowed: boolean }) {
     <Section title="Daya" detail="Daya terpantau hanya menjumlahkan server; switch dan PDU tidak termasuk.">
       <dl className="facts section-body">
         <div><dt>Arus terpantau</dt><dd>{ampsText(group?.amps)}</dd></div>
+        <div><dt>Batas arus (manual)</dt><dd>{ampsText(rack.rated_current_a)}{group?.amps != null && <LimitNote amps={group.amps} limit={rack.rated_current_a} />}</dd></div>
         <div><dt>Daya terpantau</dt><dd>{wattsText(group?.watts)}</dd></div>
-        <div><dt>Rating (manual)</dt><dd>{rack.rated_power_w === null ? orNone(null) : `${rack.rated_power_w} W`}</dd></div>
+        {rack.rated_power_w !== null && <div><dt>Rating (manual)</dt><dd>{`${rack.rated_power_w} W`}</dd></div>}
       </dl>
-      <p className="field-hint section-body">{powerNote(allowed, power)}{allowed && power.isSuccess ? '.' : ''} {group && `${ampsCoverage(group)}.`} Arus adalah hasil pengukuran BMC, bukan hitungan dari watt. Rating diisi manual dan bukan hasil pengukuran.</p>
+      <p className="field-hint section-body">{powerNote(allowed, power)}{allowed && power.isSuccess ? '.' : ''} {group && `${ampsCoverage(group)}.`} Arus adalah hasil pengukuran BMC, bukan hitungan dari watt. Batas arus diisi manual dan bukan hasil pengukuran.</p>
     </Section>
     {allowed && <>
       <PowerHistory rackId={rack.id} current={group} title="Riwayat daya rack" link={false} />
@@ -143,7 +145,8 @@ function RackMetrics({ data, allowed }: { data: RackElevation; allowed: boolean 
     <div className="stat"><span className="stat-label">Ruang tersedia</span><strong>{free_u} U</strong><span className="stat-foot">Bebas di kedua sisi</span><span className="stat-foot">{rack.reserved_u} U dipesan</span></div>
     <div className="stat"><span className="stat-label">Perangkat</span><strong>{placements.length}</strong><span className="stat-foot">{byState.map(([n, l]) => `${n} ${l}`).join(' · ') || 'Belum ada perangkat'}</span></div>
     <div className="stat"><span className="stat-label">{measured ? 'Arus terpantau' : 'Daya terpantau'}</span><strong>{measured ? ampsText(group.amps) : wattsText(group?.watts)}</strong>
-      <span className="stat-foot">{measured && `${wattsText(group.watts)} · `}{powerNote(allowed, power)}</span>{group && group.fresh > 0 && <span className="stat-foot">{ampsCoverage(group)}</span>}</div>
+      <span className="stat-foot">{measured && `${wattsText(group.watts)} · `}{powerNote(allowed, power)}</span>
+      {measured && <LimitNote amps={group.amps} limit={rack.rated_current_a} />}{group && group.fresh > 0 && <span className="stat-foot">{ampsCoverage(group)}</span>}</div>
   </Card>
 }
 

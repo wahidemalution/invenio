@@ -251,6 +251,14 @@ func TestSitePowerCoverage(t *testing.T) {
 	if d := devs[0].(map[string]any); len(devs) != 1 || d["device_id"] != dev1 || d["watts"].(float64) != 300 || d["amps"].(float64) != 1.2 || r.body["total"].(map[string]any)["total"].(float64) != 1 {
 		t.Fatalf("rack power %s", r.raw)
 	}
+	// The rack's hand-entered ampere limit travels with its measured current.
+	if k := r.body["racks"].([]any)[0].(map[string]any); k["rated_current_a"] != nil {
+		t.Fatalf("no limit entered must be null: %s", r.raw)
+	}
+	e.exec(`UPDATE racks SET rated_current_a = 16 WHERE id = $1`, l.rack)
+	if r := admin.do("GET", "/monitoring/power?rack_id="+l.rack, nil); r.body["racks"].([]any)[0].(map[string]any)["rated_current_a"] != 16.0 {
+		t.Fatalf("rack limit %s", r.raw)
+	}
 	if m := admin.do("GET", "/devices/"+dev1+"/metrics?key=current_a&range=1h", nil); m.body["unit"] != "A" || len(m.body["buckets"].([]any)) != 1 {
 		t.Fatalf("current history %s", m.raw)
 	}

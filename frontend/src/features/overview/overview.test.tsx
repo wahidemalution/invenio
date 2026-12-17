@@ -36,9 +36,9 @@ function renderOverview(power: unknown, history: unknown = noHistory) {
 }
 beforeEach(() => { vi.unstubAllGlobals(); cleanup(); calls.length = 0 })
 
-const r1 = { ...group({ id: 'r1', name: 'A01', amps: 7.5, amps_fresh: 2, total: 3, open_alerts: 1, watts: 1500, fresh: 2, monitored: 3 }), site_id: 's1' }
-const r2 = { ...group({ id: 'r2', name: 'B02', amps: null, amps_fresh: 0, total: 3 }), site_id: 's1' }
-const r3 = { ...group({ id: 'r3', name: 'C03', amps: 3.2, amps_fresh: 1, total: 1 }), site_id: 's1' }
+const r1 = { ...group({ id: 'r1', name: 'A01', amps: 7.5, amps_fresh: 2, total: 3, open_alerts: 1, watts: 1500, fresh: 2, monitored: 3 }), site_id: 's1', rated_current_a: 16 }
+const r2 = { ...group({ id: 'r2', name: 'B02', amps: null, amps_fresh: 0, total: 3 }), site_id: 's1', rated_current_a: null }
+const r3 = { ...group({ id: 'r3', name: 'C03', amps: 3.2, amps_fresh: 1, total: 1 }), site_id: 's1', rated_current_a: 4 }
 
 describe('rack ampere helpers', () => {
   it('sorts racks by ampere, highest first, unread racks last', () => {
@@ -65,6 +65,15 @@ describe('overview leads with ampere per rack (ADR-0014)', () => {
     expect(rows[2]).toHaveTextContent('—')
     expect(rows[2]).toHaveTextContent('0 dari 3 server terbaca')
     expect(rows[2]).toHaveTextContent('Tidak ada')
+  })
+
+  it('shows each rack against its ampere limit and flags one near it', async () => {
+    renderOverview(power)
+    const table = await screen.findByRole('table', { name: 'Ampere per rack' })
+    const rows = within(table).getAllByRole('row').slice(1)
+    expect(rows[0]).toHaveTextContent('47% dari 16 A')
+    expect(within(rows[1]!).getByText('80% dari 4 A').closest('.status')).toHaveClass('status-warning')
+    expect(rows[2]).toHaveTextContent('Batas belum diisi')
   })
 
   it('shows measured current, not watts, as the headline number', async () => {

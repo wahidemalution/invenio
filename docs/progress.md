@@ -416,6 +416,17 @@ reports a critical DIMM). The new mock flag `-load` scales only the mock's
 power and current readings, so racks differ (`TestScaleLoad`, RED then GREEN).
 Checked: 25 endpoints ready, ampere from 20, whole demo about 370 MB RAM.
 
+### Rack ampere limit (2026-12-17, ADR-0014 amendment)
+
+Migration 00021 adds `racks.rated_current_a` (check: above 0, at most 1000).
+Rack API create/update/list and the power summary per rack carry it. The rack
+form has "Batas arus (A)" (comma or dot) instead of watts. The rack list gains
+an "Arus" column (measured ampere, share of the limit, servers read); the
+overview and the rack page show the share too, warning from 80%, critical
+from 100%. Tests: `TestRackCurrentLimit`, `TestSitePowerCoverage` limit
+assertions, `forms.test.ts`, `power.test.tsx`, `overview.test.tsx`,
+`pages.test.tsx` (each RED, then GREEN).
+
 ## Next
 
 The owner allowed reading one R640 (2026-12-14) and adds it with `scripts/canary-add-server.py`. The stack for it is up and empty: `scripts/canary.sh`, https://localhost:9445. The R640 is being read since 2026-12-14 09:43 UTC; comparing its values with the iDRAC page and the 24 hours are open.
