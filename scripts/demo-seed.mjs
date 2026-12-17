@@ -88,22 +88,27 @@ for (const [i, dc] of dcs.entries()) {
   for (let r = 1; r <= 5; r++) {
     const code = `R0${r}`
     const rack_id = (await post('/racks', { room_id, code, name: `Rack ${code}`, height_u: 42, rated_current_a: rackLimit[r] })).id
-    const place = async (name, t, start_u, lifecycle, sn) => {
-      const id = (await post('/devices', { site_id, type_id: types[t], name, lifecycle, serial_number: sn ?? `DEMO-${serial}`, asset_tag: `DEMO-A${serial}`, owner_label: 'Infrastructure Team' })).id
+    // Status follows installation and hostname (ADR-0017): installed devices
+    // get a synthetic hostname, one stays waiting for it, one is offline.
+    const place = async (name, t, start_u, status, sn) => {
+      const id = (await post('/devices', { site_id, type_id: types[t], name, serial_number: sn ?? `DEMO-${serial}`, asset_tag: `DEMO-A${serial}`, owner_label: 'Infrastructure Team' })).id
       serial++
       devices++
-      const { row_version } = await call('GET', `/devices/${id}`)
-      await post(`/devices/${id}/placements`, { rack_id, start_u, face: t === 'sw' ? 'front' : 'full', row_version, reason: 'Demo data' })
+      const placed = await post(`/devices/${id}/placements`, { rack_id, start_u, face: t === 'sw' ? 'front' : 'full', row_version: (await call('GET', `/devices/${id}`)).row_version, reason: 'Demo data' })
+      if (status !== 'threshold') {
+        const named = await post(`/devices/${id}/hostname`, { row_version: placed.device.row_version, hostname: `${name}.example.net`, reason: 'Demo data' })
+        if (status === 'offline') await post(`/devices/${id}/status`, { row_version: named.row_version, offline: true, reason: 'Demo data: powered off for repair' })
+      }
       return { id, ifs: Object.fromEntries((await call('GET', `/devices/${id}/interfaces?limit=200`)).items.map(f => [f.name, f.id])) }
     }
     await place(`${dc.code.toLowerCase()}-pdu-${r}`, 'pdu', 1, 'active')
     const sw = await place(`${dc.code.toLowerCase()}-sw-${r}`, 'sw', 42, 'active')
     for (const [k, [suffix, t, start_u]] of rackServers(r).entries()) {
       const monitored = k === 0
-      const lifecycle = r === 3 && k === 4 ? 'planned' : r === 2 && k === 3 ? 'maintenance' : 'active'
+      const status = r === 3 && k === 4 ? 'threshold' : r === 2 && k === 3 ? 'offline' : 'active'
       const sn = monitored ? (t === 'r640' ? 'SYNTH9A' : 'SYNTH8A') : undefined
       const name = `${dc.code.toLowerCase()}-srv-${suffix}`
-      const d = await place(name, t, start_u, lifecycle, sn)
+      const d = await place(name, t, start_u, status, sn)
       await post('/cables', { a_interface_id: d.ifs.eth0, b_interface_id: sw.ifs[`port${k + 1}`], label: `${code}-${String(k + 1).padStart(2, '0')}` })
       await post('/ipam/addresses', { address: `10.${n}.10.${++local}`, device_id: d.id, interface_id: d.ifs.eth0, description: name })
       if (k < 2) await post('/ipam/addresses', { address: `203.0.113.${internet++}`, device_id: d.id, interface_id: d.ifs.eth1, description: name })

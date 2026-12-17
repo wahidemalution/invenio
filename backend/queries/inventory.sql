@@ -168,10 +168,44 @@ SELECT * FROM devices WHERE id = $1;
 SELECT * FROM devices WHERE id = $1 FOR UPDATE;
 
 -- name: UpdateDevice :one
-UPDATE devices SET name = $2, asset_tag = $3, serial_number = $4, serial_verified = $5, lifecycle = $6,
-  owner_label = $7, mounting_note = $8, notes = $9, row_version = row_version + 1
-WHERE id = $1 AND row_version = $10
+UPDATE devices SET name = $2, asset_tag = $3, serial_number = $4, serial_verified = $5,
+  owner_label = $6, mounting_note = $7, notes = $8, row_version = row_version + 1
+WHERE id = $1 AND row_version = $9
 RETURNING *;
+
+-- name: SetDeviceStatus :one
+-- Hostname and status change together; the caller derives the status.
+UPDATE devices SET hostname = sqlc.narg(hostname), lifecycle = sqlc.arg(lifecycle), row_version = row_version + 1, updated_at = now()
+WHERE id = sqlc.arg(id)
+RETURNING *;
+
+-- name: SetDeviceSite :one
+UPDATE devices SET site_id = sqlc.arg(site_id), row_version = row_version + 1, updated_at = now()
+WHERE id = sqlc.arg(id) AND row_version = sqlc.arg(row_version)
+RETURNING *;
+
+-- name: DeviceSiteBlockers :one
+-- What ties a device to its site. A site change waits until all are zero.
+SELECT
+  (SELECT count(*) FROM rack_placements p WHERE p.device_id = sqlc.arg(device_id))::int AS placements,
+  (SELECT count(*) FROM bmc_endpoints b WHERE b.device_id = sqlc.arg(device_id))::int AS bmc_endpoints,
+  (SELECT count(*) FROM cable_endpoints ce JOIN interfaces i ON i.id = ce.interface_id WHERE i.device_id = sqlc.arg(device_id))::int AS cables,
+  (SELECT count(*) FROM ip_addresses a WHERE a.device_id = sqlc.arg(device_id)
+     OR a.interface_id IN (SELECT i.id FROM interfaces i WHERE i.device_id = sqlc.arg(device_id)))::int AS addresses,
+  (SELECT count(*) FROM interface_vlans iv JOIN interfaces i ON i.id = iv.interface_id JOIN vlans v ON v.id = iv.vlan_id
+     WHERE i.device_id = sqlc.arg(device_id) AND v.site_id IS NOT NULL)::int AS site_vlans;
+
+-- name: InsertDeviceHistory :exec
+INSERT INTO device_history (device_id, actor_id, field, from_value, to_value, cause, reason)
+VALUES ($1, $2, $3, $4, $5, $6, $7);
+
+-- name: ListDeviceHistory :many
+SELECT h.id, h.occurred_at, h.field, h.from_value, h.to_value, h.cause, h.reason, u.username AS actor_username
+FROM device_history h
+LEFT JOIN users u ON u.id = h.actor_id
+WHERE h.device_id = $1 AND h.id < sqlc.arg(before_id)::bigint
+ORDER BY h.id DESC
+LIMIT sqlc.arg(page_limit);
 
 -- name: BumpDeviceVersion :one
 UPDATE devices SET row_version = row_version + 1 WHERE id = $1 AND row_version = $2 RETURNING *;
@@ -182,7 +216,7 @@ WHERE id = $1 AND row_version = $2 AND archived_at IS NULL
 RETURNING *;
 
 -- name: DeviceView :one
-SELECT d.id, d.name, d.asset_tag, d.serial_number, d.serial_verified, d.type_id, d.manufacturer_id, d.site_id,
+SELECT d.id, d.name, d.hostname, d.asset_tag, d.serial_number, d.serial_verified, d.type_id, d.manufacturer_id, d.site_id,
   d.lifecycle, d.owner_label, d.mounting_note, d.notes, d.archived_at, d.row_version, d.created_at, d.updated_at,
   m.name AS manufacturer_name, t.model AS type_model, t.category, t.height_u AS type_height_u, t.depth AS type_depth,
   s.code AS site_code,
@@ -198,7 +232,7 @@ LEFT JOIN rooms ro ON ro.id = rk.room_id
 WHERE d.id = $1;
 
 -- name: ListDevices :many
-SELECT d.id, d.name, d.asset_tag, d.serial_number, d.serial_verified, d.type_id, d.manufacturer_id, d.site_id,
+SELECT d.id, d.name, d.hostname, d.asset_tag, d.serial_number, d.serial_verified, d.type_id, d.manufacturer_id, d.site_id,
   d.lifecycle, d.owner_label, d.mounting_note, d.notes, d.archived_at, d.row_version, d.created_at, d.updated_at,
   m.name AS manufacturer_name, t.model AS type_model, t.category, t.height_u AS type_height_u, t.depth AS type_depth,
   s.code AS site_code,
@@ -222,7 +256,8 @@ WHERE (sqlc.arg(all_sites)::boolean OR d.site_id = ANY(sqlc.arg(site_ids)::uuid[
   AND (sqlc.narg(search)::text IS NULL
        OR d.name ILIKE '%' || sqlc.narg(search)::text || '%'
        OR d.asset_tag ILIKE '%' || sqlc.narg(search)::text || '%'
-       OR d.serial_number ILIKE '%' || sqlc.narg(search)::text || '%')
+       OR d.serial_number ILIKE '%' || sqlc.narg(search)::text || '%'
+       OR d.hostname ILIKE '%' || sqlc.narg(search)::text || '%')
   AND (lower(d.name), d.id) > (sqlc.arg(after_key)::text, sqlc.arg(after_id)::uuid)
 ORDER BY lower(d.name), d.id
 LIMIT sqlc.arg(page_limit);

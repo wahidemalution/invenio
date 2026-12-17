@@ -12,8 +12,6 @@ type FieldIssue struct {
 	Message string `json:"message"`
 }
 
-var lifecycles = map[string]bool{"planned": true, "active": true, "maintenance": true, "decommissioned": true}
-
 // DeviceFields are the editable attributes of a device, shared by the API and
 // the CSV import so both apply the same rules.
 type DeviceFields struct {
@@ -21,10 +19,12 @@ type DeviceFields struct {
 	AssetTag       *string
 	SerialNumber   *string
 	SerialVerified bool
-	Lifecycle      string
-	OwnerLabel     *string
-	MountingNote   *string
-	Notes          *string
+	// Lifecycle is only stored on create (always planned) and kept on update;
+	// status changes go through installation, hostname and Offline (ADR-0017).
+	Lifecycle    string
+	OwnerLabel   *string
+	MountingNote *string
+	Notes        *string
 }
 
 func trimPtr(p *string) *string {
@@ -70,9 +70,6 @@ func (f *DeviceFields) Normalize() []FieldIssue {
 	}
 	if tooLong(f.Notes, 2000) {
 		add("notes", "validation_failed", "Notes must be at most 2000 characters.")
-	}
-	if !lifecycles[f.Lifecycle] || f.Lifecycle == "decommissioned" {
-		add("lifecycle", "validation_failed", "Lifecycle must be planned, active or maintenance. Use archive to decommission.")
 	}
 	if f.SerialVerified && f.SerialNumber == nil {
 		add("serial_verified", "validation_failed", "A serial cannot be verified without a serial number.")

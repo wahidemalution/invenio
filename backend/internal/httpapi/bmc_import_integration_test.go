@@ -51,7 +51,7 @@ type importLab struct {
 func (e *env) importLab(admin *client, code string) importLab {
 	l := e.bmcLab(admin, code)
 	for i, n := range []string{"01", "02", "03"} {
-		r := admin.do("POST", "/devices", map[string]any{"site_id": l.site, "type_id": l.server, "name": "server-" + n, "asset_tag": code + "-ASSET-00" + string(rune('1'+i)), "lifecycle": "active"})
+		r := admin.do("POST", "/devices", map[string]any{"site_id": l.site, "type_id": l.server, "name": "server-" + n, "asset_tag": code + "-ASSET-00" + string(rune('1'+i))})
 		expect(e.t, r, 201, "")
 	}
 	return importLab{bmcLab: l, code: code}

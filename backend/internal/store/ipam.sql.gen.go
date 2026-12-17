@@ -508,7 +508,7 @@ func (q *Queries) GetDefaultVrf(ctx context.Context) (Vrf, error) {
 }
 
 const getDeviceShared = `-- name: GetDeviceShared :one
-SELECT id, name, asset_tag, serial_number, serial_verified, type_id, manufacturer_id, site_id, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, created_at, updated_at FROM devices WHERE id = $1 FOR SHARE
+SELECT id, name, asset_tag, serial_number, serial_verified, type_id, manufacturer_id, site_id, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, created_at, updated_at, hostname FROM devices WHERE id = $1 FOR SHARE
 `
 
 // Archiving locks the device FOR UPDATE; reading it FOR SHARE here closes the window where an
@@ -533,6 +533,7 @@ func (q *Queries) GetDeviceShared(ctx context.Context, id uuid.UUID) (Device, er
 		&i.RowVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Hostname,
 	)
 	return i, err
 }

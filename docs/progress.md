@@ -469,6 +469,15 @@ errors.
 - Fixed on the way: unticking "Release from device now" on an IP address no longer sends a device picked before the release (test written first, seen failing).
 - Evidence: `scripts/test.sh web-unit` 327/327 (24 files), build OK, 0 vulnerabilities; `scripts/test-e2e.sh` 68/68 (15.0 min); demo click-through of 11 editors in light and dark at 1440 and 390 px: all open, page and editor overflow 0, console clean.
 
+### Device status, hostname and site change (2026-12-17, ADR-0017)
+
+- Status follows installation and hostname: Planned (not in a rack), Threshold (installed, no hostname), Active (hostname assigned), Offline (set by an operator with a reason). Archive stays Decommissioned.
+- Hostname: assigned after installation (0U types any time), fully qualified, unique among live devices; releasing a device from its rack clears it. Devices list shows a Hostname column ("—" when empty) and searches it.
+- Change site: allowed while the device has no rack placement, BMC, cable, IP address or site VLAN; otherwise 409 `device_site_locked` names the blockers. Interfaces move along (FK `ON UPDATE CASCADE`).
+- Device history (new table `device_history`) records hostname, status and site changes with actor, reason and cause; shown on the Location & history tab.
+- Migration 00022 converts existing rows: maintenance → offline, active/planned in a rack → threshold, active not in a rack → planned; each change logged with cause `migration`. Energy coverage counts threshold and active as in service.
+- Lifecycle is no longer accepted on create/edit; CSV import accepts only empty or `planned`.
+
 ## Next
 
 The owner allowed reading one R640 (2026-12-14) and adds it with `scripts/canary-add-server.py`. The stack for it is up and empty: `scripts/canary.sh`, https://localhost:9445. The R640 is being read since 2026-12-14 09:43 UTC; comparing its values with the iDRAC page and the 24 hours are open.

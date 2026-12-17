@@ -671,8 +671,8 @@ paths:
         - { name: site_id, in: query, schema: { type: string, format: uuid } }
         - { name: rack_id, in: query, schema: { type: string, format: uuid } }
         - { name: category, in: query, schema: { type: string, enum: [server, switch, pdu, storage, other] } }
-        - { name: lifecycle, in: query, schema: { type: string, enum: [planned, active, maintenance, decommissioned] } }
-        - { name: q, in: query, description: Substring of name, asset tag or serial., schema: { type: string, maxLength: 100 } }
+        - { name: lifecycle, in: query, description: Device status (ADR-0017)., schema: { type: string, enum: [planned, threshold, active, offline, decommissioned] } }
+        - { name: q, in: query, description: Substring of name, hostname, asset tag or serial., schema: { type: string, maxLength: 100 } }
         - { name: unplaced, in: query, schema: { type: boolean, default: false } }
         - { name: include_archived, in: query, schema: { type: boolean, default: false } }
       responses:
@@ -784,6 +784,80 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Device' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/devices/{deviceID}/hostname:
+    parameters:
+      - { name: deviceID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [devices]
+      operationId: setDeviceHostname
+      summary: Assign, change or clear the hostname (ADR-0017). Assigning makes the device active and needs it installed in a rack (409 device_not_installed) unless its type is 0U; clearing returns it to threshold, or planned when it is not in a rack. 409 hostname_taken.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetDeviceHostnameRequest' }
+      responses:
+        '200':
+          description: Updated device.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Device' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/devices/{deviceID}/status:
+    parameters:
+      - { name: deviceID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [devices]
+      operationId: setDeviceStatus
+      summary: Set or clear Offline, the one status an operator chooses (ADR-0017). Clearing returns the status that installation and hostname imply.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetDeviceStatusRequest' }
+      responses:
+        '200':
+          description: Updated device.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Device' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/devices/{deviceID}/site:
+    parameters:
+      - { name: deviceID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [devices]
+      operationId: changeDeviceSite
+      summary: Move a device to another site (ADR-0017). Needs inventory.write on both sites. 409 device_site_locked names the blockers (rack placement, BMC registration, connected cables, IP addresses, site VLANs); 409 device_name_taken at the destination.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangeDeviceSiteRequest' }
+      responses:
+        '200':
+          description: Updated device.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Device' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/devices/{deviceID}/history:
+    parameters:
+      - { name: deviceID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [devices]
+      operationId: listDeviceHistory
+      summary: Hostname, status and site changes of one device, newest first
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Page of history.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceHistoryPage' }
         default: { $ref: '#/components/responses/Error' }
   /api/v1/devices/{deviceID}/placement-history:
     parameters:
@@ -2554,10 +2628,11 @@ components:
         face: { type: string, enum: [front, rear, full] }
     Device:
       type: object
-      required: [id, name, asset_tag, serial_number, serial_verified, site_id, site_code, type_id, manufacturer_name, type_model, category, type_height_u, type_depth, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, placement, created_at, updated_at]
+      required: [id, name, hostname, asset_tag, serial_number, serial_verified, site_id, site_code, type_id, manufacturer_name, type_model, category, type_height_u, type_depth, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, placement, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
+        hostname: { type: [string, 'null'], description: 'Fully qualified hostname, assigned after installation (ADR-0017).' }
         asset_tag: { type: [string, 'null'] }
         serial_number: { type: [string, 'null'] }
         serial_verified: { type: boolean }
@@ -2569,7 +2644,7 @@ components:
         category: { type: string, enum: [server, switch, pdu, storage, other] }
         type_height_u: { type: integer }
         type_depth: { type: string, enum: [full, half] }
-        lifecycle: { type: string, enum: [planned, active, maintenance, decommissioned] }
+        lifecycle: { type: string, enum: [planned, threshold, active, offline, decommissioned], description: 'Status (ADR-0017): follows installation and hostname; offline is set by an operator.' }
         owner_label: { type: [string, 'null'] }
         mounting_note: { type: [string, 'null'] }
         notes: { type: [string, 'null'] }
@@ -2589,7 +2664,6 @@ components:
         asset_tag: { type: [string, 'null'], maxLength: 64 }
         serial_number: { type: [string, 'null'], maxLength: 128 }
         serial_verified: { type: boolean, default: false }
-        lifecycle: { type: string, enum: [planned, active, maintenance], default: planned }
         owner_label: { type: [string, 'null'], maxLength: 200 }
         mounting_note: { type: [string, 'null'], maxLength: 500 }
         notes: { type: [string, 'null'], maxLength: 2000 }
@@ -2603,10 +2677,51 @@ components:
         asset_tag: { type: [string, 'null'] }
         serial_number: { type: [string, 'null'] }
         serial_verified: { type: boolean }
-        lifecycle: { type: string, enum: [planned, active, maintenance] }
         owner_label: { type: [string, 'null'] }
         mounting_note: { type: [string, 'null'] }
         notes: { type: [string, 'null'] }
+    SetDeviceHostnameRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version, hostname]
+      properties:
+        row_version: { type: integer }
+        hostname: { type: [string, 'null'], maxLength: 253, description: Null or empty clears it. }
+        reason: { type: string, maxLength: 500 }
+    SetDeviceStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version, offline, reason]
+      properties:
+        row_version: { type: integer }
+        offline: { type: boolean }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    ChangeDeviceSiteRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version, site_id, reason]
+      properties:
+        row_version: { type: integer }
+        site_id: { type: string, format: uuid }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    DeviceHistoryEntry:
+      type: object
+      required: [id, occurred_at, field, from_value, to_value, cause, reason, actor_name]
+      properties:
+        id: { type: integer }
+        occurred_at: { type: string, format: date-time }
+        field: { type: string, enum: [hostname, status, site] }
+        from_value: { type: [string, 'null'], description: 'Hostname, status value or site code before.' }
+        to_value: { type: [string, 'null'] }
+        cause: { type: string, enum: [hostname, status, site, install, release, migration] }
+        reason: { type: [string, 'null'] }
+        actor_name: { type: [string, 'null'] }
+    DeviceHistoryPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/DeviceHistoryEntry' } }
+        next_cursor: { type: [string, 'null'] }
     DevicePage:
       type: object
       required: [items, next_cursor]

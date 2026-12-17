@@ -113,7 +113,7 @@ func (f *fx) typ(model, category string, height int32, depth string) store.Devic
 
 func (f *fx) device(site store.Site, dt store.DeviceType, name string) store.Device {
 	f.t.Helper()
-	d, err := f.adm.CreateDevice(f.ctx, store.CreateDeviceParams{Name: name, TypeID: dt.ID, ManufacturerID: dt.ManufacturerID, SiteID: site.ID, Lifecycle: "active"})
+	d, err := f.adm.CreateDevice(f.ctx, store.CreateDeviceParams{Name: name, TypeID: dt.ID, ManufacturerID: dt.ManufacturerID, SiteID: site.ID, Lifecycle: "planned"})
 	f.must(err)
 	return d
 }

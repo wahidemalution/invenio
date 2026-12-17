@@ -16,8 +16,6 @@ func TestDeviceFieldsNormalize(t *testing.T) {
 		{"verified needs serial", DeviceFields{Name: "a", SerialVerified: true}, []string{"serial_verified"}},
 		{"verified with blank serial", DeviceFields{Name: "a", SerialVerified: true, SerialNumber: sp(" ")}, []string{"serial_verified"}},
 		{"verified with serial", DeviceFields{Name: "a", SerialVerified: true, SerialNumber: sp("ABC123")}, nil},
-		{"decommissioned only via archive", DeviceFields{Name: "a", Lifecycle: "decommissioned"}, []string{"lifecycle"}},
-		{"unknown lifecycle", DeviceFields{Name: "a", Lifecycle: "dead"}, []string{"lifecycle"}},
 		{"long tag", DeviceFields{Name: "a", AssetTag: sp(string(make([]rune, 65)) + "x")}, []string{"asset_tag"}},
 	}
 	for _, tt := range tests {

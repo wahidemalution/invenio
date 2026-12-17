@@ -153,7 +153,7 @@ def add(api, me, host, pin):
     kind = find_or_add(api, f"device type {maker} {model}", "/device-types", by("model", model), "/device-types",
                        {"manufacturer": maker, "model": model, "category": "server", "height_u": height})
     device = find_or_add(api, f"device {name}", f"/devices?site_id={site['id']}", by("name", name), "/devices",
-                         {"site_id": site["id"], "type_id": kind["id"], "name": name, "lifecycle": "active"})
+                         {"site_id": site["id"], "type_id": kind["id"], "name": name})
     try:
         api.call("GET", f"/devices/{device['id']}/bmc")
         sys.exit(f"{name} already has a BMC. Change it on the BMC tab in the application.")

@@ -95,7 +95,7 @@ func (e *env) types(admin *client) (server, sw string) {
 
 func (c *client) device(l lab, typeID, name string) (id string, version int) {
 	c.e.t.Helper()
-	r := c.do("POST", "/devices", map[string]any{"site_id": l.site, "type_id": typeID, "name": name, "lifecycle": "active"})
+	r := c.do("POST", "/devices", map[string]any{"site_id": l.site, "type_id": typeID, "name": name})
 	expect(c.e.t, r, 201, "")
 	return str(c.e.t, r, "id"), num(r, "row_version")
 }
@@ -285,13 +285,13 @@ func TestDeviceCRUDValidationAndPagination(t *testing.T) {
 	expect(t, admin.do("POST", "/devices", map[string]any{"site_id": l.site, "type_id": serverType, "name": "b", "asset_tag": "at-1"}), 409, "asset_tag_taken")
 	expect(t, admin.do("POST", "/devices", map[string]any{"site_id": l.site, "type_id": serverType, "name": "c", "serial_number": "sn1", "serial_verified": true}), 409, "serial_taken")
 	expect(t, admin.do("POST", "/devices", map[string]any{"site_id": l.site, "type_id": serverType, "name": "d", "serial_verified": true}), 422, "validation_failed")
-	expect(t, admin.do("POST", "/devices", map[string]any{"site_id": l.site, "type_id": serverType, "name": "e", "lifecycle": "decommissioned"}), 422, "validation_failed")
+	expect(t, admin.do("POST", "/devices", map[string]any{"site_id": l.site, "type_id": serverType, "name": "e", "lifecycle": "active"}), 422, "invalid_json")
 	expect(t, admin.do("POST", "/devices", map[string]any{"site_id": l.site, "type_id": serverType, "name": "f", "unknown": 1}), 422, "invalid_json")
 	// Unverified serials may repeat; verified ones may not.
 	expect(t, admin.do("POST", "/devices", map[string]any{"site_id": l.site, "type_id": serverType, "name": "g", "serial_number": "SN1"}), 201, "")
 
 	expect(t, admin.do("PATCH", "/devices/"+id, map[string]any{"row_version": ver + 3, "notes": "x"}), 409, "stale_version")
-	r = admin.do("PATCH", "/devices/"+id, map[string]any{"row_version": ver, "notes": "rak depan", "lifecycle": "maintenance", "asset_tag": nil})
+	r = admin.do("PATCH", "/devices/"+id, map[string]any{"row_version": ver, "notes": "rak depan", "asset_tag": nil})
 	expect(t, r, 200, "")
 	if r.body["asset_tag"] != nil || r.body["notes"] != "rak depan" || num(r, "row_version") != ver+1 {
 		t.Fatalf("patch %s", r.raw)
@@ -434,9 +434,9 @@ func TestInventoryImportPreviewCommitIdempotent(t *testing.T) {
 
 	hdr := "site_code,name,manufacturer,model,asset_tag,serial_number,serial_verified,lifecycle,owner_label,room_code,rack_code,start_u,face\n"
 	csv := hdr +
-		"IMP1,web-01,ExampleCorp,RX-2U,AT-100,SN-100,true,active,Tim Web,DH1,A01,10,\n" +
+		"IMP1,web-01,ExampleCorp,RX-2U,AT-100,SN-100,true,planned,Tim Web,DH1,A01,10,\n" +
 		"IMP1,web-02,ExampleCorp,RX-2U,AT-101,,,planned,,DH1,A01,11,\n" + // overlaps web-01 (U10-11)
-		"IMP1,sw-01,examplecorp,sw-1u,AT-102,,,active,,DH1,A01,42,\n" +
+		"IMP1,sw-01,examplecorp,sw-1u,AT-102,,,,,DH1,A01,42,\n" +
 		"IMP1,ghost,NoSuchCorp,Model-X,,,,,,,,,\n" +
 		"IMP1,web-01b,ExampleCorp,RX-2U,AT-100,,,,,,,,\n" + // same asset tag as row 1 in this file
 		"NOPE,x,ExampleCorp,RX-2U,,,,,,,,,\n"
@@ -494,8 +494,8 @@ func TestInventoryImportPreviewCommitIdempotent(t *testing.T) {
 
 	// T13: the same file again offers no creates; the placed devices are unchanged, no duplicates.
 	redo := admin.doCSV("/imports/inventory", hdr+
-		"IMP1,web-01,ExampleCorp,RX-2U,AT-100,SN-100,true,active,Tim Web,DH1,A01,10,\n"+
-		"IMP1,sw-01,ExampleCorp,SW-1U,AT-102,,,active,,DH1,A01,42,\n")
+		"IMP1,web-01,ExampleCorp,RX-2U,AT-100,SN-100,true,planned,Tim Web,DH1,A01,10,\n"+
+		"IMP1,sw-01,ExampleCorp,SW-1U,AT-102,,,,,DH1,A01,42,\n")
 	expect(t, redo, 201, "")
 	for _, v := range redo.body["rows"].([]any) {
 		if v.(map[string]any)["action"] != "unchanged" {
@@ -505,12 +505,16 @@ func TestInventoryImportPreviewCommitIdempotent(t *testing.T) {
 
 	// An update: blank cells keep values, filled cells change them; import never moves a placed device.
 	upd := admin.doCSV("/imports/inventory", hdr+
-		"IMP1,web-01,ExampleCorp,RX-2U,AT-100,,,maintenance,,,,,\n"+
-		"IMP1,sw-01,ExampleCorp,SW-1U,AT-102,,,,,DH1,A01,30,\n")
+		"IMP1,web-01,ExampleCorp,RX-2U,AT-100,,,,Tim Ops,,,,\n"+
+		"IMP1,sw-01,ExampleCorp,SW-1U,AT-102,,,,,DH1,A01,30,\n"+
+		"IMP1,web-09,ExampleCorp,RX-2U,,,,active,,,,,\n")
 	expect(t, upd, 201, "")
 	rows := upd.body["rows"].([]any)
 	r0, r1 := rows[0].(map[string]any), rows[1].(map[string]any)
-	if r0["action"] != "update" || fmt.Sprint(r0["changed_fields"]) != "[lifecycle]" {
+	if r2 := rows[2].(map[string]any); r2["action"] != "invalid" || r2["issues"].([]any)[0].(map[string]any)["field"] != "lifecycle" {
+		t.Fatalf("row 3: import must not set a status (ADR-0017): %v", r2)
+	}
+	if r0["action"] != "update" || fmt.Sprint(r0["changed_fields"]) != "[owner_label]" {
 		t.Fatalf("row 1 %v", r0)
 	}
 	if r1["action"] != "invalid" || r1["issues"].([]any)[0].(map[string]any)["code"] != "already_placed" {
@@ -518,7 +522,7 @@ func TestInventoryImportPreviewCommitIdempotent(t *testing.T) {
 	}
 	expect(t, admin.do("POST", "/imports/"+str(t, upd, "id")+"/commit", map[string]any{"idempotency_key": "import-key-0003", "rows": []int{1}}), 200, "")
 	got := items(t, admin.do("GET", "/devices?q=web-01", nil))
-	if len(got) != 1 || got[0]["lifecycle"] != "maintenance" || got[0]["serial_number"] != "SN-100" || got[0]["owner_label"] != "Tim Web" {
+	if len(got) != 1 || got[0]["lifecycle"] != "threshold" || got[0]["serial_number"] != "SN-100" || got[0]["owner_label"] != "Tim Ops" {
 		t.Fatalf("update must keep blank-cell values: %v", got)
 	}
 	if pl := got[0]["placement"].(map[string]any); pl["start_u"].(float64) != 10 {

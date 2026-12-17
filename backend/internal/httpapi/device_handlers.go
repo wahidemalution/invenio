@@ -27,6 +27,7 @@ type devicePlacementDTO struct {
 type deviceDTO struct {
 	ID               string              `json:"id"`
 	Name             string              `json:"name"`
+	Hostname         *string             `json:"hostname"`
 	AssetTag         *string             `json:"asset_tag"`
 	SerialNumber     *string             `json:"serial_number"`
 	SerialVerified   bool                `json:"serial_verified"`
@@ -54,7 +55,7 @@ type deviceDTO struct {
 type deviceRow = store.DeviceViewRow
 
 func toDeviceDTO(m deviceRow) deviceDTO {
-	d := deviceDTO{ID: m.ID.String(), Name: m.Name, AssetTag: m.AssetTag, SerialNumber: m.SerialNumber, SerialVerified: m.SerialVerified,
+	d := deviceDTO{ID: m.ID.String(), Name: m.Name, Hostname: m.Hostname, AssetTag: m.AssetTag, SerialNumber: m.SerialNumber, SerialVerified: m.SerialVerified,
 		SiteID: m.SiteID.String(), SiteCode: m.SiteCode, TypeID: m.TypeID.String(), ManufacturerName: m.ManufacturerName,
 		TypeModel: m.TypeModel, Category: m.Category, TypeHeightU: m.TypeHeightU, TypeDepth: m.TypeDepth, Lifecycle: m.Lifecycle,
 		OwnerLabel: m.OwnerLabel, MountingNote: m.MountingNote, Notes: m.Notes, ArchivedAt: m.ArchivedAt, RowVersion: m.RowVersion,
@@ -122,8 +123,8 @@ func (a *api) listDevices(w http.ResponseWriter, r *http.Request) {
 		invalid(w, r, "category", "Unknown category.")
 		return
 	}
-	if lifecycle != "" && !map[string]bool{"planned": true, "active": true, "maintenance": true, "decommissioned": true}[lifecycle] {
-		invalid(w, r, "lifecycle", "Unknown lifecycle.")
+	if lifecycle != "" && !inventory.Statuses[lifecycle] {
+		invalid(w, r, "lifecycle", "Unknown status.")
 		return
 	}
 	if utf8.RuneCountInString(search) > 100 {
@@ -146,7 +147,7 @@ func (a *api) listDevices(w http.ResponseWriter, r *http.Request) {
 			out.NextCursor = &c
 			break
 		}
-		out.Items = append(out.Items, toDeviceDTO(deviceRow{ID: m.ID, Name: m.Name, AssetTag: m.AssetTag, SerialNumber: m.SerialNumber,
+		out.Items = append(out.Items, toDeviceDTO(deviceRow{ID: m.ID, Name: m.Name, Hostname: m.Hostname, AssetTag: m.AssetTag, SerialNumber: m.SerialNumber,
 			SerialVerified: m.SerialVerified, TypeID: m.TypeID, ManufacturerID: m.ManufacturerID, SiteID: m.SiteID, Lifecycle: m.Lifecycle,
 			OwnerLabel: m.OwnerLabel, MountingNote: m.MountingNote, Notes: m.Notes, ArchivedAt: m.ArchivedAt, RowVersion: m.RowVersion,
 			CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt, ManufacturerName: m.ManufacturerName, TypeModel: m.TypeModel, Category: m.Category,
@@ -168,7 +169,6 @@ type createDeviceRequest struct {
 	AssetTag       *string `json:"asset_tag"`
 	SerialNumber   *string `json:"serial_number"`
 	SerialVerified bool    `json:"serial_verified"`
-	Lifecycle      string  `json:"lifecycle"`
 	OwnerLabel     *string `json:"owner_label"`
 	MountingNote   *string `json:"mounting_note"`
 	Notes          *string `json:"notes"`
@@ -200,7 +200,7 @@ func (a *api) createDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := inventory.DeviceFields{Name: req.Name, AssetTag: req.AssetTag, SerialNumber: req.SerialNumber, SerialVerified: req.SerialVerified,
-		Lifecycle: req.Lifecycle, OwnerLabel: req.OwnerLabel, MountingNote: req.MountingNote, Notes: req.Notes}
+		Lifecycle: inventory.StatusPlanned, OwnerLabel: req.OwnerLabel, MountingNote: req.MountingNote, Notes: req.Notes}
 	if issues := f.Normalize(); len(issues) > 0 {
 		issueResponse(w, r, issues)
 		return
@@ -242,7 +242,6 @@ type updateDeviceRequest struct {
 	AssetTag       optional[string] `json:"asset_tag"`
 	SerialNumber   optional[string] `json:"serial_number"`
 	SerialVerified *bool            `json:"serial_verified"`
-	Lifecycle      *string          `json:"lifecycle"`
 	OwnerLabel     optional[string] `json:"owner_label"`
 	MountingNote   optional[string] `json:"mounting_note"`
 	Notes          optional[string] `json:"notes"`
@@ -270,9 +269,6 @@ func (a *api) updateDevice(w http.ResponseWriter, r *http.Request) {
 	if req.SerialVerified != nil {
 		f.SerialVerified = *req.SerialVerified
 	}
-	if req.Lifecycle != nil {
-		f.Lifecycle = *req.Lifecycle
-	}
 	if issues := f.Normalize(); len(issues) > 0 {
 		issueResponse(w, r, issues)
 		return
@@ -280,7 +276,7 @@ func (a *api) updateDevice(w http.ResponseWriter, r *http.Request) {
 	var out store.DeviceViewRow
 	err := a.inTx(r, func(q *store.Queries) error {
 		if _, err := q.UpdateDevice(r.Context(), store.UpdateDeviceParams{ID: cur.ID, Name: f.Name, AssetTag: f.AssetTag, SerialNumber: f.SerialNumber,
-			SerialVerified: f.SerialVerified, Lifecycle: f.Lifecycle, OwnerLabel: f.OwnerLabel, MountingNote: f.MountingNote, Notes: f.Notes,
+			SerialVerified: f.SerialVerified, OwnerLabel: f.OwnerLabel, MountingNote: f.MountingNote, Notes: f.Notes,
 			RowVersion: req.RowVersion}); err != nil {
 			if err == pgx.ErrNoRows {
 				return errStaleRow
@@ -291,7 +287,7 @@ func (a *api) updateDevice(w http.ResponseWriter, r *http.Request) {
 		if out, err = q.DeviceView(r.Context(), cur.ID); err != nil {
 			return err
 		}
-		return a.recordAudit(r, q, "devices.update", "device", cur.ID, &cur.SiteID, map[string]any{"name": f.Name, "lifecycle": f.Lifecycle})
+		return a.recordAudit(r, q, "devices.update", "device", cur.ID, &cur.SiteID, map[string]any{"name": f.Name})
 	})
 	if deviceUniqueConflict(w, r, err) {
 		return

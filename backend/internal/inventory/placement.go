@@ -263,6 +263,10 @@ func placeCore(ctx context.Context, q *store.Queries, in PlaceInput) (PlaceResul
 		if err != nil {
 			return err
 		}
+		// Installing a planned device makes it threshold (ADR-0017); a move changes nothing.
+		if after, err = ApplyStatusTx(ctx, q, after, after.Hostname, true, in.ActorID, "install", in.Reason); err != nil {
+			return err
+		}
 		res = PlaceResult{Kind: kind, Device: after, Placement: pl, SiteID: dev.SiteID}
 		if hasOld {
 			o := old
@@ -330,6 +334,10 @@ func (s *Service) Release(ctx context.Context, in ReleaseInput, inTx func(*store
 		}
 		after, err := q.BumpDeviceVersion(ctx, store.BumpDeviceVersionParams{ID: dev.ID, RowVersion: dev.RowVersion})
 		if err != nil {
+			return err
+		}
+		// The hostname exists only while the device is installed (ADR-0017).
+		if after, err = ApplyStatusTx(ctx, q, after, nil, false, in.ActorID, "release", in.Reason); err != nil {
 			return err
 		}
 		res = ReleaseResult{Device: after, Removed: pl, SiteID: dev.SiteID}

@@ -350,9 +350,6 @@ func resolveRow(ctx context.Context, q *store.Queries, p *auth.Principal, in imp
 		if in.SerialVerified == nil {
 			f.SerialVerified = e.SerialVerified
 		}
-		if f.Lifecycle == "" {
-			f.Lifecycle = e.Lifecycle
-		}
 		if f.OwnerLabel == nil {
 			f.OwnerLabel = e.OwnerLabel
 		}
@@ -363,9 +360,14 @@ func resolveRow(ctx context.Context, q *store.Queries, p *auth.Principal, in imp
 			f.Notes = e.Notes
 		}
 	}
-	if f.Lifecycle == "decommissioned" {
-		// Normalize rejects it with a clear message; archive is the only path.
-		f.Lifecycle = "decommissioned"
+	// Status follows installation and hostname (ADR-0017): import only creates
+	// planned devices and never changes the status of an existing one.
+	if f.Lifecycle != "" && f.Lifecycle != inventory.StatusPlanned {
+		issues = append(issues, issue("lifecycle", "validation_failed", "Status is set by installation and hostname. Leave lifecycle empty or planned."))
+	}
+	f.Lifecycle = inventory.StatusPlanned
+	if e := plan.existing; e != nil {
+		f.Lifecycle = e.Lifecycle
 	}
 	issues = append(issues, f.Normalize()...)
 	plan.fields = f
@@ -451,9 +453,6 @@ func diffDevice(e store.Device, f inventory.DeviceFields) []string {
 	}
 	if e.SerialVerified != f.SerialVerified {
 		out = append(out, "serial_verified")
-	}
-	if e.Lifecycle != f.Lifecycle {
-		out = append(out, "lifecycle")
 	}
 	if !eq(e.OwnerLabel, f.OwnerLabel) {
 		out = append(out, "owner_label")
@@ -729,7 +728,7 @@ func (a *api) applyImportRow(r *http.Request, tx pgx.Tx, p *auth.Principal, row 
 			dev = cur
 			if hasFieldChange(plan.changed) {
 				dev, err = sq.UpdateDevice(ctx, store.UpdateDeviceParams{ID: cur.ID, Name: f.Name, AssetTag: f.AssetTag, SerialNumber: f.SerialNumber,
-					SerialVerified: f.SerialVerified, Lifecycle: f.Lifecycle, OwnerLabel: f.OwnerLabel, MountingNote: f.MountingNote, Notes: f.Notes,
+					SerialVerified: f.SerialVerified, OwnerLabel: f.OwnerLabel, MountingNote: f.MountingNote, Notes: f.Notes,
 					RowVersion: cur.RowVersion})
 				if err != nil {
 					return err

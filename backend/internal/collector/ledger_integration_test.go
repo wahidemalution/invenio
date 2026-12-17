@@ -47,7 +47,7 @@ func (h *harness) fiveMin(ep uuid.UUID, from, to time.Time, watts float64) {
 // inServiceFrom backdates the service period that the lifecycle trigger opened.
 func (h *harness) inServiceFrom(dev uuid.UUID, at time.Time) {
 	h.t.Helper()
-	h.sql(`UPDATE devices SET lifecycle = 'active' WHERE id = $1`, dev)
+	h.sql(`UPDATE devices SET lifecycle = 'threshold' WHERE id = $1`, dev)
 	h.sql(`UPDATE device_service_periods SET from_at = $2 WHERE device_id = $1`, dev, at)
 }
 
@@ -67,7 +67,7 @@ func TestEnergyLedgerPerRackAndDay(t *testing.T) {
 	var dev uuid.UUID
 	must(t, h.admin.QueryRow(h.ctx, `SELECT device_id FROM bmc_endpoints WHERE id = $1`, ep).Scan(&dev))
 	var silent, planned uuid.UUID
-	for name, d := range map[string]*uuid.UUID{"active": &silent, "planned": &planned} {
+	for name, d := range map[string]*uuid.UUID{"threshold": &silent, "planned": &planned} {
 		must(t, h.admin.QueryRow(h.ctx, `INSERT INTO devices (name, type_id, manufacturer_id, site_id, lifecycle, created_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
 			"silent-"+name, h.typ, h.mfr, h.site, name, day0.AddDate(0, 0, -10)).Scan(d))
 		h.sql(`INSERT INTO placement_history (device_id, kind, to_rack_id, to_start_u, to_height_u, to_face, reason, occurred_at) VALUES ($1, 'place', $2, 1, 1, 'full', 'x', $3)`, *d, a, day0.AddDate(0, 0, -10))
@@ -164,7 +164,7 @@ func TestLedgerExpectsServersOnlyInService(t *testing.T) {
 		return
 	}
 	late, cancelled := mk("late"), mk("cancelled")
-	h.sql(`UPDATE devices SET lifecycle = 'active' WHERE id = $1`, late)
+	h.sql(`UPDATE devices SET lifecycle = 'threshold' WHERE id = $1`, late)
 	h.sql(`UPDATE device_service_periods SET from_at = $2 WHERE device_id = $1`, late, now.Add(-time.Hour))
 	h.sql(`UPDATE devices SET lifecycle = 'decommissioned', archived_at = now() WHERE id = $1`, cancelled)
 	h.backfill(now)
@@ -222,7 +222,7 @@ func TestLedgerKeepsWholeDayAfterMoveInRack(t *testing.T) {
 	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -4)
 	r := h.rack("RM")
 	var dev uuid.UUID
-	must(t, h.admin.QueryRow(h.ctx, `INSERT INTO devices (name, type_id, manufacturer_id, site_id, lifecycle, created_at) VALUES ('mover', $1, $2, $3, 'active', $4) RETURNING id`,
+	must(t, h.admin.QueryRow(h.ctx, `INSERT INTO devices (name, type_id, manufacturer_id, site_id, lifecycle, created_at) VALUES ('mover', $1, $2, $3, 'threshold', $4) RETURNING id`,
 		h.typ, h.mfr, h.site, day.AddDate(0, 0, -3)).Scan(&dev))
 	h.inServiceFrom(dev, day.AddDate(0, 0, -3))
 	h.sql(`INSERT INTO placement_history (device_id, kind, to_rack_id, to_start_u, to_height_u, to_face, reason, occurred_at) VALUES ($1, 'place', $2, 1, 1, 'full', 'x', $3)`, dev, r, day.AddDate(0, 0, -3))

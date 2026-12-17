@@ -195,6 +195,10 @@ func (a *api) mount(r chi.Router) {
 			r.Post("/devices/{deviceID}/placements", a.placeDevice)
 			r.Post("/devices/{deviceID}/release-placement", a.releasePlacement)
 			r.Get("/devices/{deviceID}/placement-history", a.devicePlacementHistory)
+			r.Post("/devices/{deviceID}/hostname", a.setDeviceHostname)
+			r.Post("/devices/{deviceID}/status", a.setDeviceStatus)
+			r.Post("/devices/{deviceID}/site", a.changeDeviceSite)
+			r.Get("/devices/{deviceID}/history", a.deviceHistory)
 
 			r.Get("/devices/{deviceID}/interfaces", a.listDeviceInterfaces)
 			r.Post("/devices/{deviceID}/interfaces", a.createInterface)

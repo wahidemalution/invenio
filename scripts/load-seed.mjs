@@ -47,7 +47,7 @@ for (const d of plan) {
   d.rack = d.site.racks[r]
 }
 await pool(plan, 12, async d => {
-  const id = d.id = (await post('/devices', { site_id: d.site.id, type_id, name: `lt-${String(d.index).padStart(4, '0')}`, lifecycle: 'active', serial_number: d.serial })).id
+  const id = d.id = (await post('/devices', { site_id: d.site.id, type_id, name: `lt-${String(d.index).padStart(4, '0')}`, serial_number: d.serial })).id
   const { row_version } = await call('GET', `/devices/${id}`)
   await post(`/devices/${id}/placements`, { rack_id: d.rack, start_u: d.slot % 40 + 1, face: 'full', row_version, reason: 'load test' })
   await post(`/devices/${id}/bmc`, { host: d.host, port: d.port, tls: { mode: 'pin', pin_sha256: farm.pin }, credential: { username: 'dcim-monitor', password: `FAKE_PASSWORD_farm_${d.index}` } })

@@ -178,3 +178,84 @@ func TestMigrateFromPriorSchemaKeepsData(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// ADR-0017: migration 22 maps the old hand-picked lifecycle onto the status
+// that installation and hostname imply, and records each change.
+func TestMigrateDeviceStatusKeepsMeaning(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	url := testDatabaseURL(t)
+	if _, err := MigrateUp(ctx, url); err != nil {
+		t.Fatal(err)
+	}
+	p, db, err := newProvider(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := p.DownTo(ctx, 21); err != nil {
+		t.Fatalf("down to schema 21: %v", err)
+	}
+	pool, err := Open(ctx, url, "dcim-test-status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	exec(`TRUNCATE sites, users, manufacturers CASCADE`)
+	exec(`INSERT INTO sites (code, name) VALUES ('OLD', 'Old site')`)
+	exec(`INSERT INTO rooms (site_id, code, name) SELECT id, 'R1', 'Room' FROM sites`)
+	exec(`INSERT INTO racks (site_id, room_id, code, name, height_u) SELECT site_id, id, 'A01', 'Rack', 42 FROM rooms`)
+	exec(`INSERT INTO manufacturers (name) VALUES ('Synth')`)
+	exec(`INSERT INTO device_types (manufacturer_id, model, category, height_u) SELECT id, 'S1', 'server', 1 FROM manufacturers`)
+	devices := []struct {
+		name, lifecycle string
+		placed          bool
+	}{
+		{"active-racked", "active", true}, {"active-loose", "active", false}, {"maint", "maintenance", true},
+		{"planned-racked", "planned", true}, {"planned-loose", "planned", false},
+	}
+	for i, d := range devices {
+		exec(`INSERT INTO devices (name, type_id, manufacturer_id, site_id, lifecycle)
+			SELECT $1, t.id, t.manufacturer_id, s.id, $2 FROM device_types t, sites s`, d.name, d.lifecycle)
+		if d.placed {
+			exec(`INSERT INTO rack_placements (device_id, rack_id, site_id, start_u, height_u, face)
+				SELECT d.id, r.id, r.site_id, $2, 1, 'full' FROM devices d, racks r WHERE d.name = $1`, d.name, i+1)
+		}
+	}
+	if _, err := MigrateUp(ctx, url); err != nil {
+		t.Fatalf("migrate up: %v", err)
+	}
+	want := map[string]string{"active-racked": "threshold", "active-loose": "planned", "maint": "offline",
+		"planned-racked": "threshold", "planned-loose": "planned"}
+	rows, err := pool.Query(ctx, `SELECT d.name, d.lifecycle, d.hostname IS NULL,
+		(SELECT count(*) FROM device_history h WHERE h.device_id = d.id AND h.cause = 'migration' AND h.from_value IS NOT NULL)
+		FROM devices d`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name, status string
+		var noHost bool
+		var logged int
+		if err := rows.Scan(&name, &status, &noHost, &logged); err != nil {
+			t.Fatal(err)
+		}
+		if status != want[name] || !noHost {
+			t.Errorf("%s: status %s (hostname empty %v), want %s", name, status, noHost, want[name])
+		}
+		if changed := name != "planned-loose"; (logged == 1) != changed {
+			t.Errorf("%s: %d migration history rows", name, logged)
+		}
+	}
+	if _, err := pool.Exec(ctx, `UPDATE devices SET lifecycle = 'active' WHERE name = 'planned-loose'`); err == nil {
+		t.Fatal("active without a hostname must be refused")
+	}
+	exec(`TRUNCATE sites, users, manufacturers CASCADE`)
+}

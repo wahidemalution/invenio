@@ -15,7 +15,7 @@ import (
 const archiveDevice = `-- name: ArchiveDevice :one
 UPDATE devices SET lifecycle = 'decommissioned', archived_at = now(), row_version = row_version + 1
 WHERE id = $1 AND row_version = $2 AND archived_at IS NULL
-RETURNING id, name, asset_tag, serial_number, serial_verified, type_id, manufacturer_id, site_id, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, created_at, updated_at
+RETURNING id, name, asset_tag, serial_number, serial_verified, type_id, manufacturer_id, site_id, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, created_at, updated_at, hostname
 `
 
 type ArchiveDeviceParams struct {
@@ -43,12 +43,13 @@ func (q *Queries) ArchiveDevice(ctx context.Context, arg ArchiveDeviceParams) (D
 		&i.RowVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Hostname,
 	)
 	return i, err
 }
 
 const bumpDeviceVersion = `-- name: BumpDeviceVersion :one
-UPDATE devices SET row_version = row_version + 1 WHERE id = $1 AND row_version = $2 RETURNING id, name, asset_tag, serial_number, serial_verified, type_id, manufacturer_id, site_id, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, created_at, updated_at
+UPDATE devices SET row_version = row_version + 1 WHERE id = $1 AND row_version = $2 RETURNING id, name, asset_tag, serial_number, serial_verified, type_id, manufacturer_id, site_id, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, created_at, updated_at, hostname
 `
 
 type BumpDeviceVersionParams struct {
@@ -76,6 +77,7 @@ func (q *Queries) BumpDeviceVersion(ctx context.Context, arg BumpDeviceVersionPa
 		&i.RowVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Hostname,
 	)
 	return i, err
 }
@@ -85,7 +87,7 @@ const createDevice = `-- name: CreateDevice :one
 INSERT INTO devices (name, asset_tag, serial_number, serial_verified, type_id, manufacturer_id, site_id,
   lifecycle, owner_label, mounting_note, notes)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-RETURNING id, name, asset_tag, serial_number, serial_verified, type_id, manufacturer_id, site_id, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, created_at, updated_at
+RETURNING id, name, asset_tag, serial_number, serial_verified, type_id, manufacturer_id, site_id, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, created_at, updated_at, hostname
 `
 
 type CreateDeviceParams struct {
@@ -135,6 +137,7 @@ func (q *Queries) CreateDevice(ctx context.Context, arg CreateDeviceParams) (Dev
 		&i.RowVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Hostname,
 	)
 	return i, err
 }
@@ -464,8 +467,41 @@ func (q *Queries) DeletePlacement(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const deviceSiteBlockers = `-- name: DeviceSiteBlockers :one
+SELECT
+  (SELECT count(*) FROM rack_placements p WHERE p.device_id = $1)::int AS placements,
+  (SELECT count(*) FROM bmc_endpoints b WHERE b.device_id = $1)::int AS bmc_endpoints,
+  (SELECT count(*) FROM cable_endpoints ce JOIN interfaces i ON i.id = ce.interface_id WHERE i.device_id = $1)::int AS cables,
+  (SELECT count(*) FROM ip_addresses a WHERE a.device_id = $1
+     OR a.interface_id IN (SELECT i.id FROM interfaces i WHERE i.device_id = $1))::int AS addresses,
+  (SELECT count(*) FROM interface_vlans iv JOIN interfaces i ON i.id = iv.interface_id JOIN vlans v ON v.id = iv.vlan_id
+     WHERE i.device_id = $1 AND v.site_id IS NOT NULL)::int AS site_vlans
+`
+
+type DeviceSiteBlockersRow struct {
+	Placements   int32 `json:"placements"`
+	BmcEndpoints int32 `json:"bmc_endpoints"`
+	Cables       int32 `json:"cables"`
+	Addresses    int32 `json:"addresses"`
+	SiteVlans    int32 `json:"site_vlans"`
+}
+
+// What ties a device to its site. A site change waits until all are zero.
+func (q *Queries) DeviceSiteBlockers(ctx context.Context, deviceID uuid.UUID) (DeviceSiteBlockersRow, error) {
+	row := q.db.QueryRow(ctx, deviceSiteBlockers, deviceID)
+	var i DeviceSiteBlockersRow
+	err := row.Scan(
+		&i.Placements,
+		&i.BmcEndpoints,
+		&i.Cables,
+		&i.Addresses,
+		&i.SiteVlans,
+	)
+	return i, err
+}
+
 const deviceView = `-- name: DeviceView :one
-SELECT d.id, d.name, d.asset_tag, d.serial_number, d.serial_verified, d.type_id, d.manufacturer_id, d.site_id,
+SELECT d.id, d.name, d.hostname, d.asset_tag, d.serial_number, d.serial_verified, d.type_id, d.manufacturer_id, d.site_id,
   d.lifecycle, d.owner_label, d.mounting_note, d.notes, d.archived_at, d.row_version, d.created_at, d.updated_at,
   m.name AS manufacturer_name, t.model AS type_model, t.category, t.height_u AS type_height_u, t.depth AS type_depth,
   s.code AS site_code,
@@ -484,6 +520,7 @@ WHERE d.id = $1
 type DeviceViewRow struct {
 	ID               uuid.UUID  `json:"id"`
 	Name             string     `json:"name"`
+	Hostname         *string    `json:"hostname"`
 	AssetTag         *string    `json:"asset_tag"`
 	SerialNumber     *string    `json:"serial_number"`
 	SerialVerified   bool       `json:"serial_verified"`
@@ -520,6 +557,7 @@ func (q *Queries) DeviceView(ctx context.Context, id uuid.UUID) (DeviceViewRow, 
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
+		&i.Hostname,
 		&i.AssetTag,
 		&i.SerialNumber,
 		&i.SerialVerified,
@@ -581,7 +619,7 @@ func (q *Queries) ExpireReservations(ctx context.Context, rackID uuid.UUID) ([]u
 }
 
 const findDeviceForImport = `-- name: FindDeviceForImport :many
-SELECT id, name, asset_tag, serial_number, serial_verified, type_id, manufacturer_id, site_id, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, created_at, updated_at FROM devices
+SELECT id, name, asset_tag, serial_number, serial_verified, type_id, manufacturer_id, site_id, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, created_at, updated_at, hostname FROM devices
 WHERE ($1::text IS NOT NULL AND lower(asset_tag) = lower($1::text))
    OR ($2::text IS NOT NULL AND serial_verified AND manufacturer_id = $3::uuid
        AND lower(serial_number) = lower($2::text))
@@ -631,6 +669,7 @@ func (q *Queries) FindDeviceForImport(ctx context.Context, arg FindDeviceForImpo
 			&i.RowVersion,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Hostname,
 		); err != nil {
 			return nil, err
 		}
@@ -643,7 +682,7 @@ func (q *Queries) FindDeviceForImport(ctx context.Context, arg FindDeviceForImpo
 }
 
 const getDevice = `-- name: GetDevice :one
-SELECT id, name, asset_tag, serial_number, serial_verified, type_id, manufacturer_id, site_id, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, created_at, updated_at FROM devices WHERE id = $1
+SELECT id, name, asset_tag, serial_number, serial_verified, type_id, manufacturer_id, site_id, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, created_at, updated_at, hostname FROM devices WHERE id = $1
 `
 
 func (q *Queries) GetDevice(ctx context.Context, id uuid.UUID) (Device, error) {
@@ -666,6 +705,7 @@ func (q *Queries) GetDevice(ctx context.Context, id uuid.UUID) (Device, error) {
 		&i.RowVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Hostname,
 	)
 	return i, err
 }
@@ -1036,6 +1076,34 @@ func (q *Queries) GetSiteByCode(ctx context.Context, code string) (Site, error) 
 	return i, err
 }
 
+const insertDeviceHistory = `-- name: InsertDeviceHistory :exec
+INSERT INTO device_history (device_id, actor_id, field, from_value, to_value, cause, reason)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+`
+
+type InsertDeviceHistoryParams struct {
+	DeviceID  uuid.UUID  `json:"device_id"`
+	ActorID   *uuid.UUID `json:"actor_id"`
+	Field     string     `json:"field"`
+	FromValue *string    `json:"from_value"`
+	ToValue   *string    `json:"to_value"`
+	Cause     string     `json:"cause"`
+	Reason    *string    `json:"reason"`
+}
+
+func (q *Queries) InsertDeviceHistory(ctx context.Context, arg InsertDeviceHistoryParams) error {
+	_, err := q.db.Exec(ctx, insertDeviceHistory,
+		arg.DeviceID,
+		arg.ActorID,
+		arg.Field,
+		arg.FromValue,
+		arg.ToValue,
+		arg.Cause,
+		arg.Reason,
+	)
+	return err
+}
+
 const insertOccupancyForPlacement = `-- name: InsertOccupancyForPlacement :exec
 INSERT INTO rack_occupancies (rack_id, face, occupied_u, placement_id)
 VALUES ($1, $2, int4range($4::int, $5::int, '[)'), $3)
@@ -1235,6 +1303,61 @@ func (q *Queries) ListConflicts(ctx context.Context, arg ListConflictsParams) ([
 	return items, nil
 }
 
+const listDeviceHistory = `-- name: ListDeviceHistory :many
+SELECT h.id, h.occurred_at, h.field, h.from_value, h.to_value, h.cause, h.reason, u.username AS actor_username
+FROM device_history h
+LEFT JOIN users u ON u.id = h.actor_id
+WHERE h.device_id = $1 AND h.id < $2::bigint
+ORDER BY h.id DESC
+LIMIT $3
+`
+
+type ListDeviceHistoryParams struct {
+	DeviceID  uuid.UUID `json:"device_id"`
+	BeforeID  int64     `json:"before_id"`
+	PageLimit int32     `json:"page_limit"`
+}
+
+type ListDeviceHistoryRow struct {
+	ID            int64     `json:"id"`
+	OccurredAt    time.Time `json:"occurred_at"`
+	Field         string    `json:"field"`
+	FromValue     *string   `json:"from_value"`
+	ToValue       *string   `json:"to_value"`
+	Cause         string    `json:"cause"`
+	Reason        *string   `json:"reason"`
+	ActorUsername *string   `json:"actor_username"`
+}
+
+func (q *Queries) ListDeviceHistory(ctx context.Context, arg ListDeviceHistoryParams) ([]ListDeviceHistoryRow, error) {
+	rows, err := q.db.Query(ctx, listDeviceHistory, arg.DeviceID, arg.BeforeID, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDeviceHistoryRow
+	for rows.Next() {
+		var i ListDeviceHistoryRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OccurredAt,
+			&i.Field,
+			&i.FromValue,
+			&i.ToValue,
+			&i.Cause,
+			&i.Reason,
+			&i.ActorUsername,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDeviceTypes = `-- name: ListDeviceTypes :many
 SELECT t.id, t.manufacturer_id, t.model, t.category, t.height_u, t.depth, t.notes, t.row_version,
   t.created_at, t.updated_at, m.name AS manufacturer_name,
@@ -1306,7 +1429,7 @@ func (q *Queries) ListDeviceTypes(ctx context.Context, arg ListDeviceTypesParams
 }
 
 const listDevices = `-- name: ListDevices :many
-SELECT d.id, d.name, d.asset_tag, d.serial_number, d.serial_verified, d.type_id, d.manufacturer_id, d.site_id,
+SELECT d.id, d.name, d.hostname, d.asset_tag, d.serial_number, d.serial_verified, d.type_id, d.manufacturer_id, d.site_id,
   d.lifecycle, d.owner_label, d.mounting_note, d.notes, d.archived_at, d.row_version, d.created_at, d.updated_at,
   m.name AS manufacturer_name, t.model AS type_model, t.category, t.height_u AS type_height_u, t.depth AS type_depth,
   s.code AS site_code,
@@ -1330,7 +1453,8 @@ WHERE ($1::boolean OR d.site_id = ANY($2::uuid[]))
   AND ($9::text IS NULL
        OR d.name ILIKE '%' || $9::text || '%'
        OR d.asset_tag ILIKE '%' || $9::text || '%'
-       OR d.serial_number ILIKE '%' || $9::text || '%')
+       OR d.serial_number ILIKE '%' || $9::text || '%'
+       OR d.hostname ILIKE '%' || $9::text || '%')
   AND (lower(d.name), d.id) > ($10::text, $11::uuid)
 ORDER BY lower(d.name), d.id
 LIMIT $12
@@ -1354,6 +1478,7 @@ type ListDevicesParams struct {
 type ListDevicesRow struct {
 	ID               uuid.UUID  `json:"id"`
 	Name             string     `json:"name"`
+	Hostname         *string    `json:"hostname"`
 	AssetTag         *string    `json:"asset_tag"`
 	SerialNumber     *string    `json:"serial_number"`
 	SerialVerified   bool       `json:"serial_verified"`
@@ -1410,6 +1535,7 @@ func (q *Queries) ListDevices(ctx context.Context, arg ListDevicesParams) ([]Lis
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
+			&i.Hostname,
 			&i.AssetTag,
 			&i.SerialNumber,
 			&i.SerialVerified,
@@ -1937,7 +2063,7 @@ func (q *Queries) ListRooms(ctx context.Context, arg ListRoomsParams) ([]Room, e
 }
 
 const lockDevice = `-- name: LockDevice :one
-SELECT id, name, asset_tag, serial_number, serial_verified, type_id, manufacturer_id, site_id, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, created_at, updated_at FROM devices WHERE id = $1 FOR UPDATE
+SELECT id, name, asset_tag, serial_number, serial_verified, type_id, manufacturer_id, site_id, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, created_at, updated_at, hostname FROM devices WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockDevice(ctx context.Context, id uuid.UUID) (Device, error) {
@@ -1960,6 +2086,7 @@ func (q *Queries) LockDevice(ctx context.Context, id uuid.UUID) (Device, error) 
 		&i.RowVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Hostname,
 	)
 	return i, err
 }
@@ -2176,11 +2303,86 @@ func (q *Queries) ReleaseReservation(ctx context.Context, arg ReleaseReservation
 	return i, err
 }
 
+const setDeviceSite = `-- name: SetDeviceSite :one
+UPDATE devices SET site_id = $1, row_version = row_version + 1, updated_at = now()
+WHERE id = $2 AND row_version = $3
+RETURNING id, name, asset_tag, serial_number, serial_verified, type_id, manufacturer_id, site_id, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, created_at, updated_at, hostname
+`
+
+type SetDeviceSiteParams struct {
+	SiteID     uuid.UUID `json:"site_id"`
+	ID         uuid.UUID `json:"id"`
+	RowVersion int32     `json:"row_version"`
+}
+
+func (q *Queries) SetDeviceSite(ctx context.Context, arg SetDeviceSiteParams) (Device, error) {
+	row := q.db.QueryRow(ctx, setDeviceSite, arg.SiteID, arg.ID, arg.RowVersion)
+	var i Device
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.AssetTag,
+		&i.SerialNumber,
+		&i.SerialVerified,
+		&i.TypeID,
+		&i.ManufacturerID,
+		&i.SiteID,
+		&i.Lifecycle,
+		&i.OwnerLabel,
+		&i.MountingNote,
+		&i.Notes,
+		&i.ArchivedAt,
+		&i.RowVersion,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Hostname,
+	)
+	return i, err
+}
+
+const setDeviceStatus = `-- name: SetDeviceStatus :one
+UPDATE devices SET hostname = $1, lifecycle = $2, row_version = row_version + 1, updated_at = now()
+WHERE id = $3
+RETURNING id, name, asset_tag, serial_number, serial_verified, type_id, manufacturer_id, site_id, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, created_at, updated_at, hostname
+`
+
+type SetDeviceStatusParams struct {
+	Hostname  *string   `json:"hostname"`
+	Lifecycle string    `json:"lifecycle"`
+	ID        uuid.UUID `json:"id"`
+}
+
+// Hostname and status change together; the caller derives the status.
+func (q *Queries) SetDeviceStatus(ctx context.Context, arg SetDeviceStatusParams) (Device, error) {
+	row := q.db.QueryRow(ctx, setDeviceStatus, arg.Hostname, arg.Lifecycle, arg.ID)
+	var i Device
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.AssetTag,
+		&i.SerialNumber,
+		&i.SerialVerified,
+		&i.TypeID,
+		&i.ManufacturerID,
+		&i.SiteID,
+		&i.Lifecycle,
+		&i.OwnerLabel,
+		&i.MountingNote,
+		&i.Notes,
+		&i.ArchivedAt,
+		&i.RowVersion,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Hostname,
+	)
+	return i, err
+}
+
 const updateDevice = `-- name: UpdateDevice :one
-UPDATE devices SET name = $2, asset_tag = $3, serial_number = $4, serial_verified = $5, lifecycle = $6,
-  owner_label = $7, mounting_note = $8, notes = $9, row_version = row_version + 1
-WHERE id = $1 AND row_version = $10
-RETURNING id, name, asset_tag, serial_number, serial_verified, type_id, manufacturer_id, site_id, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, created_at, updated_at
+UPDATE devices SET name = $2, asset_tag = $3, serial_number = $4, serial_verified = $5,
+  owner_label = $6, mounting_note = $7, notes = $8, row_version = row_version + 1
+WHERE id = $1 AND row_version = $9
+RETURNING id, name, asset_tag, serial_number, serial_verified, type_id, manufacturer_id, site_id, lifecycle, owner_label, mounting_note, notes, archived_at, row_version, created_at, updated_at, hostname
 `
 
 type UpdateDeviceParams struct {
@@ -2189,7 +2391,6 @@ type UpdateDeviceParams struct {
 	AssetTag       *string   `json:"asset_tag"`
 	SerialNumber   *string   `json:"serial_number"`
 	SerialVerified bool      `json:"serial_verified"`
-	Lifecycle      string    `json:"lifecycle"`
 	OwnerLabel     *string   `json:"owner_label"`
 	MountingNote   *string   `json:"mounting_note"`
 	Notes          *string   `json:"notes"`
@@ -2203,7 +2404,6 @@ func (q *Queries) UpdateDevice(ctx context.Context, arg UpdateDeviceParams) (Dev
 		arg.AssetTag,
 		arg.SerialNumber,
 		arg.SerialVerified,
-		arg.Lifecycle,
 		arg.OwnerLabel,
 		arg.MountingNote,
 		arg.Notes,
@@ -2227,6 +2427,7 @@ func (q *Queries) UpdateDevice(ctx context.Context, arg UpdateDeviceParams) (Dev
 		&i.RowVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Hostname,
 	)
 	return i, err
 }

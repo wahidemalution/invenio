@@ -239,6 +239,19 @@ type Device struct {
 	RowVersion     int32      `json:"row_version"`
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      time.Time  `json:"updated_at"`
+	Hostname       *string    `json:"hostname"`
+}
+
+type DeviceHistory struct {
+	ID         int64      `json:"id"`
+	DeviceID   uuid.UUID  `json:"device_id"`
+	OccurredAt time.Time  `json:"occurred_at"`
+	ActorID    *uuid.UUID `json:"actor_id"`
+	Field      string     `json:"field"`
+	FromValue  *string    `json:"from_value"`
+	ToValue    *string    `json:"to_value"`
+	Cause      string     `json:"cause"`
+	Reason     *string    `json:"reason"`
 }
 
 type DeviceServicePeriod struct {
