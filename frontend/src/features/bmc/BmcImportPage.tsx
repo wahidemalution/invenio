@@ -92,7 +92,7 @@ export function BmcImportPage() {
   return <>
     <div className="page-header">
       <div><h1>Import BMCs from CSV</h1><p><span>One unique credential per BMC. The file is checked first; endpoints are created only after you approve the preview.</span></p></div>
-      <div className="form-actions"><Button asChild variant="outline"><Link to="/settings/collectors">Back to Collectors &amp; Credentials</Link></Button></div>
+      <div className="form-actions"><Button asChild variant="outline"><Link to="/settings/collectors">Back to BMC Connections</Link></Button></div>
     </div>
     <div className="stack">
       {!batch && <Section title="File">

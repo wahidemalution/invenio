@@ -86,7 +86,7 @@ const identity = () => page.getByRole('list', { name: 'BMC credentials and ident
 
 test('approve the management network in settings', async () => {
   await page.goto('/settings/collectors')
-  await expect(page.getByRole('heading', { level: 1, name: 'Collectors & Credentials' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'BMC Connections' })).toBeVisible()
   await page.getByRole('button', { name: 'Add network' }).click()
   const dialog = page.getByRole('dialog', { name: 'Add management network' })
   await dialog.getByLabel('Site').selectOption(siteId)

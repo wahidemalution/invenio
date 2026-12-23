@@ -92,7 +92,7 @@ function CidrTable({ items, manageable }: { items: ManagementCidr[]; manageable:
   </>
 }
 
-/** Settings → Collectors & Credentials: approved management networks and every BMC endpoint. */
+/** Settings → BMC Connections: approved management networks and every BMC endpoint. */
 export function ManagementCidrsPage() {
   const perm = usePermission()
   const sites = useSites()
@@ -110,7 +110,7 @@ export function ManagementCidrsPage() {
 
   return <>
     <div className="page-header">
-      <div><h1>Collectors &amp; Credentials</h1><p><span>Management networks the collector may connect to, and registered BMCs. BMC passwords are never shown.</span></p></div>
+      <div><h1>BMC Connections</h1><p><span>Management networks the collector may connect to, and registered BMCs. BMC passwords are never shown.</span></p></div>
       {canManage && <div className="form-actions"><Button asChild variant="outline"><Link to="/settings/collectors/import">Import BMCs from CSV</Link></Button></div>}
     </div>
     <div className="stack">

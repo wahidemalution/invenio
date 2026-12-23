@@ -70,7 +70,7 @@ describe('app shell', () => {
     expect(within(nav).getAllByRole('link').map(a => a.textContent)).toEqual([
       'Overview', 'Racks', 'Devices', 'IP Networks', 'Alerts', 'Health', 'Power & Thermal',
       'Energy Reports', 'Event Log', 'Sites & Rooms', 'Device Types',
-      'My Account', 'Users', 'Audit', 'Collectors & Credentials', 'Credential Vault', 'System'
+      'My Account', 'Users', 'Audit', 'BMC Connections', 'Credential Vault', 'System'
     ])
     for (const label of ['Connections', 'IP Addresses', 'VLANs & VRFs', 'Maintenance Windows']) {
       expect(within(nav).queryByRole('link', { name: label })).not.toBeInTheDocument()
