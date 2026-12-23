@@ -1,5 +1,5 @@
 import {
-  Activity, Bell, Box, Building2, Cable, ChartColumn, HeartPulse, Layers3, LayoutDashboard, Network, PanelsTopLeft,
+  Activity, Bell, Box, Building2, Cable, ChartColumn, HeartPulse, KeyRound, Layers3, LayoutDashboard, Network, PanelsTopLeft,
   ScrollText, Server, Settings, ShieldCheck, UserRound, Users, Waypoints, Wrench, Zap, type LucideIcon
 } from 'lucide-react'
 
@@ -57,6 +57,7 @@ export const navigation: NavGroup[] = [
     { label: 'Users', to: '/settings/users', icon: Users, milestone: 'M1', summary: 'Local accounts, roles, and site scope.', anyPermission: ['users.manage'] },
     { label: 'Audit', to: '/settings/audit', icon: ShieldCheck, milestone: 'M1', summary: 'Sign-ins, changes, and denied access.', anyPermission: ['audit.read', 'audit.read_site'] },
     { label: 'Collectors & Credentials', to: '/settings/collectors', icon: Settings, milestone: 'M4', summary: 'BMC management networks, registered endpoints, and credential imports. Passwords are never displayed.', anyPermission: ['inventory.read'] },
+    { label: 'Credential Vault', to: '/settings/vault', icon: KeyRound, milestone: 'M4', summary: 'BMC credentials by label, the server that uses each, and the vault log. Passwords are never displayed.', anyPermission: ['credentials.manage'] },
     { label: 'System', to: '/settings/system', icon: Activity, milestone: 'M8', summary: 'Backups, disk space, processes, and notifications.', anyPermission: ['system.read'] }
   ] }
 ]

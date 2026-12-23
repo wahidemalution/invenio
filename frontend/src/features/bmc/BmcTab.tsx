@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type Device } from '@/api/client'
 import { Button } from '@/components/ui/button'
@@ -24,14 +25,14 @@ function ArchiveBmcDialog({ deviceId, id, rowVersion, host, onClose }: { deviceI
   const [error, setError] = useState('')
   const remove = useMutation({
     mutationFn: () => api.archiveBmcEndpoint(id, rowVersion),
-    onSuccess: () => { void client.invalidateQueries({ queryKey: ['device-bmc', deviceId] }); void client.invalidateQueries({ queryKey: ['bmc-endpoints'] }); onClose() },
+    onSuccess: () => { void client.invalidateQueries({ queryKey: ['device-bmc', deviceId] }); void client.invalidateQueries({ queryKey: ['bmc-endpoints'] }); void client.invalidateQueries({ queryKey: ['credentials'] }); onClose() },
     onError: err => setError(errorText(err))
   })
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay">
       <DialogHeader>
         <DialogTitle>Remove BMC {host}</DialogTitle>
-        <DialogDescription>The endpoint will be archived, pending tests cancelled, and credentials revoked. Audit history is retained.</DialogDescription>
+        <DialogDescription>The endpoint will be archived, pending tests cancelled, and its password erased from the vault. The credential cannot be used again. Audit history is retained.</DialogDescription>
       </DialogHeader>
       <FormError>{error}</FormError>
       <div className="form-actions">
@@ -108,7 +109,7 @@ export function BmcTab({ device }: { device: Device }) {
         <Section title="Credentials and identity">
           <div className="section-body">
             <Facts label="BMC credentials and identity">
-              <Fact label="Credentials">{e.credential.username} · version {e.credential.version}{e.credential.last_validated_at && <small className="block muted">Last tested {formatTime(e.credential.last_validated_at, tz)}</small>}</Fact>
+              <Fact label="Credentials">{perm.can('credentials.manage', device.site_id) ? <Link className="device-link" to={`/settings/vault/${e.credential.id}`}>{e.credential.label}</Link> : e.credential.label}<small className="block muted">{e.credential.username} · version {e.credential.version}</small>{e.credential.last_validated_at && <small className="block muted">Last tested {formatTime(e.credential.last_validated_at, tz)}</small>}</Fact>
               <Fact label="Identity check">{check ? matchLabel[check.match] : NONE}</Fact>
               <Fact label="Serial number from BMC"><span className="mono">{e.identity?.serial ?? NONE}</span></Fact>
               <Fact label="Service tag"><span className="mono">{e.identity?.service_tag ?? NONE}</span></Fact>
@@ -137,7 +138,7 @@ export function BmcTab({ device }: { device: Device }) {
         </Section>}
         {manage && <Section title="Remove BMC configuration">
           <div className="section-body monitor-panel">
-            <p className="field-hint">The endpoint will be archived and its credentials revoked. Audit history is retained.</p>
+            <p className="field-hint">The endpoint will be archived and its password erased from the vault. Audit history is retained.</p>
             <Button variant="outline" className="danger-text" onClick={() => setDialog('archive')}>Remove BMC</Button>
           </div>
         </Section>}

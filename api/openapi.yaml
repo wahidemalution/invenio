@@ -1466,6 +1466,137 @@ paths:
       responses:
         '204': { description: Deleted. }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/bmc/vault:
+    get:
+      tags: [bmc]
+      operationId: getVaultStatus
+      summary: State of the credential vault (ADR-0018). Needs credentials.manage on any site.
+      responses:
+        '200':
+          description: State.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VaultStatus' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/bmc/credentials:
+    get:
+      tags: [bmc]
+      operationId: listBmcCredentials
+      summary: Stored BMC credentials of the sites where the caller holds credentials.manage. Never a password.
+      parameters:
+        - { name: site_id, in: query, schema: { type: string, format: uuid } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/VaultCredentialStatus' } }
+        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: 'Part of the label, device name, serial number or address.' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Credentials by label.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VaultCredentialPage' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [bmc]
+      operationId: createBmcCredential
+      summary: Store a credential for one BMC address before a device uses it. Needs credentials.manage for the site. 503 vault_unavailable stores nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateVaultCredentialRequest' }
+      responses:
+        '201':
+          description: Stored.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VaultCredential' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/bmc/credentials/{credentialID}:
+    parameters:
+      - { $ref: '#/components/parameters/CredentialID' }
+    get:
+      tags: [bmc]
+      operationId: getBmcCredential
+      summary: One stored credential, without its password.
+      responses:
+        '200':
+          description: Credential.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VaultCredential' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [bmc]
+      operationId: renameBmcCredential
+      summary: Change the label.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RenameVaultCredentialRequest' }
+      responses:
+        '200':
+          description: Renamed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VaultCredential' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/bmc/credentials/{credentialID}/secret:
+    parameters:
+      - { $ref: '#/components/parameters/CredentialID' }
+    put:
+      tags: [bmc]
+      operationId: replaceVaultCredential
+      summary: Replace address, TLS trust and login of an available credential. 409 credential_in_use when a device uses it; rotate it on the device then.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReplaceVaultCredentialRequest' }
+      responses:
+        '200':
+          description: Replaced.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VaultCredential' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/bmc/credentials/{credentialID}/retire:
+    parameters:
+      - { $ref: '#/components/parameters/CredentialID' }
+    post:
+      tags: [bmc]
+      operationId: retireBmcCredential
+      summary: Erase the password of an available credential for good. The label and the history stay.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RetireVaultCredentialRequest' }
+      responses:
+        '200':
+          description: Retired.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VaultCredential' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/bmc/credentials/{credentialID}/access:
+    parameters:
+      - { $ref: '#/components/parameters/CredentialID' }
+    get:
+      tags: [bmc]
+      operationId: listBmcCredentialAccess
+      summary: The vault's own log of this credential, newest first. 503 vault_unavailable while the vault is down.
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Log entries.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VaultAccessPage' }
+        default: { $ref: '#/components/responses/Error' }
   /api/v1/bmc/endpoints:
     get:
       tags: [bmc]
@@ -1971,7 +2102,7 @@ paths:
     delete:
       tags: [bmc]
       operationId: archiveBmcEndpoint
-      summary: Archive the endpoint, revoke its credential and cancel queued tests.
+      summary: Archive the endpoint, retire its credential and cancel queued tests.
       parameters:
         - { name: row_version, in: query, required: true, schema: { type: integer } }
       responses:
@@ -2139,6 +2270,7 @@ components:
       in: cookie
       name: __Host-dcim_session
   parameters:
+    CredentialID: { name: credentialID, in: path, required: true, schema: { type: string, format: uuid } }
     Limit:
       name: limit
       in: query
@@ -2667,6 +2799,7 @@ components:
         owner_label: { type: [string, 'null'], maxLength: 200 }
         mounting_note: { type: [string, 'null'], maxLength: 500 }
         notes: { type: [string, 'null'], maxLength: 2000 }
+        bmc_credential_id: { type: string, format: uuid, description: 'An available credential of the same site. Registers the BMC with its address in the same step; needs credentials.manage.' }
     UpdateDeviceRequest:
       type: object
       additionalProperties: false
@@ -3234,8 +3367,10 @@ components:
     BmcCredential:
       type: object
       description: Metadata only. Passwords are never returned.
-      required: [username, version, last_validated_at, last_result]
+      required: [id, label, username, version, last_validated_at, last_result]
       properties:
+        id: { type: string, format: uuid }
+        label: { type: string }
         username: { type: string }
         version: { type: integer }
         last_validated_at: { type: [string, 'null'], format: date-time }
@@ -3245,8 +3380,113 @@ components:
       additionalProperties: false
       required: [username, password]
       properties:
+        label: { type: [string, 'null'], maxLength: 100, description: 'Unique among credentials that are not retired. Default for a device: its name plus -idrac.' }
         username: { type: string, minLength: 1, maxLength: 128 }
         password: { type: string, minLength: 1, maxLength: 256, format: password, writeOnly: true }
+    VaultCredentialStatus: { type: string, enum: [available, in_use, retired] }
+    VaultCredential:
+      type: object
+      description: What the pages show about a stored credential. The password is never returned.
+      required: [id, label, site_id, site_code, status, username, version, host, port, tls, device_id, device_name, device_serial, in_vault,
+        last_validated_at, last_result, retired_at, row_version, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        label: { type: string }
+        site_id: { type: string, format: uuid }
+        site_code: { type: string }
+        status: { $ref: '#/components/schemas/VaultCredentialStatus' }
+        username: { type: string }
+        version: { type: integer }
+        host: { type: [string, 'null'], description: Null for credentials retired before the vault existed. }
+        port: { type: [integer, 'null'] }
+        tls: { oneOf: [{ $ref: '#/components/schemas/BmcTls' }, { type: 'null' }] }
+        device_id: { type: [string, 'null'], format: uuid, description: The one device that uses or used it. }
+        device_name: { type: [string, 'null'] }
+        device_serial: { type: [string, 'null'] }
+        in_vault: { type: boolean, description: False until passwords from before the vault are imported. }
+        last_validated_at: { type: [string, 'null'], format: date-time }
+        last_result: { type: [string, 'null'], enum: [ok, auth_failed, permission_denied, unreadable, null] }
+        retired_at: { type: [string, 'null'], format: date-time }
+        row_version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    VaultCredentialPage:
+      type: object
+      required: [items, next_cursor, counts]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/VaultCredential' } }
+        next_cursor: { type: [string, 'null'] }
+        counts:
+          type: object
+          description: Per status, for the chosen site; other filters do not change them.
+          required: [available, in_use, retired]
+          properties:
+            available: { type: integer }
+            in_use: { type: integer }
+            retired: { type: integer }
+    CreateVaultCredentialRequest:
+      type: object
+      additionalProperties: false
+      required: [site_id, host, tls, credential]
+      properties:
+        site_id: { type: string, format: uuid }
+        host: { type: string, description: IP literal inside an approved management CIDR of the site. }
+        port: { type: integer, minimum: 1, maximum: 65535, default: 443 }
+        tls: { $ref: '#/components/schemas/BmcTlsInput' }
+        credential: { $ref: '#/components/schemas/BmcCredentialInput' }
+    RenameVaultCredentialRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version, label]
+      properties:
+        row_version: { type: integer }
+        label: { type: string, minLength: 1, maxLength: 100 }
+    ReplaceVaultCredentialRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version, host, tls, credential]
+      properties:
+        row_version: { type: integer }
+        host: { type: string }
+        port: { type: integer, minimum: 1, maximum: 65535, default: 443 }
+        tls: { $ref: '#/components/schemas/BmcTlsInput' }
+        credential: { $ref: '#/components/schemas/BmcCredentialInput' }
+    RetireVaultCredentialRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version]
+      properties:
+        row_version: { type: integer }
+    VaultAccess:
+      type: object
+      required: [id, at, caller, action, result, purpose, version, device_id, actor_id]
+      properties:
+        id: { type: integer, format: int64 }
+        at: { type: string, format: date-time }
+        caller: { type: string }
+        action: { type: string }
+        result: { type: string }
+        purpose: { type: [string, 'null'] }
+        version: { type: [integer, 'null'] }
+        device_id: { type: [string, 'null'], format: uuid }
+        actor_id: { type: [string, 'null'], format: uuid }
+    VaultAccessPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/VaultAccess' } }
+        next_cursor: { type: [string, 'null'] }
+    VaultStatus:
+      type: object
+      required: [available, checked_at, differences, refused_last_hour, cert_expires_at, last_backup_at, backup_failed]
+      properties:
+        available: { type: boolean, description: The vault answered this request. }
+        checked_at: { type: [string, 'null'], format: date-time, description: Last comparison of the two databases. }
+        differences: { type: integer, description: Credentials on which the vault and the application disagree. }
+        refused_last_hour: { type: integer }
+        cert_expires_at: { type: [string, 'null'], format: date-time }
+        last_backup_at: { type: [string, 'null'], format: date-time }
+        backup_failed: { type: boolean }
     BmcBoundIdentity:
       type: object
       description: Identity of the system this endpoint is bound to, recorded when it became ready.
@@ -3515,7 +3755,7 @@ components:
       type: string
       enum: [bmc_unreachable, bmc_auth_failed, bmc_tls_failed, data_stale, component_critical, component_warning,
         component_missing, inlet_temperature, collector_offline, poll_lag, backup_overdue, partition_missing,
-        retention_stalled, storage_low, notify_failed]
+        retention_stalled, storage_low, notify_failed, vault_unavailable, vault_mismatch, vault_refused, vault_certificate]
     Alert:
       type: object
       required: [id, rule, site_id, device_id, device_name, scope, severity, status, title, opened_at, last_seen_at,
@@ -3908,23 +4148,24 @@ components:
     CreateBmcEndpointRequest:
       type: object
       additionalProperties: false
-      required: [host, tls, credential]
+      description: Either host, tls and credential, or credential_id alone. A stored credential brings its own address and TLS trust.
       properties:
         host: { type: string, description: IP literal inside an approved management CIDR of the device's site. }
-        port: { type: integer, minimum: 1, maximum: 65535, default: 443 }
+        port: { type: integer, minimum: 1, maximum: 65535, description: 443 when absent. }
         tls: { $ref: '#/components/schemas/BmcTlsInput' }
         credential: { $ref: '#/components/schemas/BmcCredentialInput' }
+        credential_id: { type: string, format: uuid, description: An available credential of the same site. }
     UpdateBmcEndpointRequest:
       type: object
       additionalProperties: false
-      required: [row_version]
+      required: [row_version, credential]
       properties:
         row_version: { type: integer }
         host: { type: string }
         port: { type: integer, minimum: 1, maximum: 65535 }
         tls: { $ref: '#/components/schemas/BmcTlsInput' }
         credential:
-          description: Required when host or port changes (422 `credential_required`); a stored password never follows to another address.
+          description: Always required (422 `credential_required`). The password is sealed for one address and one TLS trust, so it is entered again when either changes. The label stays.
           type: object
           additionalProperties: false
           required: [username, password]

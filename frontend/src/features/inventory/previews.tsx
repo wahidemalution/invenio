@@ -41,6 +41,8 @@ export interface DevicePreviewProps {
   serialVerified: boolean
   owner: string
   placement: string
+  /** Chosen BMC credential; omitted where the choice is not offered. */
+  bmc?: string
 }
 
 export function DevicePreview(p: DevicePreviewProps) {
@@ -62,6 +64,7 @@ export function DevicePreview(p: DevicePreviewProps) {
         <Fact label="Serial number">{p.serial.trim() ? <>{p.serial.trim()}<small className="block muted">{p.serialVerified ? 'Verified' : 'Not verified'}</small></> : NONE}</Fact>
         <Fact label="Owner">{p.owner.trim() || NONE}</Fact>
         <Fact label="Placement">{p.placement}</Fact>
+        {p.bmc !== undefined && <Fact label="BMC credential">{p.bmc}</Fact>}
       </Facts>
     </PreviewCard>
   </EditorPreview>

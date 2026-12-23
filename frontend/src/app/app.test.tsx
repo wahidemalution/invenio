@@ -18,7 +18,7 @@ function renderAt(path: string) {
 type Reply = { status: number; body?: unknown }
 type Handler = Reply | 'network' | ((init: RequestInit) => Reply)
 
-const allPerms: { permission: string; all_sites: boolean; site_ids: string[] }[] = ['inventory.read', 'monitoring.read', 'users.manage', 'audit.read', 'system.read'].map(permission => ({ permission, all_sites: true, site_ids: [] }))
+const allPerms: { permission: string; all_sites: boolean; site_ids: string[] }[] = ['inventory.read', 'credentials.manage', 'monitoring.read', 'users.manage', 'audit.read', 'system.read'].map(permission => ({ permission, all_sites: true, site_ids: [] }))
 function meBody(over: { must_change_password?: boolean; mfa_pending?: boolean; permissions?: typeof allPerms } = {}) {
   return {
     user: { id: 'u1', username: 'admin', display_name: 'Admin Satu', must_change_password: over.must_change_password ?? false, mfa_enabled: false },
@@ -70,7 +70,7 @@ describe('app shell', () => {
     expect(within(nav).getAllByRole('link').map(a => a.textContent)).toEqual([
       'Overview', 'Racks', 'Devices', 'IP Networks', 'Alerts', 'Health', 'Power & Thermal',
       'Energy Reports', 'Event Log', 'Sites & Rooms', 'Device Types',
-      'My Account', 'Users', 'Audit', 'Collectors & Credentials', 'System'
+      'My Account', 'Users', 'Audit', 'Collectors & Credentials', 'Credential Vault', 'System'
     ])
     for (const label of ['Connections', 'IP Addresses', 'VLANs & VRFs', 'Maintenance Windows']) {
       expect(within(nav).queryByRole('link', { name: label })).not.toBeInTheDocument()

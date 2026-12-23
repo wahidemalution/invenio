@@ -9,7 +9,8 @@ import { errorText } from '@/features/auth/messages'
 import { categoryLabel } from './elevation'
 import { emptyDeviceForm, validateDevice, type DeviceFormValues, type FieldErrors } from './forms'
 import { DevicePreview, placementSummary } from './previews'
-import { useDeviceTypes, useSites } from './shared'
+import { NONE, useDeviceTypes, usePermission, useSites } from './shared'
+import { credentialAddress, credentialOption, useAvailableCredentials } from '@/features/vault/vault'
 
 /** Create (no `device`) or edit one device. Site, type and placement are fixed after creation. */
 export function DeviceDialog({ device, onClose, onSaved }: { device?: Device; onClose: () => void; onSaved?: (d: Device) => void }) {
@@ -17,11 +18,16 @@ export function DeviceDialog({ device, onClose, onSaved }: { device?: Device; on
   const sites = useSites()
   const types = useDeviceTypes()
   const formId = useId()
+  const perm = usePermission()
   const [initial] = useState<DeviceFormValues>(() => device ? {
     site_id: device.site_id, type_id: device.type_id, name: device.name, asset_tag: device.asset_tag ?? '', serial_number: device.serial_number ?? '',
     serial_verified: device.serial_verified, owner_label: device.owner_label ?? '', mounting_note: device.mounting_note ?? '', notes: device.notes ?? ''
   } : emptyDeviceForm)
   const [form, setForm] = useState<DeviceFormValues>(initial)
+  const [credentialId, setCredentialId] = useState('')
+  const offerBmc = !device && form.site_id !== '' && perm.can('credentials.manage', form.site_id)
+  const credentials = useAvailableCredentials(form.site_id, offerBmc)
+  const chosen = credentials.data?.find(c => c.id === credentialId)
   const [errors, setErrors] = useState<FieldErrors>({})
   const [error, setError] = useState('')
   const save = useMutation({
@@ -30,9 +36,9 @@ export function DeviceDialog({ device, onClose, onSaved }: { device?: Device; on
         row_version: device.row_version, name: v.name, asset_tag: v.asset_tag, serial_number: v.serial_number, serial_verified: v.serial_verified,
         owner_label: v.owner_label, mounting_note: v.mounting_note, notes: v.notes
       })
-      : api.createDevice(v),
+      : api.createDevice({ ...v, ...(offerBmc && chosen ? { bmc_credential_id: chosen.id } : {}) }),
     onSuccess: saved => {
-      for (const k of ['devices', 'device', 'elevation', 'racks']) void client.invalidateQueries({ queryKey: [k] })
+      for (const k of ['devices', 'device', 'elevation', 'racks', 'credentials', 'credential']) void client.invalidateQueries({ queryKey: [k] })
       onSaved?.(saved)
       onClose()
     },
@@ -69,16 +75,17 @@ export function DeviceDialog({ device, onClose, onSaved }: { device?: Device; on
     description={device
       ? 'Site, type, rack location and status cannot be changed here. Use Change site or Move device instead; status follows installation and hostname.'
       : 'New devices start as Planned and are not assigned to a rack. Install the device in a rack after creating it.'}
-    formId={formId} busy={save.isPending} dirty={changed(initial, form)} onClose={onClose}
+    formId={formId} busy={save.isPending} dirty={changed(initial, form) || credentialId !== ''} onClose={onClose}
     submitLabel={device ? 'Save changes' : 'Create device'}
     footerNote="Nothing is saved until you select the button."
     preview={<DevicePreview name={form.name} siteLabel={siteLabel} type={type} typeState={device ? 'ready' : types.isPending ? 'loading' : types.isError ? 'error' : 'none'}
-      lifecycle={device?.lifecycle ?? 'planned'} hostname={device?.hostname ?? null} assetTag={form.asset_tag} serial={form.serial_number} serialVerified={form.serial_verified} owner={form.owner_label} placement={placement} />}>
+      lifecycle={device?.lifecycle ?? 'planned'} hostname={device?.hostname ?? null} assetTag={form.asset_tag} serial={form.serial_number} serialVerified={form.serial_verified} owner={form.owner_label} placement={placement}
+      {...(offerBmc ? { bmc: chosen?.label ?? NONE } : {})} />}>
     <form id={formId} onSubmit={submit} noValidate>
       <EditorSection title="Identity">
         <Field label="Device name" value={form.name} onChange={set('name')} error={errors.name} autoFocus />
         {!device && <div className="field-row">
-          <SelectField label="Site" value={form.site_id} onChange={e => setForm({ ...form, site_id: e.target.value })}
+          <SelectField label="Site" value={form.site_id} onChange={e => { setForm({ ...form, site_id: e.target.value }); setCredentialId('') }}
             placeholder={sites.isPending ? 'Loading sites…' : 'Select site'} error={errors.site_id} options={(sites.data ?? []).map(s => ({ value: s.id, label: `${s.code} · ${s.name}` }))} />
           <SelectField label="Device type" value={form.type_id} onChange={e => setForm({ ...form, type_id: e.target.value })}
             placeholder={types.isPending ? 'Loading device types…' : 'Select device type'} error={errors.type_id} options={typeOptions}
@@ -93,6 +100,14 @@ export function DeviceDialog({ device, onClose, onSaved }: { device?: Device; on
         <CheckField label="Serial number verified" checked={form.serial_verified} onChange={e => setForm({ ...form, serial_verified: e.target.checked })}
           hint="Select only if the serial number has been checked against the physical label or purchase documentation." />
       </EditorSection>
+      {offerBmc && <EditorSection title="BMC" description="Optional. You can also register the BMC later from the device page.">
+        <SelectField label="BMC credential" value={credentialId} onChange={e => setCredentialId(e.target.value)} disabled={!credentials.data?.length}
+          placeholder={credentials.isPending ? 'Loading credentials…' : 'None'} options={(credentials.data ?? []).map(credentialOption)}
+          hint={credentials.isError ? errorText(credentials.error)
+            : credentials.data && !credentials.data.length ? 'No available credentials at this site. Add one on the Credential Vault page.'
+              : chosen ? `Registers the BMC at ${credentialAddress(chosen) ?? NONE} and tests its login. After that login the credential stays with this device.`
+                : 'Only unused credentials of this site are listed.'} />
+      </EditorSection>}
       <EditorSection title="Additional information" description="Owner, mounting notes and notes." optional
         open={extraOpen || !!(device && (form.owner_label || form.mounting_note || form.notes))}>
         <Field label="Owner" value={form.owner_label} onChange={set('owner_label')} error={errors.owner_label} />

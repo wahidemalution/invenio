@@ -13,7 +13,8 @@ export const ruleLabel: Record<Alert['rule'], string> = {
   bmc_unreachable: 'BMC unreachable', bmc_auth_failed: 'BMC credentials rejected', bmc_tls_failed: 'BMC certificate mismatch', data_stale: 'Stale data',
   component_critical: 'Critical component', component_warning: 'Component warning', component_missing: 'Component suspected missing',
   inlet_temperature: 'High inlet temperature', collector_offline: 'Collector offline', poll_lag: 'Polling delayed',
-  backup_overdue: 'Backup issue', partition_missing: 'Data partition not ready', retention_stalled: 'Data cleanup delayed', storage_low: 'Low disk space', notify_failed: 'Notification delivery failed'
+  backup_overdue: 'Backup issue', partition_missing: 'Data partition not ready', retention_stalled: 'Data cleanup delayed', storage_low: 'Low disk space', notify_failed: 'Notification delivery failed',
+  vault_unavailable: 'Credential vault unavailable', vault_mismatch: 'Credential vault mismatch', vault_refused: 'Credential release refused', vault_certificate: 'Vault certificate expiring'
 }
 
 export const historyLabel: Record<AlertDetail['history'][number]['kind'], string> = {
@@ -25,7 +26,8 @@ const evidenceLabel: Record<string, string> = {
   category: 'Category', slot: 'Slot', serial: 'Serial number', health: 'Health', presence: 'Presence', state_raw: 'BMC-reported state', uri: 'Redfish source', source: 'Redfish source',
   sensor: 'Sensor', values_c: 'Last readings', warn_c: 'Warning threshold', crit_c: 'Critical threshold', observed_at: 'Observed at', last_success_at: 'Last successful read',
   last_seen_at: 'Last seen', consecutive_failures: 'Consecutive failures', monitored_endpoints: 'Monitored BMCs', lag_seconds: 'Delay',
-  last_backup_at: 'Last successful backup', error_code: 'Cause', oldest_day: 'Oldest raw data', volume: 'Disk', free_bytes: 'Free space', total_bytes: 'Disk size', channel: 'Channel'
+  last_backup_at: 'Last successful backup', error_code: 'Cause', oldest_day: 'Oldest raw data', volume: 'Disk', free_bytes: 'Free space', total_bytes: 'Disk size', channel: 'Channel',
+  last_ok_at: 'Vault last answered', expires_at: 'Expires at', count: 'Count'
 }
 
 const order = Object.keys(evidenceLabel)

@@ -20,6 +20,8 @@ import { VlansPage } from '@/features/inventory/VlansPage'
 import { DeviceTypesPage } from '@/features/inventory/DeviceTypesPage'
 import { ManagementCidrsPage } from '@/features/bmc/ManagementCidrsPage'
 import { BmcImportPage } from '@/features/bmc/BmcImportPage'
+import { VaultPage } from '@/features/vault/VaultPage'
+import { CredentialPage } from '@/features/vault/CredentialPage'
 import { HealthPage } from '@/features/monitoring/HealthPage'
 import { EventsPage } from '@/features/monitoring/EventsPage'
 import { AlertsPage } from '@/features/alerts/AlertsPage'
@@ -29,7 +31,7 @@ import { EnergyPage } from '@/features/power/EnergyPage'
 import { PowerPage } from '@/features/power/PowerPage'
 
 export const built = new Set([
-  '/overview', '/settings/account', '/settings/users', '/settings/audit', '/settings/collectors',
+  '/overview', '/settings/account', '/settings/users', '/settings/audit', '/settings/collectors', '/settings/vault',
   '/infrastructure/sites', '/infrastructure/racks', '/infrastructure/devices', '/infrastructure/device-types', '/infrastructure/connections',
   '/ipam/prefixes', '/ipam/addresses', '/ipam/vlans', '/monitoring/health', '/monitoring/events',
   '/monitoring/alerts', '/monitoring/power', '/monitoring/energy', '/operations/maintenance', '/settings/system'
@@ -88,6 +90,8 @@ export const routes: RouteObject[] = [
           { path: 'settings/collectors', element: <ManagementCidrsPage /> }
         ] },
         { element: <RequirePermission anyOf={['credentials.manage']} />, children: [
+          { path: 'settings/vault', element: <VaultPage /> },
+          { path: 'settings/vault/:credentialId', element: <CredentialPage /> },
           { path: 'settings/collectors/import', element: <BmcImportPage /> }
         ] },
         ...navItems.filter(item => !built.has(item.to)).map(item => ({ path: item.to.slice(1), element: <PlannedPage /> })),

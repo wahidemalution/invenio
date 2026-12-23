@@ -1244,6 +1244,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bmc/vault": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** State of the credential vault (ADR-0018). Needs credentials.manage on any site. */
+        get: operations["getVaultStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bmc/credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stored BMC credentials of the sites where the caller holds credentials.manage. Never a password. */
+        get: operations["listBmcCredentials"];
+        put?: never;
+        /** Store a credential for one BMC address before a device uses it. Needs credentials.manage for the site. 503 vault_unavailable stores nothing. */
+        post: operations["createBmcCredential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bmc/credentials/{credentialID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credentialID: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        /** One stored credential, without its password. */
+        get: operations["getBmcCredential"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change the label. */
+        patch: operations["renameBmcCredential"];
+        trace?: never;
+    };
+    "/api/v1/bmc/credentials/{credentialID}/secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credentialID: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace address, TLS trust and login of an available credential. 409 credential_in_use when a device uses it; rotate it on the device then. */
+        put: operations["replaceVaultCredential"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bmc/credentials/{credentialID}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credentialID: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Erase the password of an available credential for good. The label and the history stay. */
+        post: operations["retireBmcCredential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bmc/credentials/{credentialID}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credentialID: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        /** The vault's own log of this credential, newest first. 503 vault_unavailable while the vault is down. */
+        get: operations["listBmcCredentialAccess"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/bmc/endpoints": {
         parameters: {
             query?: never;
@@ -1756,7 +1868,7 @@ export interface paths {
         get: operations["getBmcEndpoint"];
         put?: never;
         post?: never;
-        /** Archive the endpoint, revoke its credential and cancel queued tests. */
+        /** Archive the endpoint, retire its credential and cancel queued tests. */
         delete: operations["archiveBmcEndpoint"];
         options?: never;
         head?: never;
@@ -2423,6 +2535,11 @@ export interface components {
             owner_label?: string | null;
             mounting_note?: string | null;
             notes?: string | null;
+            /**
+             * Format: uuid
+             * @description An available credential of the same site. Registers the BMC with its address in the same step; needs credentials.manage.
+             */
+            bmc_credential_id?: string;
         };
         UpdateDeviceRequest: {
             row_version: number;
@@ -2978,6 +3095,9 @@ export interface components {
         };
         /** @description Metadata only. Passwords are never returned. */
         BmcCredential: {
+            /** Format: uuid */
+            id: string;
+            label: string;
             username: string;
             version: number;
             /** Format: date-time */
@@ -2986,9 +3106,120 @@ export interface components {
             last_result: "ok" | "auth_failed" | "permission_denied" | "unreadable" | null;
         };
         BmcCredentialInput: {
+            /** @description Unique among credentials that are not retired. Default for a device: its name plus -idrac. */
+            label?: string | null;
             username: string;
             /** Format: password */
             password: string;
+        };
+        /** @enum {string} */
+        VaultCredentialStatus: "available" | "in_use" | "retired";
+        /** @description What the pages show about a stored credential. The password is never returned. */
+        VaultCredential: {
+            /** Format: uuid */
+            id: string;
+            label: string;
+            /** Format: uuid */
+            site_id: string;
+            site_code: string;
+            status: components["schemas"]["VaultCredentialStatus"];
+            username: string;
+            version: number;
+            /** @description Null for credentials retired before the vault existed. */
+            host: string | null;
+            port: number | null;
+            tls: components["schemas"]["BmcTls"] | null;
+            /**
+             * Format: uuid
+             * @description The one device that uses or used it.
+             */
+            device_id: string | null;
+            device_name: string | null;
+            device_serial: string | null;
+            /** @description False until passwords from before the vault are imported. */
+            in_vault: boolean;
+            /** Format: date-time */
+            last_validated_at: string | null;
+            /** @enum {string|null} */
+            last_result: "ok" | "auth_failed" | "permission_denied" | "unreadable" | null;
+            /** Format: date-time */
+            retired_at: string | null;
+            row_version: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        VaultCredentialPage: {
+            items: components["schemas"]["VaultCredential"][];
+            next_cursor: string | null;
+            /** @description Per status, for the chosen site; other filters do not change them. */
+            counts: {
+                available: number;
+                in_use: number;
+                retired: number;
+            };
+        };
+        CreateVaultCredentialRequest: {
+            /** Format: uuid */
+            site_id: string;
+            /** @description IP literal inside an approved management CIDR of the site. */
+            host: string;
+            /** @default 443 */
+            port: number;
+            tls: components["schemas"]["BmcTlsInput"];
+            credential: components["schemas"]["BmcCredentialInput"];
+        };
+        RenameVaultCredentialRequest: {
+            row_version: number;
+            label: string;
+        };
+        ReplaceVaultCredentialRequest: {
+            row_version: number;
+            host: string;
+            /** @default 443 */
+            port: number;
+            tls: components["schemas"]["BmcTlsInput"];
+            credential: components["schemas"]["BmcCredentialInput"];
+        };
+        RetireVaultCredentialRequest: {
+            row_version: number;
+        };
+        VaultAccess: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            at: string;
+            caller: string;
+            action: string;
+            result: string;
+            purpose: string | null;
+            version: number | null;
+            /** Format: uuid */
+            device_id: string | null;
+            /** Format: uuid */
+            actor_id: string | null;
+        };
+        VaultAccessPage: {
+            items: components["schemas"]["VaultAccess"][];
+            next_cursor: string | null;
+        };
+        VaultStatus: {
+            /** @description The vault answered this request. */
+            available: boolean;
+            /**
+             * Format: date-time
+             * @description Last comparison of the two databases.
+             */
+            checked_at: string | null;
+            /** @description Credentials on which the vault and the application disagree. */
+            differences: number;
+            refused_last_hour: number;
+            /** Format: date-time */
+            cert_expires_at: string | null;
+            /** Format: date-time */
+            last_backup_at: string | null;
+            backup_failed: boolean;
         };
         /** @description Identity of the system this endpoint is bound to, recorded when it became ready. */
         BmcBoundIdentity: {
@@ -3262,7 +3493,7 @@ export interface components {
         /** @enum {string} */
         AlertStatus: "open" | "acknowledged" | "resolved";
         /** @enum {string} */
-        AlertRule: "bmc_unreachable" | "bmc_auth_failed" | "bmc_tls_failed" | "data_stale" | "component_critical" | "component_warning" | "component_missing" | "inlet_temperature" | "collector_offline" | "poll_lag" | "backup_overdue" | "partition_missing" | "retention_stalled" | "storage_low" | "notify_failed";
+        AlertRule: "bmc_unreachable" | "bmc_auth_failed" | "bmc_tls_failed" | "data_stale" | "component_critical" | "component_warning" | "component_missing" | "inlet_temperature" | "collector_offline" | "poll_lag" | "backup_overdue" | "partition_missing" | "retention_stalled" | "storage_low" | "notify_failed" | "vault_unavailable" | "vault_mismatch" | "vault_refused" | "vault_certificate";
         Alert: {
             /** Format: uuid */
             id: string;
@@ -3677,21 +3908,27 @@ export interface components {
             items: components["schemas"]["BmcEndpoint"][];
             next_cursor: string | null;
         };
+        /** @description Either host, tls and credential, or credential_id alone. A stored credential brings its own address and TLS trust. */
         CreateBmcEndpointRequest: {
             /** @description IP literal inside an approved management CIDR of the device's site. */
-            host: string;
-            /** @default 443 */
-            port: number;
-            tls: components["schemas"]["BmcTlsInput"];
-            credential: components["schemas"]["BmcCredentialInput"];
+            host?: string;
+            /** @description 443 when absent. */
+            port?: number;
+            tls?: components["schemas"]["BmcTlsInput"];
+            credential?: components["schemas"]["BmcCredentialInput"];
+            /**
+             * Format: uuid
+             * @description An available credential of the same site.
+             */
+            credential_id?: string;
         };
         UpdateBmcEndpointRequest: {
             row_version: number;
             host?: string;
             port?: number;
             tls?: components["schemas"]["BmcTlsInput"];
-            /** @description Required when host or port changes (422 `credential_required`); a stored password never follows to another address. */
-            credential?: {
+            /** @description Always required (422 `credential_required`). The password is sealed for one address and one TLS trust, so it is entered again when either changes. The label stays. */
+            credential: {
                 username: string;
                 /** Format: password */
                 password: string;
@@ -3727,6 +3964,7 @@ export interface components {
         };
     };
     parameters: {
+        CredentialID: string;
         Limit: number;
         /** @description Opaque value from `next_cursor` of the previous page. */
         Cursor: string;
@@ -6005,6 +6243,212 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getVaultStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description State. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultStatus"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listBmcCredentials: {
+        parameters: {
+            query?: {
+                site_id?: string;
+                status?: components["schemas"]["VaultCredentialStatus"];
+                /** @description Part of the label, device name, serial number or address. */
+                q?: string;
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Credentials by label. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultCredentialPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createBmcCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateVaultCredentialRequest"];
+            };
+        };
+        responses: {
+            /** @description Stored. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultCredential"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getBmcCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credentialID: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Credential. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultCredential"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    renameBmcCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credentialID: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameVaultCredentialRequest"];
+            };
+        };
+        responses: {
+            /** @description Renamed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultCredential"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    replaceVaultCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credentialID: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplaceVaultCredentialRequest"];
+            };
+        };
+        responses: {
+            /** @description Replaced. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultCredential"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    retireBmcCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credentialID: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetireVaultCredentialRequest"];
+            };
+        };
+        responses: {
+            /** @description Retired. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultCredential"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listBmcCredentialAccess: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                credentialID: components["parameters"]["CredentialID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Log entries. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultAccessPage"];
+                };
             };
             default: components["responses"]["Error"];
         };

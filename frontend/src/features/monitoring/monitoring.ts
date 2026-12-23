@@ -58,6 +58,9 @@ export const pollErrorText: Record<string, string> = {
   tls_failed: 'BMC certificate does not match TLS settings.',
   out_of_scope: 'Address outside approved management networks.',
   forbidden_address: 'Address class not allowed.',
+  vault_unavailable: 'Credential vault did not answer.',
+  release_limited: 'Vault refused the login: hourly limit reached.',
+  target_mismatch: 'Vault holds this password for another address.',
   credential_unreadable: 'Stored credentials could not be opened.',
   protocol_error: 'BMC response could not be read.',
   no_system: 'No Redfish system selected.'

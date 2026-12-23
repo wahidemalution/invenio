@@ -54,7 +54,7 @@ const job = (over: Partial<BmcJob> = {}): BmcJob => ({
 const endpoint = (over: Partial<BmcEndpoint> = {}): BmcEndpoint => ({
   id: 'e1', device_id: 'd1', device_name: 'srv-01', site_id: 's1', host: '192.0.2.11', port: 443,
   tls: { mode: 'pin', server_name: null, pin_sha256: 'ab'.repeat(32), ca_sha256: null },
-  credential: { username: 'dcim-monitor', version: 1, last_validated_at: null, last_result: null },
+  credential: { id: 'k1', label: 'srv-01-idrac', username: 'dcim-monitor', version: 1, last_validated_at: null, last_result: null },
   status: 'ready', monitoring_enabled: false, connectivity: 'reachable', identity: null, capabilities: null, system_uri: '/redfish/v1/Systems/1',
   last_job: job(), row_version: 3, created_at: '2026-12-11T00:00:00Z', updated_at: '2026-12-11T00:00:00Z', ...over
 } as BmcEndpoint)
@@ -115,13 +115,13 @@ describe('BMC enrol editor', () => {
     expect(calls.some(c => c.method !== 'GET')).toBe(false)
   })
 
-  it('an unchanged edit closes at once and keeps the stored TLS and credentials', async () => {
+  it('an unchanged edit closes at once and keeps the stored TLS', async () => {
     stub({})
     const onClose = vi.fn()
     wrap(<EnrolDialog device={device} endpoint={endpoint()} mode="edit" onClose={onClose} />)
     const preview = screen.getByRole('region', { name: 'Preview' })
     expect(preview).toHaveTextContent('Unchanged')
-    expect(preview).toHaveTextContent('The stored credentials stay')
+    expect(preview).toHaveTextContent('Credentials enteredNo')
     expectNoSecret(preview, 'dcim-monitor', 'ab'.repeat(32))
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(onClose).toHaveBeenCalledTimes(1)

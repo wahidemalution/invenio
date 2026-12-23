@@ -51,7 +51,7 @@ const job = (over: Partial<BmcJob> = {}): BmcJob => ({
 const endpoint = (over: Partial<BmcEndpoint> = {}): BmcEndpoint => ({
   id: 'e1', device_id: 'd1', device_name: 'srv-01', site_id: 's1', host: '192.0.2.11', port: 443,
   tls: { mode: 'pin', server_name: null, pin_sha256: 'ab'.repeat(32), ca_sha256: null },
-  credential: { username: 'dcim-monitor', version: 1, last_validated_at: null, last_result: null },
+  credential: { id: 'k1', label: 'srv-01-idrac', username: 'dcim-monitor', version: 1, last_validated_at: null, last_result: null },
   status: 'ready', monitoring_enabled: false, connectivity: 'reachable', identity: null, capabilities: null, system_uri: '/redfish/v1/Systems/1',
   last_job: job(), row_version: 3, created_at: '2026-12-11T00:00:00Z', updated_at: '2026-12-11T00:00:00Z', ...over
 } as BmcEndpoint)
@@ -132,13 +132,12 @@ describe('device BMC tab', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Rotate credentials' }))
     expect(within(await screen.findByRole('dialog')).getByLabelText('BMC password')).toHaveValue('')
   })
-  it('asks for the password again when the address changes, not for a new certificate', async () => {
+  it('asks for the password again when the address changes', async () => {
     mockApi(manager, { '/api/v1/devices/d1': device, '/api/v1/devices/d1/bmc': endpoint(), 'PATCH /api/v1/bmc/endpoints/e1': endpoint() })
     renderAt('/infrastructure/devices/d1')
     await userEvent.click(await screen.findByRole('tab', { name: 'BMC' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Edit address or TLS' }))
     const dialog = within(await screen.findByRole('dialog'))
-    expect(dialog.queryByLabelText('BMC password')).not.toBeInTheDocument()
     await userEvent.clear(dialog.getByLabelText('BMC IP address'))
     await userEvent.type(dialog.getByLabelText('BMC IP address'), '192.0.2.99')
     await userEvent.click(dialog.getByRole('button', { name: 'Save and retest' }))
