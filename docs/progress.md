@@ -486,6 +486,9 @@ errors.
 - Production: Caddy cuts off addresses outside `ALLOWED_CLIENT_CIDRS`, which is now required.
 - Four new alert rules; key change, certificate renewal and import of existing passwords are scripts ([runbook](runbooks/credential-vault.md)).
 - The canary is untouched. It needs the import when the owner upgrades it.
+- Evidence (2026-12-23): `go-unit` pass; `go-integration` all 7 packages pass (one run before it failed 3 tests because the shared test server ran out of 100 connections; it now allows 300); Vitest 361/361; `scripts/test-e2e.sh` 74/74 (18.2 min), then smoke and stage 4 again 26/26 after the last page changes; `scripts/test-prod.sh` pass, run before those page changes.
+- Proven once on a throwaway stack: upgrade from `develop` with two mock BMCs (2 of 2 passwords moved, old copies deleted), key change, certificate renewal, vault stopped (test waits, change refused with 503) and back, restore drill of both databases, no password in any log.
+- Not done: an independent penetration test, and any test against a real BMC with this branch.
 
 ## Next
 

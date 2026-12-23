@@ -28,6 +28,8 @@ x-go: &go
 services:
   test-postgres:
     image: postgres:18.7-alpine
+    # Three groups of tests share it, each test with a pool per role and vault.
+    command: ["postgres", "-c", "max_connections=300"]
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_superuser_password
