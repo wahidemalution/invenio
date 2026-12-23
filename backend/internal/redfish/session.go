@@ -19,12 +19,22 @@ var (
 	ErrProtocol         = errors.New("redfish: unexpected response")
 )
 
-// Credential is one BMC's own credential. Password is zeroed on Close.
-type Credential struct {
+// Login is one BMC's own username and password. The session clears the
+// password as soon as the login request was sent.
+type Login struct {
 	Username string
 	Password []byte
-	Version  int32
 }
+
+// LoginSource fetches the login each time the session has to log in. The
+// password is never kept between logins (ADR-0018).
+type LoginSource func(ctx context.Context) (Login, error)
+
+// SourceError is a failure to get the login itself; the BMC is not at fault.
+type SourceError struct{ Err error }
+
+func (e *SourceError) Error() string { return "redfish: login not available: " + e.Err.Error() }
+func (e *SourceError) Unwrap() error { return e.Err }
 
 // SessionKey identifies a session: endpoint, purpose and credential version,
 // so a replaced credential never reuses an old session (plan 8.3).
@@ -48,7 +58,7 @@ type session struct {
 	max  int64
 
 	mu         sync.Mutex
-	cred       Credential
+	source     LoginSource
 	token      string
 	location   *url.URL
 	gen        uint64 // increments on every successful login
@@ -57,19 +67,19 @@ type session struct {
 
 // Client returns the client for key, creating its session state on first
 // use. Login happens lazily on the first authenticated GET.
-func (s *Sessions) Client(key SessionKey, hc *http.Client, base *url.URL, cred Credential) *Client {
+func (s *Sessions) Client(key SessionKey, hc *http.Client, base *url.URL, source LoginSource) *Client {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ss, ok := s.m[key]
 	if !ok {
-		ss = &session{hc: hc, base: base, max: DefaultTransportOptions().MaxBody, cred: cred}
+		ss = &session{hc: hc, base: base, max: DefaultTransportOptions().MaxBody, source: source}
 		s.m[key] = ss
 	}
 	return &Client{s: ss}
 }
 
 // Close logs out (DELETE of the session resource this client created) and
-// forgets the token and password.
+// forgets the token.
 func (s *Sessions) Close(ctx context.Context, key SessionKey) {
 	s.mu.Lock()
 	ss, ok := s.m[key]
@@ -88,9 +98,7 @@ func (s *Sessions) Close(ctx context.Context, key SessionKey) {
 			}
 		}
 	}
-	ss.token, ss.location = "", nil
-	clear(ss.cred.Password)
-	ss.cred.Password = nil
+	ss.token, ss.location, ss.source = "", nil, nil
 }
 
 // Client performs safe GETs against one BMC.
@@ -191,7 +199,7 @@ func (s *session) ensure(ctx context.Context, staleGen uint64) (string, uint64, 
 	if s.token != "" && (staleGen == 0 || s.gen != staleGen) {
 		return s.token, s.gen, nil
 	}
-	if s.cred.Password == nil {
+	if s.source == nil {
 		return "", 0, ErrAuthFailed
 	}
 	if err := s.login(ctx); err != nil {
@@ -221,10 +229,17 @@ func (s *session) login(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Asked for only now, when the BMC has just answered: an unreachable BMC
+	// costs no release of its password.
+	cred, err := s.source(ctx)
+	if err != nil {
+		return &SourceError{err}
+	}
 	payload, _ := json.Marshal(struct {
 		UserName string
 		Password string
-	}{s.cred.Username, string(s.cred.Password)})
+	}{cred.Username, string(cred.Password)})
+	clear(cred.Password)
 	// The request reads payload while it is sent; clear it afterwards.
 	defer clear(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(payload))

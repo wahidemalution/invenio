@@ -19,28 +19,86 @@ DELETE FROM management_cidrs WHERE id = $1;
 -- name: SiteManagementCidrs :many
 SELECT cidr, port FROM management_cidrs WHERE site_id = $1;
 
--- ---- Credentials -----------------------------------------------------------
+-- ---- Credentials (metadata; the password is in the vault, ADR-0018) ---------
 
--- name: InsertBmcCredential :exec
-INSERT INTO bmc_credentials (secret_id, purpose, username, current_version, site_id, created_by)
-VALUES ($1, 'bmc_monitor', $2, 1, $3, $4);
+-- name: InsertBmcCredential :one
+INSERT INTO bmc_credentials (secret_id, purpose, username, current_version, site_id, created_by, label, status, device_id,
+  host, port, tls_mode, tls_ca_pem, tls_server_name, tls_pin_sha256)
+VALUES ($1, 'bmc_monitor', $2, 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *;
 
 -- name: GetBmcCredential :one
 SELECT * FROM bmc_credentials WHERE secret_id = $1;
 
--- name: BumpBmcCredential :one
-UPDATE bmc_credentials SET username = $2, current_version = current_version + 1, updated_at = now(),
-  last_validated_at = NULL, last_result = NULL
+-- name: LockBmcCredential :one
+SELECT * FROM bmc_credentials WHERE secret_id = $1 FOR UPDATE;
+
+-- name: BmcCredentialLabelUsed :one
+SELECT EXISTS (SELECT 1 FROM bmc_credentials WHERE lower(label) = lower(sqlc.arg(label)::text) AND status <> 'retired')::boolean;
+
+-- name: CredentialView :one
+SELECT c.*, s.code AS site_code, d.name AS device_name, d.serial_number AS device_serial
+FROM bmc_credentials c JOIN sites s ON s.id = c.site_id LEFT JOIN devices d ON d.id = c.device_id
+WHERE c.secret_id = $1;
+
+-- name: ListBmcCredentials :many
+SELECT c.*, s.code AS site_code, d.name AS device_name, d.serial_number AS device_serial
+FROM bmc_credentials c JOIN sites s ON s.id = c.site_id LEFT JOIN devices d ON d.id = c.device_id
+WHERE (sqlc.arg(all_sites)::boolean OR c.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
+  AND (sqlc.narg(site_id)::uuid IS NULL OR c.site_id = sqlc.narg(site_id))
+  AND (sqlc.narg(status)::text IS NULL OR c.status = sqlc.narg(status))
+  AND (sqlc.narg(q)::text IS NULL OR c.label ILIKE '%' || sqlc.narg(q) || '%' OR d.name ILIKE '%' || sqlc.narg(q) || '%'
+    OR d.serial_number ILIKE '%' || sqlc.narg(q) || '%' OR host(c.host) LIKE sqlc.narg(q) || '%')
+  AND (lower(c.label), c.secret_id) > (sqlc.arg(after_key)::text, sqlc.arg(after_id)::uuid)
+ORDER BY lower(c.label), c.secret_id
+LIMIT sqlc.arg(page_limit);
+
+-- name: CountBmcCredentials :many
+SELECT status, count(*)::int AS n FROM bmc_credentials c
+WHERE (sqlc.arg(all_sites)::boolean OR c.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
+  AND (sqlc.narg(site_id)::uuid IS NULL OR c.site_id = sqlc.narg(site_id))
+GROUP BY status;
+
+-- name: ReplaceBmcCredential :one
+UPDATE bmc_credentials SET username = $2, host = $3, port = $4, tls_mode = $5, tls_ca_pem = $6, tls_server_name = $7, tls_pin_sha256 = $8,
+  current_version = current_version + 1, row_version = row_version + 1, updated_at = now(), last_validated_at = NULL, last_result = NULL
 WHERE secret_id = $1 RETURNING *;
 
--- name: InsertStagedSecretEnvelope :exec
-INSERT INTO secret_envelopes (id, version, purpose, alg, key_id, wrapped_dek, nonce, ciphertext, status)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'staged');
+-- name: RenameBmcCredential :one
+UPDATE bmc_credentials SET label = $2, row_version = row_version + 1, updated_at = now() WHERE secret_id = $1 RETURNING *;
 
--- BMC envelope status changes go through bmc_secret_transition (migration
--- 00008): RLS hides BMC envelopes from the API role.
--- name: TransitionBmcSecret :one
-SELECT bmc_secret_transition(sqlc.arg(id)::uuid, sqlc.arg(from_status)::text, sqlc.arg(to_status)::text)::int AS changed;
+-- name: AttachBmcCredential :one
+UPDATE bmc_credentials SET status = 'in_use', device_id = $2, row_version = row_version + 1, updated_at = now()
+WHERE secret_id = $1 AND status = 'available' RETURNING *;
+
+-- A retired credential keeps its last device for the record.
+-- name: SetBmcCredentialStatus :exec
+UPDATE bmc_credentials SET status = sqlc.arg(status)::text,
+  device_id = CASE WHEN sqlc.arg(status)::text = 'available' THEN NULL ELSE device_id END,
+  retired_at = CASE WHEN sqlc.arg(status)::text = 'retired' THEN now() END,
+  row_version = row_version + 1, updated_at = now()
+WHERE secret_id = sqlc.arg(secret_id);
+
+-- name: AllBmcCredentials :many
+SELECT * FROM bmc_credentials WHERE in_vault AND (status <> 'retired' OR retired_at > now() - interval '7 days');
+
+-- The address an endpoint polls must be the one its credential is sealed for.
+-- name: BmcTargetDifferences :many
+SELECT c.secret_id FROM bmc_endpoints e JOIN bmc_credentials c ON c.secret_id = e.credential_id
+WHERE e.archived_at IS NULL AND c.in_vault
+  AND (e.device_id, e.host, e.port, e.tls_mode, e.tls_ca_pem, e.tls_server_name, e.tls_pin_sha256)
+    IS DISTINCT FROM (c.device_id, c.host, c.port, c.tls_mode, c.tls_ca_pem, c.tls_server_name, c.tls_pin_sha256);
+
+-- name: UpsertVaultStatus :exec
+INSERT INTO vault_status (singleton, checked_at, last_ok_at, refused_last_hour, differences, cert_expires_at, last_backup_at, backup_failed, installed_at)
+VALUES (true, now(), now(), $1, $2, $3, $4, $5, $6)
+ON CONFLICT (singleton) DO UPDATE SET checked_at = now(), last_ok_at = now(), refused_last_hour = $1, differences = $2,
+  cert_expires_at = $3, last_backup_at = $4, backup_failed = $5, installed_at = $6;
+
+-- name: VaultUnreachable :exec
+INSERT INTO vault_status (singleton, checked_at) VALUES (true, now()) ON CONFLICT (singleton) DO UPDATE SET checked_at = now();
+
+-- name: GetVaultStatus :one
+SELECT * FROM vault_status;
 
 -- ---- Endpoints -------------------------------------------------------------
 

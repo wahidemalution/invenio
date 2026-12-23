@@ -32,9 +32,10 @@ type Config struct {
 	DatabaseURL string
 
 	// Key material paths (ADR-0004). Each process receives only its own.
-	MFAKEKFile        string // api: symmetric key for TOTP seeds
-	BMCPublicKeyFile  string // api: encrypt-only BMC credential key
-	BMCPrivateKeyFile string // collector: decrypts BMC credentials
+	MFAKEKFile string // api: symmetric key for TOTP seeds
+	// BMCPrivateKeyFile is the key from before the vault, for its import only.
+	BMCPrivateKeyFile string
+	Vault             VaultConfig
 
 	SessionIdle     time.Duration
 	SessionAbsolute time.Duration
@@ -58,6 +59,21 @@ type Config struct {
 	MetricsRawRetention int
 	TrustedProxyCIDRs   []netip.Prefix
 	ShutdownGracePeriod time.Duration
+}
+
+// VaultConfig is the credential vault (ADR-0018). The API and the collector
+// each have their own certificate; only the vault has the private key.
+type VaultConfig struct {
+	URL             string // api, collector: https://vault:8443 or :8444
+	CertFile        string // this process's certificate, its key, and the private CA
+	KeyFile         string
+	CAFile          string
+	PublicKeyFile   string // api: seals passwords
+	PrivateKeyFile  string // vault: opens them
+	PreviousKeyFile string // vault, during a key change; empty file: none
+	APIAddr         string
+	CollectorAddr   string
+	DatabaseURL     string // vault import: the vault's own database
 }
 
 // NotifyConfig holds the worker's notification channels.
@@ -96,8 +112,18 @@ func LoadFrom(getenv Getenv, readFile ReadFile) (*Config, error) {
 		HTTPAddr:          get("HTTP_ADDR", ":8080"),
 		HealthAddr:        get("HEALTH_ADDR", ":8081"),
 		MFAKEKFile:        get("MFA_KEK_FILE", ""),
-		BMCPublicKeyFile:  get("BMC_PUBLIC_KEY_FILE", ""),
 		BMCPrivateKeyFile: get("BMC_PRIVATE_KEY_FILE", ""),
+		Vault: VaultConfig{
+			URL:             get("VAULT_URL", ""),
+			CertFile:        get("VAULT_TLS_CERT_FILE", ""),
+			KeyFile:         get("VAULT_TLS_KEY_FILE", ""),
+			CAFile:          get("VAULT_TLS_CA_FILE", ""),
+			PublicKeyFile:   get("VAULT_PUBLIC_KEY_FILE", ""),
+			PrivateKeyFile:  get("VAULT_PRIVATE_KEY_FILE", ""),
+			PreviousKeyFile: get("VAULT_PREVIOUS_KEY_FILE", ""),
+			APIAddr:         get("VAULT_API_ADDR", ":8443"),
+			CollectorAddr:   get("VAULT_COLLECTOR_ADDR", ":8444"),
+		},
 	}
 
 	switch c.Env {
@@ -179,6 +205,7 @@ func LoadFrom(getenv Getenv, readFile ReadFile) (*Config, error) {
 		}
 		return strings.TrimSpace(string(b))
 	}
+	c.Vault.DatabaseURL = secretFile("VAULT_DATABASE_URL_FILE")
 	c.Notify = NotifyConfig{
 		WebhookURL:    secretFile("NOTIFY_WEBHOOK_URL_FILE"),
 		WebhookChatID: get("NOTIFY_WEBHOOK_CHAT_ID", ""),
@@ -283,6 +310,22 @@ func RequireKeyFile(name, path string, readFile ReadFile) error {
 		return fmt.Errorf("%s is missing or empty", name)
 	}
 	return nil
+}
+
+// RequireVault checks the settings of a process that talks to the vault.
+func (c *Config) RequireVault(readFile ReadFile) error {
+	if c.Vault.URL == "" {
+		return errors.New("VAULT_URL is required for this process")
+	}
+	return c.RequireVaultTLS(readFile)
+}
+
+// RequireVaultTLS checks the certificate files of either side.
+func (c *Config) RequireVaultTLS(readFile ReadFile) error {
+	return errors.Join(
+		RequireKeyFile("VAULT_TLS_CERT_FILE", c.Vault.CertFile, readFile),
+		RequireKeyFile("VAULT_TLS_KEY_FILE", c.Vault.KeyFile, readFile),
+		RequireKeyFile("VAULT_TLS_CA_FILE", c.Vault.CAFile, readFile))
 }
 
 // RequireDatabase is used by processes that cannot run without a database.

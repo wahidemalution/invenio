@@ -3,6 +3,7 @@
 //	dcim api          REST API and health endpoints
 //	dcim worker       metric rollups and retention (M5), alerts (M6)
 //	dcim collector    BMC onboarding test jobs (M4); polling follows in M5
+//	dcim vault        credential vault; also vault migrate|check|rewrap|retire|import|finalise
 //	dcim migrate up   apply pending SQL migrations
 //	dcim migrate status
 //	dcim admin bootstrap -username NAME [-display NAME]   first admin; password on stdin
@@ -14,9 +15,7 @@ package main
 import (
 	"bufio"
 	"context"
-	"crypto/ecdh"
 	"crypto/x509"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -41,10 +40,11 @@ import (
 	"invenio/backend/internal/process"
 	"invenio/backend/internal/secrets"
 	"invenio/backend/internal/store"
+	"invenio/backend/internal/vault"
 	"invenio/backend/internal/version"
 )
 
-const usage = `usage: dcim <api|worker|collector|migrate up|migrate status|admin bootstrap|restore-check|healthcheck URL|version>`
+const usage = `usage: dcim <api|worker|collector|vault|migrate up|migrate status|admin bootstrap|restore-check|healthcheck URL|version>`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -79,6 +79,8 @@ func main() {
 		err = runBackground(ctx, cfg, log, "worker")
 	case "collector":
 		err = runBackground(ctx, cfg, log, "collector")
+	case "vault":
+		err = runVault(ctx, cfg, log, os.Args[2:])
 	case "migrate":
 		err = runMigrate(ctx, cfg, log, os.Args[2:])
 	case "restore-check":
@@ -115,10 +117,17 @@ func runAPI(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
-	if err := config.RequireKeyFile("BMC_PUBLIC_KEY_FILE", cfg.BMCPublicKeyFile, os.ReadFile); err != nil {
+	if err := cfg.RequireVault(os.ReadFile); err != nil {
 		return err
 	}
-	bmcSealer, err := loadBMCWrapper(cfg.BMCPublicKeyFile, "")
+	if err := config.RequireKeyFile("VAULT_PUBLIC_KEY_FILE", cfg.Vault.PublicKeyFile, os.ReadFile); err != nil {
+		return err
+	}
+	vaultKey, err := vault.LoadPublicKey(cfg.Vault.PublicKeyFile)
+	if err != nil {
+		return err
+	}
+	vaultClient, err := vault.NewClient(cfg.Vault.URL, vaultFiles(cfg))
 	if err != nil {
 		return err
 	}
@@ -129,7 +138,8 @@ func runAPI(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		slog.Int64("expected_schema_version", expected),
 		slog.Bool("power_control_enabled", cfg.PowerControlEnabled))
 
-	// Expired BMC CSV previews revoke their staged envelopes (ADR-0007).
+	go (&httpapi.VaultWatcher{Pool: pool, Vault: vaultClient, Log: log}).Run(ctx, time.Minute)
+	// Expired BMC CSV previews close (ADR-0007).
 	go httpapi.RunBMCImportSweeper(ctx, pool, log, time.Minute)
 
 	h := httpapi.NewRouter(httpapi.Deps{
@@ -140,7 +150,8 @@ func runAPI(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		Environment:           string(cfg.Env),
 		Auth:                  svc,
 		Pool:                  pool,
-		BMCSealer:             bmcSealer,
+		VaultKey:              vaultKey,
+		Vault:                 vaultClient,
 		AllowedOrigins:        cfg.AllowedOrigins,
 		TrustedProxies:        cfg.TrustedProxyCIDRs,
 		Shutdown:              ctx,
@@ -159,18 +170,18 @@ func runBackground(ctx context.Context, cfg *config.Config, log *slog.Logger, ro
 	if err := cfg.RequireDatabase(); err != nil {
 		return err
 	}
-	var bmcKeys secrets.KeyWrapper
-	// Only the collector receives the BMC private key. It fails closed if
-	// the key is missing or does not parse (ADR-0004).
+	// Only the collector may ask the vault for a password, one at a time
+	// (ADR-0018). It holds no key itself.
+	var passwords *vault.CollectorClient
 	if role == "collector" {
-		if err := config.RequireKeyFile("BMC_PRIVATE_KEY_FILE", cfg.BMCPrivateKeyFile, os.ReadFile); err != nil {
+		if err := cfg.RequireVault(os.ReadFile); err != nil {
 			return err
 		}
-		w, err := loadBMCWrapper(cfg.BMCPublicKeyFile, cfg.BMCPrivateKeyFile)
+		c, err := vault.NewCollectorClient(cfg.Vault.URL, vaultFiles(cfg))
 		if err != nil {
 			return err
 		}
-		bmcKeys = w
+		passwords = c
 	}
 	var nopt notify.Options
 	if role == "worker" {
@@ -198,12 +209,12 @@ func runBackground(ctx context.Context, cfg *config.Config, log *slog.Logger, ro
 		opt := collector.DefaultOptions()
 		opt.Owner = hostOwner()
 		opt.Workers = cfg.OnboardingWorkers
-		bg.Go(func() { _ = collector.NewRunner(pool, bmcKeys, log, opt).Run(ctx) })
+		bg.Go(func() { _ = collector.NewRunner(pool, passwords, log, opt).Run(ctx) })
 		popt := collector.DefaultPollOptions()
 		popt.Owner = hostOwner()
 		popt.Workers = cfg.CollectorWorkers
 		popt.SiteCap = cfg.PollSiteCap
-		bg.Go(func() { _ = collector.NewPoller(pool, bmcKeys, log, popt).Run(ctx) })
+		bg.Go(func() { _ = collector.NewPoller(pool, passwords, log, popt).Run(ctx) })
 	}
 	if role == "worker" {
 		mopt := collector.DefaultMaintainOptions()
@@ -335,9 +346,6 @@ func healthcheck(args []string) int {
 	return 0
 }
 
-// loadBMCWrapper builds the BMC credential key wrapper. With only a public
-// key it can encrypt; with a private key it can also decrypt. The public key
-// is derived from the private key when its file is not given.
 // hostOwner names this collector process in job leases.
 func hostOwner() string {
 	h, err := os.Hostname()
@@ -345,36 +353,6 @@ func hostOwner() string {
 		h = "collector"
 	}
 	return h + "-" + strconv.Itoa(os.Getpid())
-}
-
-func loadBMCWrapper(pubPath, privPath string) (*secrets.HPKEWrapper, error) {
-	var priv *ecdh.PrivateKey
-	if privPath != "" {
-		b, err := os.ReadFile(privPath)
-		if err != nil {
-			return nil, errors.New("BMC private key could not be read")
-		}
-		k, err := secrets.ParseX25519PrivatePEM(b)
-		if err != nil {
-			return nil, err
-		}
-		priv = k
-	}
-	if pubPath == "" {
-		if priv == nil {
-			return nil, errors.New("BMC key not configured")
-		}
-		return secrets.NewHPKEWrapper(priv.PublicKey(), priv)
-	}
-	b, err := os.ReadFile(pubPath)
-	if err != nil {
-		return nil, errors.New("BMC public key could not be read")
-	}
-	pub, err := secrets.ParseX25519PublicPEM(b)
-	if err != nil {
-		return nil, err
-	}
-	return secrets.NewHPKEWrapper(pub, priv)
 }
 
 func newAuthService(ctx context.Context, cfg *config.Config, log *slog.Logger, appName string) (*auth.Service, *pgxpool.Pool, error) {
@@ -401,14 +379,7 @@ func runRestoreCheck(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 	if err := cfg.RequireDatabase(); err != nil {
 		return err
 	}
-	if err := config.RequireKeyFile("BMC_PRIVATE_KEY_FILE", cfg.BMCPrivateKeyFile, os.ReadFile); err != nil {
-		return err
-	}
 	if err := config.RequireKeyFile("MFA_KEK_FILE", cfg.MFAKEKFile, os.ReadFile); err != nil {
-		return err
-	}
-	bmc, err := loadBMCWrapper("", cfg.BMCPrivateKeyFile)
-	if err != nil {
 		return err
 	}
 	mfa, err := loadMFAWrapper(cfg.MFAKEKFile)
@@ -420,13 +391,11 @@ func runRestoreCheck(ctx context.Context, cfg *config.Config, log *slog.Logger) 
 		return err
 	}
 	defer pool.Close()
-	rep, err := store.CheckRestore(ctx, pool, bmc, mfa)
+	rep, err := store.CheckRestore(ctx, pool, mfa)
 	if err != nil {
 		return err
 	}
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(rep); err != nil {
+	if err := printJSON(rep); err != nil {
 		return err
 	}
 	if len(rep.Problems) > 0 {

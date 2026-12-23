@@ -44,7 +44,8 @@ type row struct {
 }
 
 func (r *row) meta() Meta {
-	return Meta{ID: r.ID, Status: r.status, Version: r.Version, DeviceID: r.device, FirstReleasedAt: r.released}
+	return Meta{ID: r.ID, Status: r.status, Version: r.Version, DeviceID: r.device, FirstReleasedAt: r.released,
+		Binding: BindingHex(r.Target, r.Username)}
 }
 
 const columns = `id, label, site_id, username, host, port, tls_mode, tls_ca_pem, tls_server_name, tls_pin_sha256, version,
@@ -136,7 +137,7 @@ func (s *Service) Create(ctx context.Context, c Credential, actor *uuid.UUID) (M
 		}
 		return record(ctx, tx, entry{caller: "api", action: "create", result: "ok", id: c.ID, label: &c.Label, version: &c.Version, actor: actor})
 	})
-	return Meta{ID: c.ID, Status: StatusAvailable, Version: c.Version}, err
+	return Meta{ID: c.ID, Status: StatusAvailable, Version: c.Version, Binding: BindingHex(c.Target, c.Username)}, err
 }
 
 // Stage keeps the credentials of an upload preview for at most an hour.
@@ -291,12 +292,12 @@ func (s *Service) Bind(ctx context.Context, id, device uuid.UUID, actor *uuid.UU
 	})
 }
 
-func retire(ctx context.Context, tx pgx.Tx, r *row, action string, actor *uuid.UUID) error {
+func retire(ctx context.Context, tx pgx.Tx, r *row, caller, action string, actor *uuid.UUID) error {
 	if _, err := tx.Exec(ctx, `UPDATE credentials SET status = 'retired', alg = NULL, key_id = NULL, wrapped_dek = NULL, nonce = NULL, ciphertext = NULL,
 		expires_at = NULL, retired_at = now(), updated_at = now() WHERE id = $1`, r.ID); err != nil {
 		return err
 	}
-	return record(ctx, tx, entry{caller: "api", action: action, result: "retired", id: r.ID, label: &r.Label, device: r.device, version: &r.Version, actor: actor})
+	return record(ctx, tx, entry{caller: caller, action: action, result: "retired", id: r.ID, label: &r.Label, device: r.device, version: &r.Version, actor: actor})
 }
 
 // Detach ends the use by a device. A password that was never released becomes
@@ -310,7 +311,7 @@ func (s *Service) Detach(ctx context.Context, id, device uuid.UUID, actor *uuid.
 			return ErrInUse
 		}
 		if r.released != nil {
-			return retire(ctx, tx, r, "detach", actor)
+			return retire(ctx, tx, r, "api", "detach", actor)
 		}
 		if _, err := tx.Exec(ctx, `UPDATE credentials SET status = 'available', device_id = NULL, updated_at = now() WHERE id = $1`, id); err != nil {
 			return err
@@ -328,8 +329,20 @@ func (s *Service) Retire(ctx context.Context, id uuid.UUID, actor *uuid.UUID) (M
 		case StatusInUse:
 			return ErrInUse
 		}
-		return retire(ctx, tx, r, "retire", actor)
+		return retire(ctx, tx, r, "api", "retire", actor)
 	})
+}
+
+// ForceRetire is for an operator with a shell on the vault's host: it erases
+// a credential the application no longer knows.
+func (s *Service) ForceRetire(ctx context.Context, id uuid.UUID) error {
+	_, err := s.change(ctx, id, func(tx pgx.Tx, r *row) error {
+		if r.status == StatusRetired {
+			return nil
+		}
+		return retire(ctx, tx, r, "operator", "retire", nil)
+	})
+	return err
 }
 
 // releaseLock serialises releases so that the limits count correctly.
@@ -410,20 +423,22 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (Meta, error) {
 // List pages through all credentials except staged ones, for the comparison
 // with the application's own records.
 func (s *Service) List(ctx context.Context, after uuid.UUID, limit int) ([]Meta, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, status, version, device_id, first_released_at FROM credentials WHERE status <> 'staged' AND id > $1 ORDER BY id LIMIT $2`, after, limit)
+	rows, err := s.pool.Query(ctx, `SELECT `+columns+` FROM credentials WHERE status <> 'staged' AND id > $1 ORDER BY id LIMIT $2`, after, limit)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Meta, error) {
-		var m Meta
-		err := r.Scan(&m.ID, &m.Status, &m.Version, &m.DeviceID, &m.FirstReleasedAt)
-		return m, err
+	return pgx.CollectRows(rows, func(c pgx.CollectableRow) (Meta, error) {
+		r, err := scan(c)
+		if err != nil {
+			return Meta{}, err
+		}
+		return r.meta(), nil
 	})
 }
 
 func (s *Service) Access(ctx context.Context, id uuid.UUID, before int64, limit int) ([]AccessEntry, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id, at, caller, action, result, device_id, version, purpose, actor FROM access_log
-		WHERE credential_id = $1 AND ($2 = 0 OR id < $2) ORDER BY id DESC LIMIT $3`, id, before, limit)
+		WHERE credential_id = $1 AND ($2::bigint = 0 OR id < $2) ORDER BY id DESC LIMIT $3`, id, before, limit)
 	if err != nil {
 		return nil, err
 	}

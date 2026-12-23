@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"invenio/backend/internal/secrets"
 	"invenio/backend/internal/store"
@@ -43,107 +44,65 @@ func insert(t *testing.T, q *store.Queries, e *secrets.Envelope) {
 	}
 }
 
-// ADR-0004: the API writes BMC envelopes but cannot read them back; the
-// collector reads them and decrypts with the restored private key file; a
-// wrong key or a tampered row fails closed (T17).
-func TestBMCEnvelopeRoleSeparationAndRestore(t *testing.T) {
+// ADR-0018: this database holds MFA seeds only. The API reads and writes
+// those; no role sees a BMC envelope left from before the vault, except the
+// owner, who runs the vault import. A tampered row fails closed (T17).
+func TestEnvelopeRoleSeparation(t *testing.T) {
 	ctx := context.Background()
 	migURL := url(t, "TEST_DATABASE_URL_FILE")
 	if _, err := store.MigrateUp(ctx, migURL); err != nil {
 		t.Fatal(err)
 	}
-	apiPool, err := store.Open(ctx, url(t, "TEST_API_DATABASE_URL_FILE"), "t-api")
-	if err != nil {
-		t.Fatal(err)
+	open := func(env, name string) *pgxpool.Pool {
+		t.Helper()
+		p, err := store.Open(ctx, url(t, env), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(p.Close)
+		return p
 	}
-	defer apiPool.Close()
-	colPool, err := store.Open(ctx, url(t, "TEST_COLLECTOR_DATABASE_URL_FILE"), "t-collector")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer colPool.Close()
-
-	privPEM, pubPEM, err := secrets.GenerateX25519PEM()
-	if err != nil {
-		t.Fatal(err)
-	}
-	pub, err := secrets.ParseX25519PublicPEM(pubPEM)
-	if err != nil {
-		t.Fatal(err)
-	}
-	encryptOnly, err := secrets.NewHPKEWrapper(pub, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	plain := []byte("FAKE_PASSWORD_1")
-	bmc, err := secrets.Seal(encryptOnly, uuid.New(), 1, secrets.PurposeBMCMonitor, plain)
-	if err != nil {
-		t.Fatal(err)
-	}
-	insert(t, store.New(apiPool), bmc)
+	owner, api, col := open("TEST_DATABASE_URL_FILE", "t-owner"), open("TEST_API_DATABASE_URL_FILE", "t-api"), open("TEST_COLLECTOR_DATABASE_URL_FILE", "t-collector")
 
 	kek := make([]byte, 32)
 	_, _ = rand.Read(kek)
-	mfaW, _ := secrets.NewAESWrapper(kek)
-	mfa, err := secrets.Seal(mfaW, uuid.New(), 1, secrets.PurposeMFATOTP, []byte("seed"))
+	w, _ := secrets.NewAESWrapper(kek)
+	mfa, err := secrets.Seal(w, uuid.New(), 1, secrets.PurposeMFATOTP, []byte("seed"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	insert(t, store.New(apiPool), mfa)
+	insert(t, store.New(api), mfa)
+	old, err := secrets.Seal(w, uuid.New(), 1, secrets.PurposeBMCMonitor, []byte("FAKE_PASSWORD_1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	insert(t, store.New(owner), old)
+	defer owner.Exec(ctx, `DELETE FROM secret_envelopes WHERE id = $1`, old.ID)
 
-	// API: sees MFA rows only.
-	if _, err := store.New(apiPool).GetActiveSecretEnvelope(ctx, bmc.ID); err == nil {
+	row, err := store.New(api).GetActiveSecretEnvelope(ctx, mfa.ID)
+	if err != nil {
+		t.Fatalf("API role cannot read its MFA envelope: %v", err)
+	}
+	if _, err := store.New(api).GetActiveSecretEnvelope(ctx, old.ID); err == nil {
 		t.Error("API role can read a BMC envelope")
 	}
-	if _, err := store.New(apiPool).GetActiveSecretEnvelope(ctx, mfa.ID); err != nil {
-		t.Errorf("API role cannot read its MFA envelope: %v", err)
+	for _, id := range []uuid.UUID{mfa.ID, old.ID} {
+		if _, err := store.New(col).GetActiveSecretEnvelope(ctx, id); err == nil {
+			t.Error("the collector can read an envelope")
+		}
 	}
-	// Collector: sees BMC rows only, cannot write.
-	if _, err := store.New(colPool).GetActiveSecretEnvelope(ctx, mfa.ID); err == nil {
-		t.Error("collector can read an MFA envelope")
+	if got, err := secrets.Open(w, toEnvelope(row)); err != nil || string(got) != "seed" {
+		t.Fatalf("%q %v", got, err)
 	}
-	if _, err := colPool.Exec(ctx, `UPDATE secret_envelopes SET status = 'revoked'`); err == nil {
-		t.Error("collector can modify envelopes")
-	}
-	row, err := store.New(colPool).GetActiveSecretEnvelope(ctx, bmc.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// The API's encrypt-only wrapper cannot decrypt.
-	if _, err := secrets.Open(encryptOnly, toEnvelope(row)); err == nil {
-		t.Error("public-key-only wrapper decrypted a BMC envelope")
-	}
-
-	// Restore: a collector started from the key file decrypts.
-	priv, err := secrets.ParseX25519PrivatePEM(privPEM)
-	if err != nil {
-		t.Fatal(err)
-	}
-	restored, _ := secrets.NewHPKEWrapper(priv.PublicKey(), priv)
-	got, err := secrets.Open(restored, toEnvelope(row))
-	if err != nil || string(got) != string(plain) {
-		t.Fatalf("restored key: %q, %v", got, err)
-	}
-
-	// Wrong key fails closed.
-	otherPriv, _, _ := secrets.GenerateX25519PEM()
-	op, _ := secrets.ParseX25519PrivatePEM(otherPriv)
-	wrong, _ := secrets.NewHPKEWrapper(op.PublicKey(), op)
-	if _, err := secrets.Open(wrong, toEnvelope(row)); err == nil {
-		t.Error("wrong key decrypted")
-	}
-	// Tampered ciphertext fails closed.
-	bad := toEnvelope(row)
-	bad.Ciphertext[0] ^= 1
-	if _, err := secrets.Open(restored, bad); err == nil {
-		t.Error("tampered ciphertext decrypted")
-	}
-	// Purpose swap fails closed (AAD binding).
-	swapped := toEnvelope(row)
-	swapped.Purpose = secrets.PurposeBMCControl
-	if _, err := secrets.Open(restored, swapped); err == nil {
-		t.Error("purpose swap decrypted")
+	for name, change := range map[string]func(*secrets.Envelope){
+		"ciphertext": func(e *secrets.Envelope) { e.Ciphertext[0] ^= 1 },
+		"purpose":    func(e *secrets.Envelope) { e.Purpose = secrets.PurposeBMCControl },
+	} {
+		bad := toEnvelope(row)
+		bad.Ciphertext = append([]byte(nil), bad.Ciphertext...)
+		change(bad)
+		if _, err := secrets.Open(w, bad); err == nil {
+			t.Errorf("an envelope with a changed %s opened", name)
+		}
 	}
 }

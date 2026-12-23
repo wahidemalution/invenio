@@ -61,8 +61,8 @@ func TestEnrolThreeBMCsDistinctCredentials(t *testing.T) {
 	if n := e.sqlCount(`SELECT count(DISTINCT credential_id) FROM bmc_endpoints`); n != 3 {
 		t.Fatalf("distinct credentials %d", n)
 	}
-	if n := e.sqlCount(`SELECT count(*) FROM secret_envelopes s JOIN bmc_endpoints b ON b.credential_id = s.id WHERE s.purpose = 'bmc_monitor' AND s.status = 'active'`); n != 3 {
-		t.Fatalf("active envelopes %d", n)
+	if n := e.vault.Count(`SELECT count(*) FROM credentials WHERE status = 'in_use'`); n != 3 || e.sqlCount(`SELECT count(*) FROM secret_envelopes WHERE purpose <> 'mfa_totp'`) != 0 {
+		t.Fatalf("%d credentials in the vault, or a password in the main database", n)
 	}
 	if n := e.sqlCount(`SELECT count(*) FROM bmc_jobs WHERE status = 'queued'`); n != 3 {
 		t.Fatalf("queued jobs %d", n)
@@ -255,9 +255,9 @@ func TestEditResetsEndpointAndMonitoringRules(t *testing.T) {
 	expect(t, admin.do("PUT", "/bmc/endpoints/"+ep+"/monitoring", map[string]any{"row_version": 1, "enabled": false}), 409, "stale_version")
 
 	// Changing the address resets everything and queues a new test.
-	// The stored password never follows to another address or port: whoever
-	// moves the endpoint must know it (security review M8).
-	for _, change := range []map[string]any{{"host": "192.0.2.52"}, {"port": 8443}} {
+	// The stored password never follows to another address, port or TLS trust:
+	// whoever changes them must know it (security review M8, ADR-0018).
+	for _, change := range []map[string]any{{"host": "192.0.2.52"}, {"port": 8443}, {"tls": map[string]any{"mode": "pin", "pin_sha256": strings.Repeat("cd", 32)}}} {
 		change["row_version"] = num(r, "row_version")
 		expect(t, admin.do("PATCH", "/bmc/endpoints/"+ep, change), 422, "credential_required")
 	}
@@ -281,7 +281,8 @@ func TestEditResetsEndpointAndMonitoringRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	cur := admin.do("GET", "/bmc/endpoints/"+ep, nil)
-	r = admin.do("PATCH", "/bmc/endpoints/"+ep, map[string]any{"row_version": num(cur, "row_version"), "tls": map[string]any{"mode": "pin", "pin_sha256": strings.Repeat("cd", 32)}})
+	r = admin.do("PATCH", "/bmc/endpoints/"+ep, map[string]any{"row_version": num(cur, "row_version"), "tls": map[string]any{"mode": "pin", "pin_sha256": strings.Repeat("cd", 32)},
+		"credential": map[string]any{"username": "u2", "password": "FAKE_PASSWORD_2"}})
 	expect(t, r, 200, "")
 	if n := e.sqlCount(`SELECT count(*) FROM bmc_jobs WHERE endpoint_id = $1 AND lease_owner = 'collector-x' AND status = 'canceled'`, ep); n != 1 {
 		t.Fatalf("running job not cancelled: %d", n)
@@ -325,11 +326,8 @@ func TestTestJobCoalescedAndCredentialReplace(t *testing.T) {
 	if cred["version"].(float64) != 2 || cred["username"] != "dcim-monitor" || r.body["status"] != "pending" {
 		t.Fatalf("after replace %s", r.raw)
 	}
-	if n := e.sqlCount(`SELECT count(*) FROM secret_envelopes s JOIN bmc_endpoints b ON b.credential_id = s.id WHERE b.id = $1 AND s.status = 'superseded' AND s.version = 1`, ep); n != 1 {
-		t.Fatalf("old envelope not superseded")
-	}
-	if n := e.sqlCount(`SELECT count(*) FROM secret_envelopes s JOIN bmc_endpoints b ON b.credential_id = s.id WHERE b.id = $1 AND s.status = 'active' AND s.version = 2`, ep); n != 1 {
-		t.Fatalf("new envelope not active")
+	if n := e.vault.Count(`SELECT count(*) FROM credentials WHERE status = 'in_use' AND version = 2 AND username = 'dcim-monitor'`); n != 1 {
+		t.Fatalf("the vault does not have the new version")
 	}
 	if n := e.sqlCount(`SELECT count(*) FROM bmc_jobs WHERE endpoint_id = $1 AND status = 'queued' AND credential_version = 2`, ep); n != 1 {
 		t.Fatalf("no job for the new credential")
@@ -386,8 +384,9 @@ func TestArchiveEndpointAndDevice(t *testing.T) {
 	expect(t, admin.do("POST", "/devices/"+dev+"/archive", map[string]any{"row_version": ver, "reason": "retired"}), 409, "device_has_bmc")
 	expect(t, admin.do("DELETE", fmt.Sprintf("/bmc/endpoints/%s?row_version=%d", ep, 99), nil), 409, "stale_version")
 	expect(t, admin.do("DELETE", fmt.Sprintf("/bmc/endpoints/%s?row_version=%d", ep, num(r, "row_version")), nil), 204, "")
-	if n := e.sqlCount(`SELECT count(*) FROM secret_envelopes s JOIN bmc_endpoints b ON b.credential_id = s.id WHERE b.id = $1 AND s.status = 'revoked'`, ep); n != 1 {
-		t.Fatal("credential not revoked")
+	// Its password was never released, so it can be chosen again (ADR-0018).
+	if n := e.vault.Count(`SELECT count(*) FROM credentials WHERE status = 'available' AND device_id IS NULL`); n != 1 {
+		t.Fatal("the unused credential is not available")
 	}
 	if n := e.sqlCount(`SELECT count(*) FROM bmc_jobs WHERE endpoint_id = $1 AND status IN ('queued', 'running')`, ep); n != 0 {
 		t.Fatal("jobs still active")

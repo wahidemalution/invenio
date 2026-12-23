@@ -17,8 +17,8 @@ import (
 	"invenio/backend/internal/auth"
 	"invenio/backend/internal/bmc"
 	"invenio/backend/internal/redfish"
-	"invenio/backend/internal/secrets"
 	"invenio/backend/internal/store"
+	"invenio/backend/internal/vault"
 )
 
 // BMC onboarding API (ADR-0007). Reads need inventory.read for the site;
@@ -64,7 +64,19 @@ type bmcTLSDTO struct {
 	CASHA256   *string `json:"ca_sha256"`
 }
 
+func toTLSDTO(mode string, serverName *string, pin []byte, caPEM *string) bmcTLSDTO {
+	out := bmcTLSDTO{Mode: mode, ServerName: serverName, PinSHA256: vault.PinHex(pin)}
+	if caPEM != nil {
+		if sum, err := bmc.ParseCAPEM(*caPEM); err == nil {
+			out.CASHA256 = &sum
+		}
+	}
+	return out
+}
+
 type bmcCredentialDTO struct {
+	ID              string     `json:"id"`
+	Label           string     `json:"label"`
 	Username        string     `json:"username"`
 	Version         int32      `json:"version"`
 	LastValidatedAt *time.Time `json:"last_validated_at"`
@@ -136,19 +148,8 @@ func (a *api) endpointDTO(r *http.Request, q *store.Queries, e store.GetBmcEndpo
 		Host: e.Host.String(), Port: e.Port, Status: e.Status, MonitoringEnabled: e.MonitoringEnabled, Connectivity: e.Connectivity,
 		Identity: rawOrNull(e.Identity), Capabilities: rawOrNull(e.Capabilities), SystemURI: e.SystemUri, RowVersion: e.RowVersion,
 		CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
-		TLS:        bmcTLSDTO{Mode: e.TlsMode, ServerName: e.TlsServerName},
-		Credential: bmcCredentialDTO{Username: cred.Username, Version: cred.CurrentVersion, LastValidatedAt: cred.LastValidatedAt, LastResult: cred.LastResult}}
-	if len(e.TlsPinSha256) == 32 {
-		var p [32]byte
-		copy(p[:], e.TlsPinSha256)
-		h := bmc.HexPin(p)
-		out.TLS.PinSHA256 = &h
-	}
-	if e.TlsCaPem != nil {
-		if sum, err := bmc.ParseCAPEM(*e.TlsCaPem); err == nil {
-			out.TLS.CASHA256 = &sum
-		}
-	}
+		TLS:        toTLSDTO(e.TlsMode, e.TlsServerName, e.TlsPinSha256, e.TlsCaPem),
+		Credential: bmcCredentialDTO{ID: cred.SecretID.String(), Label: cred.Label, Username: cred.Username, Version: cred.CurrentVersion, LastValidatedAt: cred.LastValidatedAt, LastResult: cred.LastResult}}
 	if e.LastJobID != nil {
 		j, err := q.GetBmcJob(r.Context(), *e.LastJobID)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -273,21 +274,6 @@ func checkScope(r *http.Request, q *store.Queries, site uuid.UUID, host netip.Ad
 	}
 }
 
-// sealCredential encrypts the password for the collector only (ADR-0004).
-func (a *api) sealCredential(r *http.Request, q *store.Queries, id uuid.UUID, version int32, password string) error {
-	if a.d.BMCSealer == nil {
-		return errors.New("BMC sealing key not configured")
-	}
-	plain := []byte(password)
-	defer clear(plain)
-	env, err := secrets.Seal(a.d.BMCSealer, id, version, secrets.PurposeBMCMonitor, plain)
-	if err != nil {
-		return err
-	}
-	return q.InsertSecretEnvelope(r.Context(), store.InsertSecretEnvelopeParams{ID: env.ID, Version: env.Version, Purpose: string(env.Purpose),
-		Alg: env.Alg, KeyID: env.KeyID, WrappedDek: env.WrappedDEK, Nonce: env.Nonce, Ciphertext: env.Ciphertext})
-}
-
 // enqueueTest queues a test for the endpoint's current version, cancelling
 // any older queued or running job when the target changed.
 func (a *api) enqueueTest(r *http.Request, q *store.Queries, e store.BmcEndpoint, cancelOld bool) (store.BmcJob, bool, error) {
@@ -325,6 +311,9 @@ var bmcConflicts = []dbConflict{
 	{"23505", "bmc_endpoints_host_port_unique", "host_port_in_use", "Another device already uses this BMC address and port."},
 	{"23505", "management_cidrs_unique", "cidr_exists", "This network and port are already approved for the site."},
 	{"23505", "devices_serial_verified_unique", "serial_in_use", "Another device already has this verified serial number. Resolve the duplicate first."},
+	{"23505", "bmc_credentials_label_unique", "label_taken", "Another credential already has this label."},
+	{"23505", "bmc_credentials_device_unique", "endpoint_exists", "This device already has a BMC credential."},
+	{"23505", "bmc_endpoints_credential_unique", "credential_in_use", "Another device already uses this credential."},
 	{"23514", "bmc_endpoints_monitoring_needs_ready", "not_ready", "Monitoring can be enabled only after a successful test and identity check."},
 }
 
@@ -566,8 +555,9 @@ func (a *api) getDeviceBmc(w http.ResponseWriter, r *http.Request) {
 }
 
 type bmcCredentialInput struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
+	Label    *string `json:"label"`
+	Username string  `json:"username"`
+	Password string  `json:"password"`
 }
 
 type createBmcRequest struct {
@@ -575,6 +565,9 @@ type createBmcRequest struct {
 	Port       *int32              `json:"port"`
 	TLS        *bmcTLSInput        `json:"tls"`
 	Credential *bmcCredentialInput `json:"credential"`
+	// CredentialID chooses a stored credential instead; it brings its own
+	// address and TLS trust.
+	CredentialID *string `json:"credential_id"`
 }
 
 func writeTxErr(w http.ResponseWriter, r *http.Request, te *txError) {
@@ -603,36 +596,29 @@ func (a *api) createDeviceBmc(w http.ResponseWriter, r *http.Request) {
 	if !a.needCredManage(w, r, dev.SiteID) {
 		return
 	}
-	host, err := bmc.ParseHost(req.Host)
-	if err != nil {
-		invalid(w, r, "host", "Enter the BMC IP address, for example 192.0.2.11.")
-		return
+	var (
+		credID uuid.UUID
+		in     credentialInput
+	)
+	if req.CredentialID != nil {
+		if req.Host != "" || req.Port != nil || req.TLS != nil || req.Credential != nil {
+			invalid(w, r, "credential_id", "A stored credential already names its address, TLS trust and login.")
+			return
+		}
+		if credID, err = uuid.Parse(*req.CredentialID); err != nil {
+			invalid(w, r, "credential_id", "Must be a UUID.")
+			return
+		}
+	} else {
+		var te *txError
+		if in, te = parseCredential(req.Host, req.Port, req.TLS, req.Credential); te != nil {
+			writeTxErr(w, r, te)
+			return
+		}
 	}
-	port, te := validPort(req.Port)
-	if te != nil {
-		writeTxErr(w, r, te)
-		return
-	}
-	tls, te := parseTLSInput(req.TLS)
-	if te != nil {
-		writeTxErr(w, r, te)
-		return
-	}
-	if req.Credential == nil {
-		req.Credential = &bmcCredentialInput{}
-	}
-	user, te := validUsername(req.Credential.Username)
-	if te != nil {
-		writeTxErr(w, r, te)
-		return
-	}
-	if te := validPassword(req.Credential.Password); te != nil {
-		writeTxErr(w, r, te)
-		return
-	}
-	_, p := authFrom(r.Context())
+	defer clear(in.password)
 	var out bmcEndpointDTO
-	err = a.inTx(r, func(q *store.Queries) error {
+	err = a.inVaultTx(r, func(q *store.Queries, u *vaultUndo) error {
 		d, err := q.GetDeviceShared(r.Context(), devID)
 		if err != nil {
 			return err
@@ -640,32 +626,18 @@ func (a *api) createDeviceBmc(w http.ResponseWriter, r *http.Request) {
 		if d.ArchivedAt != nil {
 			return conflictErr("device_archived", "The device is archived.", nil)
 		}
-		if err := checkScope(r, q, d.SiteID, host, port); err != nil {
-			return err
+		var e store.BmcEndpoint
+		if req.CredentialID != nil {
+			e, err = a.useCredential(r, q, u, d, credID)
+		} else {
+			e, err = a.enrol(r, q, u, d, in)
 		}
-		credID := uuid.New()
-		if err := a.sealCredential(r, q, credID, 1, req.Credential.Password); err != nil {
-			return err
-		}
-		if err := q.InsertBmcCredential(r.Context(), store.InsertBmcCredentialParams{SecretID: credID, Username: user, SiteID: d.SiteID, CreatedBy: &p.UserID}); err != nil {
-			return err
-		}
-		e, err := q.InsertBmcEndpoint(r.Context(), store.InsertBmcEndpointParams{DeviceID: d.ID, SiteID: d.SiteID, Host: host, Port: port,
-			TlsMode: tls.mode, TlsCaPem: tls.caPEM, TlsServerName: tls.serverName, TlsPinSha256: tls.pin, CredentialID: credID, CreatedBy: &p.UserID})
 		if err != nil {
-			return err
-		}
-		if _, _, err := a.enqueueTest(r, q, e, false); err != nil {
-			return err
-		}
-		if err := a.recordAudit(r, q, "bmc.endpoint.created", "bmc_endpoint", e.ID, &d.SiteID,
-			map[string]any{"device_id": d.ID.String(), "host": host.String(), "port": port, "tls_mode": tls.mode, "username": user, "credential_version": 1}); err != nil {
 			return err
 		}
 		out, err = a.endpointView(r, q, e.ID)
 		return err
 	})
-	req.Credential.Password = ""
 	a.finishBMC(w, r, err, http.StatusCreated, func() any { return out })
 }
 
@@ -674,8 +646,8 @@ type updateBmcRequest struct {
 	Host       *string      `json:"host"`
 	Port       *int32       `json:"port"`
 	TLS        *bmcTLSInput `json:"tls"`
-	// Credential is required when the address or port changes: the stored
-	// password is never sent to a place its owner did not name.
+	// Credential is always required: the password is sealed for one address
+	// and one TLS trust, so changing either means entering it again.
 	Credential *bmcCredentialInput `json:"credential"`
 }
 
@@ -688,96 +660,34 @@ func (a *api) updateBmcEndpoint(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	host, port := cur.Host, cur.Port
+	if req.Credential == nil {
+		WriteError(w, r, http.StatusUnprocessableEntity, "credential_required", "Enter the BMC username and password again when its address, port or TLS trust changes.", nil)
+		return
+	}
+	t := targetOf(cur.Host, cur.Port, cur.TlsMode, cur.TlsCaPem, cur.TlsServerName, cur.TlsPinSha256)
 	if req.Host != nil {
 		h, err := bmc.ParseHost(*req.Host)
 		if err != nil {
 			invalid(w, r, "host", "Enter the BMC IP address, for example 192.0.2.11.")
 			return
 		}
-		host = h
+		t.host = h
 	}
 	if req.Port != nil {
 		var te *txError
-		if port, te = validPort(req.Port); te != nil {
+		if t.port, te = validPort(req.Port); te != nil {
 			writeTxErr(w, r, te)
 			return
 		}
 	}
-	tls := tlsSettings{mode: cur.TlsMode, caPEM: cur.TlsCaPem, serverName: cur.TlsServerName, pin: cur.TlsPinSha256}
 	if req.TLS != nil {
 		var te *txError
-		if tls, te = parseTLSInput(req.TLS); te != nil {
+		if t.tls, te = parseTLSInput(req.TLS); te != nil {
 			writeTxErr(w, r, te)
 			return
 		}
 	}
-	if (host != cur.Host || port != cur.Port) && req.Credential == nil {
-		WriteError(w, r, http.StatusUnprocessableEntity, "credential_required", "Enter the BMC username and password again when its address or port changes.", nil)
-		return
-	}
-	var user string
-	if req.Credential != nil {
-		var te *txError
-		if user, te = validUsername(req.Credential.Username); te == nil {
-			te = validPassword(req.Credential.Password)
-		}
-		if te != nil {
-			writeTxErr(w, r, te)
-			return
-		}
-	}
-	var out bmcEndpointDTO
-	err := a.inTx(r, func(q *store.Queries) error {
-		if err := checkScope(r, q, cur.SiteID, host, port); err != nil {
-			return err
-		}
-		e, err := q.ResetBmcEndpoint(r.Context(), store.ResetBmcEndpointParams{ID: cur.ID, Host: host, Port: port, TlsMode: tls.mode,
-			TlsCaPem: tls.caPEM, TlsServerName: tls.serverName, TlsPinSha256: tls.pin, RowVersion: req.RowVersion})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return errStaleRow
-		}
-		if err != nil {
-			return err
-		}
-		if req.Credential != nil {
-			if err := a.rotateCredential(r, q, e, user, req.Credential.Password); err != nil {
-				return err
-			}
-		}
-		if _, _, err := a.enqueueTest(r, q, e, true); err != nil {
-			return err
-		}
-		if err := a.recordAudit(r, q, "bmc.endpoint.updated", "bmc_endpoint", e.ID, &e.SiteID,
-			map[string]any{"host": host.String(), "port": port, "tls_mode": tls.mode, "tls_changed": req.TLS != nil}); err != nil {
-			return err
-		}
-		out, err = a.endpointView(r, q, e.ID)
-		return err
-	})
-	if req.Credential != nil {
-		req.Credential.Password = ""
-	}
-	a.finishBMC(w, r, err, http.StatusOK, func() any { return out })
-}
-
-// rotateCredential stores a new version of an endpoint's credential.
-func (a *api) rotateCredential(r *http.Request, q *store.Queries, e store.BmcEndpoint, user, password string) error {
-	cred, err := q.BumpBmcCredential(r.Context(), store.BumpBmcCredentialParams{SecretID: e.CredentialID, Username: user})
-	if err != nil {
-		return err
-	}
-	if n, err := q.TransitionBmcSecret(r.Context(), store.TransitionBmcSecretParams{ID: e.CredentialID, FromStatus: "active", ToStatus: "superseded"}); err != nil || n != 1 {
-		if err == nil {
-			err = errors.New("active BMC credential envelope missing")
-		}
-		return err
-	}
-	if err := a.sealCredential(r, q, e.CredentialID, cred.CurrentVersion, password); err != nil {
-		return err
-	}
-	return a.recordAudit(r, q, "bmc.credential.replaced", "bmc_endpoint", e.ID, &e.SiteID,
-		map[string]any{"username": user, "credential_version": cred.CurrentVersion})
+	a.resetEndpoint(w, r, cur, req.RowVersion, t, req.Credential.Username, req.Credential.Password, "bmc.endpoint.updated")
 }
 
 type replaceCredentialRequest struct {
@@ -795,36 +705,8 @@ func (a *api) replaceBmcCredential(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	user, te := validUsername(req.Username)
-	if te != nil {
-		writeTxErr(w, r, te)
-		return
-	}
-	if te := validPassword(req.Password); te != nil {
-		writeTxErr(w, r, te)
-		return
-	}
-	var out bmcEndpointDTO
-	err := a.inTx(r, func(q *store.Queries) error {
-		e, err := q.ResetBmcEndpoint(r.Context(), store.ResetBmcEndpointParams{ID: cur.ID, Host: cur.Host, Port: cur.Port, TlsMode: cur.TlsMode,
-			TlsCaPem: cur.TlsCaPem, TlsServerName: cur.TlsServerName, TlsPinSha256: cur.TlsPinSha256, RowVersion: req.RowVersion})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return errStaleRow
-		}
-		if err != nil {
-			return err
-		}
-		if err := a.rotateCredential(r, q, e, user, req.Password); err != nil {
-			return err
-		}
-		if _, _, err := a.enqueueTest(r, q, e, true); err != nil {
-			return err
-		}
-		out, err = a.endpointView(r, q, e.ID)
-		return err
-	})
-	req.Password = ""
-	a.finishBMC(w, r, err, http.StatusOK, func() any { return out })
+	a.resetEndpoint(w, r, cur, req.RowVersion, targetOf(cur.Host, cur.Port, cur.TlsMode, cur.TlsCaPem, cur.TlsServerName, cur.TlsPinSha256),
+		req.Username, req.Password, "")
 }
 
 func (a *api) archiveBmcEndpoint(w http.ResponseWriter, r *http.Request) {
@@ -837,7 +719,7 @@ func (a *api) archiveBmcEndpoint(w http.ResponseWriter, r *http.Request) {
 		invalid(w, r, "row_version", "row_version is required.")
 		return
 	}
-	err = a.inTx(r, func(q *store.Queries) error {
+	err = a.inVaultTx(r, func(q *store.Queries, _ *vaultUndo) error {
 		e, err := q.ArchiveBmcEndpoint(r.Context(), store.ArchiveBmcEndpointParams{ID: cur.ID, RowVersion: int32(ver)})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errStaleRow
@@ -851,10 +733,10 @@ func (a *api) archiveBmcEndpoint(w http.ResponseWriter, r *http.Request) {
 		if err := q.DeletePollSchedules(r.Context(), e.ID); err != nil {
 			return err
 		}
-		if _, err := q.TransitionBmcSecret(r.Context(), store.TransitionBmcSecretParams{ID: e.CredentialID, FromStatus: "active", ToStatus: "revoked"}); err != nil {
+		if err := a.recordAudit(r, q, "bmc.endpoint.archived", "bmc_endpoint", e.ID, &e.SiteID, map[string]any{"host": e.Host.String()}); err != nil {
 			return err
 		}
-		return a.recordAudit(r, q, "bmc.endpoint.archived", "bmc_endpoint", e.ID, &e.SiteID, map[string]any{"host": e.Host.String()})
+		return a.releaseDevice(r, q, e)
 	})
 	if err != nil {
 		a.finishBMC(w, r, err, http.StatusNoContent, nil)

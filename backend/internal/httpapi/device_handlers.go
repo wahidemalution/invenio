@@ -172,6 +172,8 @@ type createDeviceRequest struct {
 	OwnerLabel     *string `json:"owner_label"`
 	MountingNote   *string `json:"mounting_note"`
 	Notes          *string `json:"notes"`
+	// CredentialID registers the device's BMC with a stored credential.
+	CredentialID *string `json:"bmc_credential_id"`
 }
 
 // deviceUniqueConflict maps the device unique indexes to stable 409 codes.
@@ -199,6 +201,16 @@ func (a *api) createDevice(w http.ResponseWriter, r *http.Request) {
 	if !a.canWrite(w, r, siteID) {
 		return
 	}
+	var credID uuid.UUID
+	if req.CredentialID != nil {
+		if credID, err = uuid.Parse(*req.CredentialID); err != nil {
+			invalid(w, r, "bmc_credential_id", "Must be a UUID.")
+			return
+		}
+		if !a.needCredManage(w, r, siteID) {
+			return
+		}
+	}
 	f := inventory.DeviceFields{Name: req.Name, AssetTag: req.AssetTag, SerialNumber: req.SerialNumber, SerialVerified: req.SerialVerified,
 		Lifecycle: inventory.StatusPlanned, OwnerLabel: req.OwnerLabel, MountingNote: req.MountingNote, Notes: req.Notes}
 	if issues := f.Normalize(); len(issues) > 0 {
@@ -206,7 +218,7 @@ func (a *api) createDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out store.DeviceViewRow
-	err = a.inTx(r, func(q *store.Queries) error {
+	err = a.inVaultTx(r, func(q *store.Queries, u *vaultUndo) error {
 		if _, err := q.GetSite(r.Context(), siteID); err != nil {
 			return err
 		}
@@ -227,13 +239,24 @@ func (a *api) createDevice(w http.ResponseWriter, r *http.Request) {
 		if out, err = q.DeviceView(r.Context(), d.ID); err != nil {
 			return err
 		}
-		return a.recordAudit(r, q, "devices.create", "device", d.ID, &siteID,
-			map[string]any{"name": d.Name, "asset_tag": d.AssetTag, "type_id": typ.ID.String(), "interfaces": len(ifaces)})
+		if err := a.recordAudit(r, q, "devices.create", "device", d.ID, &siteID,
+			map[string]any{"name": d.Name, "asset_tag": d.AssetTag, "type_id": typ.ID.String(), "interfaces": len(ifaces)}); err != nil {
+			return err
+		}
+		if req.CredentialID == nil {
+			return nil
+		}
+		dev, err := q.GetDeviceShared(r.Context(), d.ID)
+		if err != nil {
+			return err
+		}
+		_, err = a.useCredential(r, q, u, dev, credID)
+		return err
 	})
 	if deviceUniqueConflict(w, r, err) {
 		return
 	}
-	a.finish(w, r, err, http.StatusCreated, func() any { return toDeviceDTO(out) })
+	a.finishBMC(w, r, err, http.StatusCreated, func() any { return toDeviceDTO(out) })
 }
 
 type updateDeviceRequest struct {

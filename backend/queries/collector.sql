@@ -35,8 +35,10 @@ WHERE e.id = $1 AND e.archived_at IS NULL;
 -- name: CollectorCredential :one
 SELECT * FROM bmc_credentials WHERE secret_id = $1;
 
--- name: CollectorEnvelope :one
-SELECT * FROM secret_envelopes WHERE id = $1 AND version = $2 AND status = 'active';
+-- The vault did not answer: put the job back without using up an attempt.
+-- name: RequeueBmcJob :execrows
+UPDATE bmc_jobs SET status = 'queued', attempts = greatest(attempts - 1, 0), lease_owner = NULL, lease_expires_at = NULL
+WHERE id = $1 AND fence = $2 AND status = 'running';
 
 -- name: CollectorSiteCidrs :many
 SELECT cidr, port FROM management_cidrs WHERE site_id = $1;

@@ -96,7 +96,7 @@ func (q *Queries) ClaimBmcJob(ctx context.Context, arg ClaimBmcJobParams) (BmcJo
 }
 
 const collectorCredential = `-- name: CollectorCredential :one
-SELECT secret_id, purpose, username, current_version, site_id, created_by, created_at, updated_at, last_validated_at, last_result FROM bmc_credentials WHERE secret_id = $1
+SELECT secret_id, purpose, username, current_version, site_id, created_by, created_at, updated_at, last_validated_at, last_result, label, status, device_id, host, port, tls_mode, tls_ca_pem, tls_server_name, tls_pin_sha256, in_vault, retired_at, row_version FROM bmc_credentials WHERE secret_id = $1
 `
 
 func (q *Queries) CollectorCredential(ctx context.Context, secretID uuid.UUID) (BmcCredential, error) {
@@ -113,6 +113,18 @@ func (q *Queries) CollectorCredential(ctx context.Context, secretID uuid.UUID) (
 		&i.UpdatedAt,
 		&i.LastValidatedAt,
 		&i.LastResult,
+		&i.Label,
+		&i.Status,
+		&i.DeviceID,
+		&i.Host,
+		&i.Port,
+		&i.TlsMode,
+		&i.TlsCaPem,
+		&i.TlsServerName,
+		&i.TlsPinSha256,
+		&i.InVault,
+		&i.RetiredAt,
+		&i.RowVersion,
 	)
 	return i, err
 }
@@ -178,34 +190,6 @@ func (q *Queries) CollectorEndpoint(ctx context.Context, id uuid.UUID) (Collecto
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeviceSerial,
-	)
-	return i, err
-}
-
-const collectorEnvelope = `-- name: CollectorEnvelope :one
-SELECT id, version, purpose, alg, key_id, wrapped_dek, nonce, ciphertext, status, created_at, revoked_at FROM secret_envelopes WHERE id = $1 AND version = $2 AND status = 'active'
-`
-
-type CollectorEnvelopeParams struct {
-	ID      uuid.UUID `json:"id"`
-	Version int32     `json:"version"`
-}
-
-func (q *Queries) CollectorEnvelope(ctx context.Context, arg CollectorEnvelopeParams) (SecretEnvelope, error) {
-	row := q.db.QueryRow(ctx, collectorEnvelope, arg.ID, arg.Version)
-	var i SecretEnvelope
-	err := row.Scan(
-		&i.ID,
-		&i.Version,
-		&i.Purpose,
-		&i.Alg,
-		&i.KeyID,
-		&i.WrappedDek,
-		&i.Nonce,
-		&i.Ciphertext,
-		&i.Status,
-		&i.CreatedAt,
-		&i.RevokedAt,
 	)
 	return i, err
 }
@@ -311,4 +295,23 @@ type RecordCredentialResultParams struct {
 func (q *Queries) RecordCredentialResult(ctx context.Context, arg RecordCredentialResultParams) error {
 	_, err := q.db.Exec(ctx, recordCredentialResult, arg.Result, arg.SecretID, arg.Version)
 	return err
+}
+
+const requeueBmcJob = `-- name: RequeueBmcJob :execrows
+UPDATE bmc_jobs SET status = 'queued', attempts = greatest(attempts - 1, 0), lease_owner = NULL, lease_expires_at = NULL
+WHERE id = $1 AND fence = $2 AND status = 'running'
+`
+
+type RequeueBmcJobParams struct {
+	ID    uuid.UUID `json:"id"`
+	Fence int64     `json:"fence"`
+}
+
+// The vault did not answer: put the job back without using up an attempt.
+func (q *Queries) RequeueBmcJob(ctx context.Context, arg RequeueBmcJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, requeueBmcJob, arg.ID, arg.Fence)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

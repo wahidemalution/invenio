@@ -13,7 +13,8 @@ import (
 	"time"
 )
 
-// Serve runs srv until ctx is cancelled, then shuts it down within grace.
+// Serve runs srv until ctx is cancelled, then shuts it down within grace. A
+// server with a TLS configuration, which brings its certificate, speaks TLS only.
 func Serve(ctx context.Context, log *slog.Logger, srv *http.Server, grace time.Duration) error {
 	ln, err := net.Listen("tcp", srv.Addr)
 	if err != nil {
@@ -22,6 +23,10 @@ func Serve(ctx context.Context, log *slog.Logger, srv *http.Server, grace time.D
 	errCh := make(chan error, 1)
 	go func() {
 		log.Info("listening", slog.String("addr", ln.Addr().String()))
+		if srv.TLSConfig != nil {
+			errCh <- srv.ServeTLS(ln, "", "")
+			return
+		}
 		errCh <- srv.Serve(ln)
 	}()
 	select {

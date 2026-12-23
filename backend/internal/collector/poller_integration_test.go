@@ -44,7 +44,7 @@ func (h *harness) poller(mod ...func(*PollOptions)) *Poller {
 	for _, m := range mod {
 		m(&opt)
 	}
-	p := NewPoller(h.col, h.open, slog.New(slog.NewJSONHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug})), opt)
+	p := NewPoller(h.col, h.vault.Collector, slog.New(slog.NewJSONHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug})), opt)
 	h.t.Cleanup(func() { p.Close(context.Background()) })
 	return p
 }
@@ -522,5 +522,40 @@ func TestSnapshotsUpdateAfterMonitoringReenabled(t *testing.T) {
 	after := h.snap(ep, "state")
 	if after.Generation <= before.Generation || !after.ObservedAt.After(*before.ObservedAt) || after.Data["power"] != "off" {
 		t.Fatalf("snapshot frozen after re-enable: before gen=%d after gen=%d power=%v", before.Generation, after.Generation, after.Data["power"])
+	}
+}
+
+// ADR-0018, decision 7: sessions that are open keep working while the vault
+// is down; a new login waits and is not counted as a wrong password.
+func TestPollingWhileTheVaultIsDown(t *testing.T) {
+	h := newHarness(t)
+	s := mock.New(t, "dell-idrac9", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
+	ep := h.monitored(s, "SYNTH9A")
+	p := h.poller()
+	h.pollAll(p)
+	logins, released := s.LoginAttempts(), h.vault.Count(`SELECT count(*) FROM access_log WHERE action = 'release' AND purpose = 'poll'`)
+	if released != 1 {
+		t.Fatalf("%d releases for one session", released)
+	}
+	h.vault.SetDown(true)
+	h.due(ep)
+	h.pollAll(p)
+	if sn := h.snap(ep, "state"); sn.ErrorCode != nil || s.LoginAttempts() != logins {
+		t.Fatalf("open session with the vault down: %+v", sn)
+	}
+	s.ExpireSessions()
+	h.due(ep)
+	h.pollAll(p)
+	sn := h.snap(ep, "state")
+	var paused int
+	must(t, h.admin.QueryRow(h.ctx, `SELECT count(*) FROM poll_schedules WHERE endpoint_id = $1 AND paused_until > now()`, ep).Scan(&paused))
+	if sn.ErrorCode == nil || *sn.ErrorCode != "vault_unavailable" || h.connectivity(ep) != "reachable" || paused != 0 || s.LoginAttempts() != logins {
+		t.Fatalf("new login with the vault down: %+v, %s, %d paused", sn, h.connectivity(ep), paused)
+	}
+	h.vault.SetDown(false)
+	h.due(ep)
+	h.pollAll(p)
+	if sn := h.snap(ep, "state"); sn.ErrorCode != nil {
+		t.Fatalf("after the vault is back: %v", *sn.ErrorCode)
 	}
 }

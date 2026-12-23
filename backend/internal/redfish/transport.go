@@ -168,6 +168,10 @@ func Classify(err error) error {
 	if err == nil {
 		return nil
 	}
+	var se *SourceError
+	if errors.As(err, &se) {
+		return se
+	}
 	var (
 		unknown  x509.UnknownAuthorityError
 		hostname x509.HostnameError

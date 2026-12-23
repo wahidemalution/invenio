@@ -28,6 +28,7 @@ var restoreCounts = map[string]string{
 	"placement_history": `SELECT count(*) FROM placement_history`,
 	"ip_addresses":      `SELECT count(*) FROM ip_addresses`,
 	"bmc_endpoints":     `SELECT count(*) FROM bmc_endpoints`,
+	"bmc_credentials":   `SELECT count(*) FROM bmc_credentials`,
 	"users":             `SELECT count(*) FROM users`,
 	"audit_events":      `SELECT count(*) FROM audit_events`,
 	"energy_days":       `SELECT count(*) FROM energy_daily`,
@@ -35,19 +36,19 @@ var restoreCounts = map[string]string{
 
 // Each query counts rows that must not exist.
 var restoreInvariants = map[string]string{
-	"constraints that are not valid": `SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'public' AND NOT c.convalidated`,
-	"indexes that are not valid":     `SELECT count(*) FROM pg_index WHERE NOT indisvalid`,
-	"credentials without an active secret": `SELECT count(*) FROM bmc_credentials c JOIN bmc_endpoints e ON e.credential_id = c.secret_id AND e.archived_at IS NULL
-		WHERE NOT EXISTS (SELECT 1 FROM secret_envelopes s WHERE s.id = c.secret_id AND s.version = c.current_version AND s.status = 'active')`,
-	"sessions that are still open":      `SELECT count(*) FROM sessions WHERE revoked_at IS NULL AND absolute_expires_at > now()`,
-	"poll leases from before the crash": `SELECT count(*) FROM poll_schedules WHERE lease_owner IS NOT NULL`,
-	"jobs that look as if they run":     `SELECT count(*) FROM bmc_jobs WHERE status = 'running'`,
-	"notifications waiting to be sent":  `SELECT count(*) FROM notify_outbox WHERE status = 'pending'`,
+	"constraints that are not valid":               `SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'public' AND NOT c.convalidated`,
+	"indexes that are not valid":                   `SELECT count(*) FROM pg_index WHERE NOT indisvalid`,
+	"credentials that still need the vault import": `SELECT count(*) FROM bmc_credentials WHERE status = 'in_use' AND NOT in_vault`,
+	"sessions that are still open":                 `SELECT count(*) FROM sessions WHERE revoked_at IS NULL AND absolute_expires_at > now()`,
+	"poll leases from before the crash":            `SELECT count(*) FROM poll_schedules WHERE lease_owner IS NOT NULL`,
+	"jobs that look as if they run":                `SELECT count(*) FROM bmc_jobs WHERE status = 'running'`,
+	"notifications waiting to be sent":             `SELECT count(*) FROM notify_outbox WHERE status = 'pending'`,
 }
 
 // CheckRestore reads a restored database as its owner and opens every active
-// secret with the separately kept keys. It never prints a secret.
-func CheckRestore(ctx context.Context, pool *pgxpool.Pool, bmc, mfa secrets.KeyWrapper) (*RestoreReport, error) {
+// MFA seed with the separately kept key. BMC passwords are in the vault's own
+// backup and are checked by "dcim vault check". It never prints a secret.
+func CheckRestore(ctx context.Context, pool *pgxpool.Pool, mfa secrets.KeyWrapper) (*RestoreReport, error) {
 	rep := &RestoreReport{Rows: map[string]int64{}, Problems: []string{}}
 	var err error
 	if rep.SchemaVersion, err = CurrentSchemaVersion(ctx, pool); err != nil {
@@ -75,7 +76,7 @@ func CheckRestore(ctx context.Context, pool *pgxpool.Pool, bmc, mfa secrets.KeyW
 			rep.Problems = append(rep.Problems, fmt.Sprintf("%d %s", n, name))
 		}
 	}
-	rows, err := pool.Query(ctx, `SELECT id, version, purpose, alg, key_id, wrapped_dek, nonce, ciphertext FROM secret_envelopes WHERE status = 'active'`)
+	rows, err := pool.Query(ctx, `SELECT id, version, purpose, alg, key_id, wrapped_dek, nonce, ciphertext FROM secret_envelopes WHERE status = 'active' AND purpose = 'mfa_totp'`)
 	if err != nil {
 		return nil, err
 	}
@@ -85,11 +86,7 @@ func CheckRestore(ctx context.Context, pool *pgxpool.Pool, bmc, mfa secrets.KeyW
 		if err := rows.Scan(&e.ID, &e.Version, &e.Purpose, &e.Alg, &e.KeyID, &e.WrappedDEK, &e.Nonce, &e.Ciphertext); err != nil {
 			return nil, err
 		}
-		w := bmc
-		if e.Purpose == secrets.PurposeMFATOTP {
-			w = mfa
-		}
-		plain, err := secrets.Open(w, &e)
+		plain, err := secrets.Open(mfa, &e)
 		clear(plain)
 		if err != nil {
 			rep.SecretsFailed++

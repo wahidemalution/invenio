@@ -90,16 +90,28 @@ type BackupRun struct {
 }
 
 type BmcCredential struct {
-	SecretID        uuid.UUID  `json:"secret_id"`
-	Purpose         string     `json:"purpose"`
-	Username        string     `json:"username"`
-	CurrentVersion  int32      `json:"current_version"`
-	SiteID          uuid.UUID  `json:"site_id"`
-	CreatedBy       *uuid.UUID `json:"created_by"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
-	LastValidatedAt *time.Time `json:"last_validated_at"`
-	LastResult      *string    `json:"last_result"`
+	SecretID        uuid.UUID   `json:"secret_id"`
+	Purpose         string      `json:"purpose"`
+	Username        string      `json:"username"`
+	CurrentVersion  int32       `json:"current_version"`
+	SiteID          uuid.UUID   `json:"site_id"`
+	CreatedBy       *uuid.UUID  `json:"created_by"`
+	CreatedAt       time.Time   `json:"created_at"`
+	UpdatedAt       time.Time   `json:"updated_at"`
+	LastValidatedAt *time.Time  `json:"last_validated_at"`
+	LastResult      *string     `json:"last_result"`
+	Label           string      `json:"label"`
+	Status          string      `json:"status"`
+	DeviceID        *uuid.UUID  `json:"device_id"`
+	Host            *netip.Addr `json:"host"`
+	Port            *int32      `json:"port"`
+	TlsMode         *string     `json:"tls_mode"`
+	TlsCaPem        *string     `json:"tls_ca_pem"`
+	TlsServerName   *string     `json:"tls_server_name"`
+	TlsPinSha256    []byte      `json:"tls_pin_sha256"`
+	InVault         bool        `json:"in_vault"`
+	RetiredAt       *time.Time  `json:"retired_at"`
+	RowVersion      int32       `json:"row_version"`
 }
 
 type BmcEndpoint struct {
@@ -723,6 +735,18 @@ type UserRoleGrant struct {
 	SiteID    *uuid.UUID `json:"site_id"`
 	GrantedBy *uuid.UUID `json:"granted_by"`
 	CreatedAt time.Time  `json:"created_at"`
+}
+
+type VaultStatus struct {
+	Singleton       bool       `json:"singleton"`
+	CheckedAt       time.Time  `json:"checked_at"`
+	LastOkAt        *time.Time `json:"last_ok_at"`
+	RefusedLastHour int32      `json:"refused_last_hour"`
+	Differences     int32      `json:"differences"`
+	CertExpiresAt   *time.Time `json:"cert_expires_at"`
+	LastBackupAt    *time.Time `json:"last_backup_at"`
+	BackupFailed    bool       `json:"backup_failed"`
+	InstalledAt     *time.Time `json:"installed_at"`
 }
 
 type Vlan struct {

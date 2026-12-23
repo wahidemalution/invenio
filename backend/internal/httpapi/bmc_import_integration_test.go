@@ -117,7 +117,7 @@ func TestPreviewOutcomesAndNoSecretReturned(t *testing.T) {
 	if strings.Contains(dump, pw) || strings.Contains(e.logs.String(), pw) {
 		t.Fatal("password stored in staging rows or logs")
 	}
-	if n := e.count(`SELECT count(*) FROM secret_envelopes WHERE status = 'staged'`); n != 1 {
+	if n := e.vault.Count(`SELECT count(*) FROM credentials WHERE status = 'staged'`); n != 1 {
 		t.Fatalf("%d staged envelopes, want 1 (accepted rows only)", n)
 	}
 	if n := e.count(`SELECT count(*) FROM bmc_endpoints`); n != 0 {
@@ -135,7 +135,7 @@ func TestParseAndUploadLimits(t *testing.T) {
 	many := importHeader + strings.Repeat(l.row("ASSET-001", "server-01", "192.0.2.11", "p"), 5001)
 	expect(t, admin.doImport(map[string]string{"site_id": l.site, "tls_mode": "pin"}, many), 422, "too_many_rows")
 	expect(t, admin.doImport(map[string]string{"site_id": l.site, "tls_mode": "ca"}, importHeader), 422, "invalid_tls")
-	if n := e.count(`SELECT count(*) FROM secret_envelopes WHERE status = 'staged'`); n != 0 {
+	if n := e.vault.Count(`SELECT count(*) FROM credentials WHERE status = 'staged'`); n != 0 {
 		t.Fatal("rejected upload left staged envelopes")
 	}
 }
@@ -162,7 +162,7 @@ func TestPartialCommitAndReimportNoDuplicate(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM bmc_jobs WHERE status = 'queued'`); n != 2 {
 		t.Fatalf("%d queued tests, want 2", n)
 	}
-	if n := e.count(`SELECT count(*) FROM secret_envelopes WHERE status = 'active' AND purpose = 'bmc_monitor'`); n != 2 {
+	if n := e.vault.Count(`SELECT count(*) FROM credentials WHERE status = 'in_use'`); n != 2 {
 		t.Fatalf("%d active envelopes, want 2", n)
 	}
 	expect(t, admin.do("POST", "/bmc/imports/"+batch+"/commit", nil), 409, "import_not_open")
@@ -178,7 +178,7 @@ func TestPartialCommitAndReimportNoDuplicate(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM bmc_endpoints WHERE archived_at IS NULL`); n != 2 {
 		t.Fatalf("reimport created endpoints: %d", n)
 	}
-	if n := e.count(`SELECT count(*) FROM secret_envelopes WHERE status = 'staged'`); n != 0 {
+	if n := e.vault.Count(`SELECT count(*) FROM credentials WHERE status = 'staged'`); n != 0 {
 		t.Fatalf("%d staged envelopes left", n)
 	}
 	// A different IP for an enrolled device is not silently re-pointed.
@@ -197,8 +197,8 @@ func TestCancelAndExpiryRevokeStaged(t *testing.T) {
 	expect(t, r, 201, "")
 	b1 := str(t, r, "batch_id")
 	expect(t, admin.do("DELETE", "/bmc/imports/"+b1, nil), 204, "")
-	if n := e.count(`SELECT count(*) FROM secret_envelopes WHERE status = 'revoked'`); n != 1 {
-		t.Fatalf("cancel: %d revoked", n)
+	if n := e.vault.Count(`SELECT count(*) FROM credentials`); n != 0 {
+		t.Fatalf("cancel: %d staged credentials left", n)
 	}
 	expect(t, admin.do("POST", "/bmc/imports/"+b1+"/commit", nil), 409, "import_not_open")
 
@@ -208,7 +208,17 @@ func TestCancelAndExpiryRevokeStaged(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect(t, admin.do("POST", "/bmc/imports/"+b2+"/commit", nil), 409, "import_expired")
-	if n := e.count(`SELECT count(*) FROM secret_envelopes WHERE status = 'staged'`); n != 0 {
+	// The vault drops staged credentials by itself when their hour is over.
+	expireStaged := func() {
+		if _, err := e.vault.Owner.Exec(context.Background(), `UPDATE credentials SET expires_at = now() - interval '1 second' WHERE status = 'staged'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.vault.Discard(context.Background(), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expireStaged()
+	if n := e.vault.Count(`SELECT count(*) FROM credentials WHERE status = 'staged'`); n != 0 {
 		t.Fatal("expired batch left staged envelopes")
 	}
 	// The background sweep handles batches nobody touches again.
@@ -220,10 +230,11 @@ func TestCancelAndExpiryRevokeStaged(t *testing.T) {
 	if n, err := SweepExpiredBMCImports(context.Background(), e.api); err != nil || n != 1 {
 		t.Fatalf("sweep: n=%d err=%v", n, err)
 	}
+	expireStaged()
 	if n := e.count(`SELECT count(*) FROM bmc_import_batches WHERE status = 'expired'`); n != 2 {
 		t.Fatalf("%d expired batches", n)
 	}
-	if n := e.count(`SELECT count(*) FROM secret_envelopes WHERE status = 'staged'`); n != 0 {
+	if n := e.vault.Count(`SELECT count(*) FROM credentials WHERE status = 'staged'`); n != 0 {
 		t.Fatal("sweep left staged envelopes")
 	}
 }

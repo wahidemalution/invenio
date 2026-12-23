@@ -7,6 +7,7 @@ package vault
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"net/netip"
 	"time"
@@ -98,6 +99,9 @@ func Binding(t Target, username string) []byte {
 	return h.Sum(nil)
 }
 
+// BindingHex is Binding in the form Meta carries it.
+func BindingHex(t Target, username string) string { return hex.EncodeToString(Binding(t, username)) }
+
 // Equal reports whether two targets lead to the same place with the same
 // trust.
 func (t Target) Equal(o Target) bool {
@@ -145,6 +149,9 @@ type Meta struct {
 	Version         int32      `json:"version"`
 	DeviceID        *uuid.UUID `json:"device_id"`
 	FirstReleasedAt *time.Time `json:"first_released_at"`
+	// Binding is the hash of address, trust and username. It lets the
+	// application notice that its own copy differs; it opens nothing.
+	Binding string `json:"binding"`
 }
 
 type Activation struct {

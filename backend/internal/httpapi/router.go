@@ -14,6 +14,7 @@ import (
 	"invenio/backend/internal/auth"
 	"invenio/backend/internal/inventory"
 	"invenio/backend/internal/secrets"
+	"invenio/backend/internal/vault"
 	"invenio/backend/internal/version"
 )
 
@@ -37,9 +38,10 @@ type Deps struct {
 	Pool           *pgxpool.Pool
 	AllowedOrigins []string
 	TrustedProxies []netip.Prefix
-	// BMCSealer encrypts BMC credentials with the public key only; the API
-	// can never decrypt them (ADR-0004).
-	BMCSealer secrets.KeyWrapper
+	// VaultKey seals BMC passwords for the credential vault with its public
+	// key; the API can never open them (ADR-0018).
+	VaultKey secrets.KeyWrapper
+	Vault    *vault.Client
 	// Shutdown ends open event streams when the process stops; nil: never.
 	Shutdown context.Context
 }
@@ -210,6 +212,14 @@ func (a *api) mount(r chi.Router) {
 			r.Get("/bmc/management-cidrs", a.listManagementCidrs)
 			r.Post("/bmc/management-cidrs", a.createManagementCidr)
 			r.Delete("/bmc/management-cidrs/{cidrID}", a.deleteManagementCidr)
+			r.Get("/bmc/vault", a.getVault)
+			r.Get("/bmc/credentials", a.listCredentials)
+			r.Post("/bmc/credentials", a.createCredential)
+			r.Get("/bmc/credentials/{credentialID}", a.getCredential)
+			r.Patch("/bmc/credentials/{credentialID}", a.renameCredential)
+			r.Put("/bmc/credentials/{credentialID}/secret", a.replaceCredential)
+			r.Post("/bmc/credentials/{credentialID}/retire", a.retireCredential)
+			r.Get("/bmc/credentials/{credentialID}/access", a.credentialAccess)
 			r.Get("/bmc/endpoints", a.listBmcEndpoints)
 			r.Get("/bmc/endpoints/{endpointID}", a.getBmcEndpoint)
 			r.Patch("/bmc/endpoints/{endpointID}", a.updateBmcEndpoint)

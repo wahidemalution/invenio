@@ -27,7 +27,7 @@ func (h *harness) activeRule(rule string) *alertRow {
 // platform resets the status tables and returns an evaluator.
 func (h *harness) platform() *AlertEvaluator {
 	e := h.evaluator()
-	h.sql(`TRUNCATE backup_runs, storage_status, notify_channels, notify_outbox`)
+	h.sql(`TRUNCATE backup_runs, storage_status, notify_channels, notify_outbox, vault_status`)
 	h.sql(`UPDATE schema_identity SET created_at = now()`)
 	h.collectorAlive()
 	must(h.t, store.New(e.pool).EnsurePartitions(h.ctx, 3))
@@ -119,6 +119,47 @@ func TestStorageAlertNeedsFreshMeasurement(t *testing.T) {
 	if a := h.activeRule("storage_low"); a != nil {
 		t.Fatalf("40%% free: %+v", a)
 	}
+}
+
+// ADR-0018: the worker judges what the API learned from the vault.
+func TestVaultAlerts(t *testing.T) {
+	h := newHarness(t)
+	e := h.platform()
+	set := func(checked, ok, cert, backup string, refused, diff int) {
+		t.Helper()
+		h.sql(`DELETE FROM vault_status`)
+		h.sql(`INSERT INTO vault_status (singleton, checked_at, last_ok_at, cert_expires_at, last_backup_at, refused_last_hour, differences, installed_at)
+			VALUES (true, now() - $1::interval, now() - $2::interval, now() + $3::interval, now() - $4::interval, $5, $6, now() - interval '9 days')`,
+			checked, ok, cert, backup, refused, diff)
+		h.eval(e)
+		h.eval(e)
+	}
+	want := func(name string, sev map[string]string) {
+		t.Helper()
+		for _, rule := range []string{"vault_unavailable", "vault_mismatch", "vault_refused", "vault_certificate", "backup_overdue"} {
+			got := ""
+			if a := h.activeRule(rule); a != nil {
+				got = a.Severity
+			}
+			if got != sev[rule] {
+				t.Errorf("%s: %s is %q, want %q", name, rule, got, sev[rule])
+			}
+		}
+	}
+	h.eval(e)
+	want("no vault status yet", nil)
+	set("0", "0", "300 days", "1 hour", 0, 0)
+	want("healthy", nil)
+	set("0", "0", "20 days", "3 days", 2, 1)
+	want("everything", map[string]string{"vault_mismatch": "critical", "vault_refused": "warning", "vault_certificate": "warning", "backup_overdue": "critical"})
+	// The vault stops: the other conditions are not known any more and stay.
+	set("0", "10 minutes", "300 days", "1 hour", 0, 0)
+	want("down", map[string]string{"vault_unavailable": "critical", "vault_mismatch": "critical", "vault_refused": "warning", "vault_certificate": "warning", "backup_overdue": "critical"})
+	set("0", "0", "300 days", "1 hour", 0, 0)
+	want("back", nil)
+	// The API itself is down: no conclusion about the vault.
+	set("1 hour", "2 hours", "300 days", "1 hour", 0, 0)
+	want("nobody checked", nil)
 }
 
 type fakeChannel struct {

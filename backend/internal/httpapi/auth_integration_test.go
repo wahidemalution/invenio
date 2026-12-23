@@ -27,6 +27,7 @@ import (
 	"invenio/backend/internal/auth"
 	"invenio/backend/internal/secrets"
 	"invenio/backend/internal/store"
+	"invenio/backend/internal/vault/vaulttest"
 )
 
 const testOrigin = "https://dcim.test"
@@ -69,10 +70,9 @@ type env struct {
 	admin *pgxpool.Pool // migrator: owner, used for setup and inspection only
 	api   *pgxpool.Pool
 	logs  *syncBuffer
-	// bmcPrivPEM is the collector's key for envelopes the API sealed.
-	bmcPrivPEM []byte
-	now        time.Time
-	mu         sync.Mutex
+	vault *vaulttest.Vault
+	now   time.Time
+	mu    sync.Mutex
 }
 
 func (e *env) clock() time.Time {
@@ -120,19 +120,7 @@ func setup(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	privPEM, pubPEM, err := secrets.GenerateX25519PEM()
-	if err != nil {
-		t.Fatal(err)
-	}
-	pub, err := secrets.ParseX25519PublicPEM(pubPEM)
-	if err != nil {
-		t.Fatal(err)
-	}
-	bmcSeal, err := secrets.NewHPKEWrapper(pub, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	e := &env{t: t, admin: admin, api: api, logs: &syncBuffer{}, now: time.Now().UTC().Truncate(time.Second), bmcPrivPEM: privPEM}
+	e := &env{t: t, admin: admin, api: api, logs: &syncBuffer{}, now: time.Now().UTC().Truncate(time.Second), vault: vaulttest.New(t)}
 	e.svc = auth.NewService(api, auth.NewHasher(auth.TestArgon2, 2), mfa, auth.DefaultConfig())
 	e.svc.SetClock(e.clock)
 	h := NewRouter(Deps{
@@ -140,7 +128,8 @@ func setup(t *testing.T) *env {
 		Auth:           e.svc,
 		Pool:           api,
 		AllowedOrigins: []string{testOrigin},
-		BMCSealer:      bmcSeal,
+		VaultKey:       e.vault.Seal,
+		Vault:          e.vault.Client,
 	})
 	e.srv = httptest.NewServer(h)
 	t.Cleanup(e.srv.Close)

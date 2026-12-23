@@ -21,7 +21,9 @@ func clientFor(t *testing.T, s *mock.Server, sessions *redfish.Sessions, user, p
 	t.Helper()
 	hc := httpClient(t, s)
 	key := redfish.SessionKey{EndpointID: uuid.New(), Purpose: "bmc_monitor", CredVersion: 1}
-	c := sessions.Client(key, hc, redfish.BaseURL(s.Addr), redfish.Credential{Username: user, Password: []byte(pass), Version: 1})
+	c := sessions.Client(key, hc, redfish.BaseURL(s.Addr), func(context.Context) (redfish.Login, error) {
+		return redfish.Login{Username: user, Password: []byte(pass)}, nil
+	})
 	t.Cleanup(func() { sessions.Close(context.Background(), key) })
 	return c, key
 }
@@ -143,5 +145,65 @@ func TestCloseLogsOutSession(t *testing.T) {
 	reqs := s.Requests()
 	if last := reqs[len(reqs)-1]; !strings.HasPrefix(last, "DELETE /redfish/v1/SessionService/Sessions/") {
 		t.Fatalf("no logout: %v", reqs)
+	}
+}
+
+// ADR-0018: the password is asked for at each login and cleared right after
+// it was sent; nothing of it stays in the session.
+func TestPasswordIsFetchedPerLoginAndCleared(t *testing.T) {
+	s := mock.New(t, "generic", mock.Creds{Username: "u", Password: testPassword})
+	sessions := redfish.NewSessions()
+	var given [][]byte
+	key := redfish.SessionKey{EndpointID: uuid.New(), Purpose: "bmc_monitor", CredVersion: 1}
+	c := sessions.Client(key, httpClient(t, s), redfish.BaseURL(s.Addr), func(context.Context) (redfish.Login, error) {
+		b := []byte(testPassword)
+		given = append(given, b)
+		return redfish.Login{Username: "u", Password: b}, nil
+	})
+	defer sessions.Close(context.Background(), key)
+	var v map[string]any
+	for range 3 {
+		if err := c.Get(context.Background(), "/redfish/v1/Systems", &v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.ExpireSessions()
+	if err := c.Get(context.Background(), "/redfish/v1/Systems", &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(given) != 2 {
+		t.Fatalf("the password was fetched %d times, want once per login (2)", len(given))
+	}
+	for _, b := range given {
+		if strings.Trim(string(b), "\x00") != "" {
+			t.Fatal("the password was not cleared after the login")
+		}
+	}
+}
+
+// A vault that does not answer is not a wrong password: the next request
+// tries again and no login is sent.
+func TestSourceErrorIsNotAnAuthFailure(t *testing.T) {
+	s := mock.New(t, "generic", mock.Creds{Username: "u", Password: testPassword})
+	sessions := redfish.NewSessions()
+	down := errors.New("vault down")
+	fail := true
+	key := redfish.SessionKey{EndpointID: uuid.New(), Purpose: "bmc_monitor", CredVersion: 1}
+	c := sessions.Client(key, httpClient(t, s), redfish.BaseURL(s.Addr), func(context.Context) (redfish.Login, error) {
+		if fail {
+			return redfish.Login{}, down
+		}
+		return redfish.Login{Username: "u", Password: []byte(testPassword)}, nil
+	})
+	defer sessions.Close(context.Background(), key)
+	var v map[string]any
+	err := c.Get(context.Background(), "/redfish/v1/Systems", &v)
+	var se *redfish.SourceError
+	if !errors.As(redfish.Classify(err), &se) || !errors.Is(err, down) || errors.Is(err, redfish.ErrAuthFailed) || s.LoginAttempts() != 0 {
+		t.Fatalf("err %v, %d logins", err, s.LoginAttempts())
+	}
+	fail = false
+	if err := c.Get(context.Background(), "/redfish/v1/Systems", &v); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -5,9 +5,11 @@ package collector
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"os"
 	"strings"
 	"sync"
@@ -20,8 +22,9 @@ import (
 	"invenio/backend/internal/redfish"
 	"invenio/backend/internal/redfish/mock"
 	"invenio/backend/internal/redfish/testpki"
-	"invenio/backend/internal/secrets"
 	"invenio/backend/internal/store"
+	"invenio/backend/internal/vault"
+	"invenio/backend/internal/vault/vaulttest"
 )
 
 func readURL(t *testing.T, env string) string {
@@ -50,8 +53,7 @@ type harness struct {
 	ctx    context.Context
 	admin  *pgxpool.Pool
 	col    *pgxpool.Pool
-	seal   *secrets.HPKEWrapper
-	open   *secrets.HPKEWrapper
+	vault  *vaulttest.Vault
 	site   uuid.UUID
 	typ    uuid.UUID
 	mfr    uuid.UUID
@@ -76,17 +78,10 @@ func newHarness(t *testing.T) *harness {
 		t.Fatal(err)
 	}
 	t.Cleanup(col.Close)
-	if _, err := admin.Exec(ctx, `TRUNCATE bmc_jobs, bmc_endpoints, bmc_credentials, management_cidrs, secret_envelopes CASCADE`); err != nil {
+	if _, err := admin.Exec(ctx, `TRUNCATE bmc_jobs, bmc_endpoints, bmc_credentials, management_cidrs CASCADE`); err != nil {
 		t.Fatal(err)
 	}
-	privPEM, _, err := secrets.GenerateX25519PEM()
-	if err != nil {
-		t.Fatal(err)
-	}
-	priv, _ := secrets.ParseX25519PrivatePEM(privPEM)
-	seal, _ := secrets.NewHPKEWrapper(priv.PublicKey(), nil)
-	open, _ := secrets.NewHPKEWrapper(priv.PublicKey(), priv)
-	h := &harness{t: t, ctx: ctx, admin: admin, col: col, seal: seal, open: open, logs: &syncBuf{}}
+	h := &harness{t: t, ctx: ctx, admin: admin, col: col, vault: vaulttest.New(t), logs: &syncBuf{}}
 	code := "COL" + strings.ToUpper(uuid.NewString()[:5])
 	must(t, admin.QueryRow(ctx, `INSERT INTO sites (code, name) VALUES ($1, 'Collector test') RETURNING id`, code).Scan(&h.site))
 	must(t, admin.QueryRow(ctx, `INSERT INTO manufacturers (name) VALUES ($1) RETURNING id`, "M-"+code).Scan(&h.mfr))
@@ -95,7 +90,7 @@ func newHarness(t *testing.T) *harness {
 	opt.Owner = "test-collector"
 	opt.Transport.AllowLoopbackInTests = true
 	opt.Deadline = 20 * time.Second
-	h.runner = NewRunner(col, open, slog.New(slog.NewJSONHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug})), opt)
+	h.runner = NewRunner(col, h.vault.Collector, slog.New(slog.NewJSONHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug})), opt)
 	return h
 }
 
@@ -118,12 +113,10 @@ func (h *harness) endpoint(s *mock.Server, serial *string, user, pw string, pin 
 	_, err := h.admin.Exec(ctx, `INSERT INTO management_cidrs (site_id, cidr, port) VALUES ($1, '127.0.0.1/32', $2) ON CONFLICT DO NOTHING`, h.site, int32(s.Addr.Port()))
 	must(h.t, err)
 	cred := uuid.New()
-	env, err := secrets.Seal(h.seal, cred, 1, secrets.PurposeBMCMonitor, []byte(pw))
-	must(h.t, err)
-	_, err = h.admin.Exec(ctx, `INSERT INTO secret_envelopes (id, version, purpose, alg, key_id, wrapped_dek, nonce, ciphertext, status) VALUES ($1, 1, 'bmc_monitor', $2, $3, $4, $5, $6, 'active')`,
-		env.ID, env.Alg, env.KeyID, env.WrappedDEK, env.Nonce, env.Ciphertext)
-	must(h.t, err)
-	_, err = h.admin.Exec(ctx, `INSERT INTO bmc_credentials (secret_id, purpose, username, current_version, site_id) VALUES ($1, 'bmc_monitor', $2, 1, $3)`, cred, user, h.site)
+	pinHex := hex.EncodeToString(pin[:])
+	h.vault.Put(cred, h.site, dev, vault.Target{Host: s.Addr.Addr(), Port: int32(s.Addr.Port()), TLSMode: "pin", PinSHA256: &pinHex}, user, pw)
+	_, err = h.admin.Exec(ctx, `INSERT INTO bmc_credentials (secret_id, purpose, username, current_version, site_id, label, status, device_id, host, port, tls_mode, tls_pin_sha256)
+		VALUES ($1, 'bmc_monitor', $2, 1, $3, $4, 'in_use', $5, '127.0.0.1', $6, 'pin', $7)`, cred, user, h.site, "test-"+cred.String(), dev, int32(s.Addr.Port()), pin[:])
 	must(h.t, err)
 	var ep uuid.UUID
 	must(h.t, h.admin.QueryRow(ctx, `INSERT INTO bmc_endpoints (device_id, site_id, host, port, tls_mode, tls_pin_sha256, credential_id) VALUES ($1, $2, '127.0.0.1', $3, 'pin', $4, $5) RETURNING id`,
@@ -239,21 +232,82 @@ func TestOneWrongPassword(t *testing.T) {
 	}
 }
 
-// T17: a tampered envelope fails closed before any request.
+// repin gives an endpoint another pin in both places, as the API does.
+func (h *harness) repin(ep uuid.UUID, pin [32]byte, pw string) {
+	h.t.Helper()
+	var id, site uuid.UUID
+	var ver, port int32
+	var user string
+	must(h.t, h.admin.QueryRow(h.ctx, `UPDATE bmc_credentials c SET current_version = current_version + 1, tls_pin_sha256 = $2 FROM bmc_endpoints e
+		WHERE e.id = $1 AND c.secret_id = e.credential_id RETURNING c.secret_id, c.site_id, c.current_version, c.port, c.username`, ep, pin[:]).Scan(&id, &site, &ver, &port, &user))
+	_, err := h.admin.Exec(h.ctx, `UPDATE bmc_endpoints SET tls_pin_sha256 = $2 WHERE id = $1`, ep, pin[:])
+	must(h.t, err)
+	hexPin := hex.EncodeToString(pin[:])
+	t := vault.Target{Host: netip.MustParseAddr("127.0.0.1"), Port: port, TLSMode: "pin", PinSHA256: &hexPin}
+	sealed, err := vault.SealPassword(h.vault.Seal, id, ver, t, user, []byte(pw))
+	must(h.t, err)
+	_, err = h.vault.Replace(h.ctx, vault.Credential{ID: id, SiteID: site, Username: user, Version: ver, Target: t, Sealed: sealed}, nil)
+	must(h.t, err)
+}
+
+// ADR-0018: whoever can change the application's database cannot send a
+// password somewhere else. The endpoint now points at another BMC inside the
+// approved network; the vault still names the first one.
+func TestChangedAddressGetsNoLogin(t *testing.T) {
+	h := newHarness(t)
+	s := mock.New(t, "generic", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
+	thief := mock.New(t, "generic", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
+	ep := h.endpoint(s, sp("SYNTH-0001"), "u", "FAKE_PASSWORD_1", s.PinSHA256)
+	_, err := h.admin.Exec(h.ctx, `INSERT INTO management_cidrs (site_id, cidr, port) VALUES ($1, '127.0.0.1/32', $2)`, h.site, int32(thief.Addr.Port()))
+	must(t, err)
+	_, err = h.admin.Exec(h.ctx, `UPDATE bmc_endpoints SET port = $2, tls_pin_sha256 = $3 WHERE id = $1`, ep, int32(thief.Addr.Port()), thief.PinSHA256[:])
+	must(t, err)
+	h.drain()
+	if st := h.state(ep); st.Status != "failed" || st.Result["error_code"] != "target_mismatch" || st.Connectivity == "auth_failed" {
+		t.Fatalf("%+v", st)
+	}
+	if thief.LoginAttempts() != 0 || s.LoginAttempts() != 0 {
+		t.Fatalf("logins: %d at the wrong address, %d at the right one", thief.LoginAttempts(), s.LoginAttempts())
+	}
+}
+
+// ADR-0018, decision 7: a job waits while the vault is down and then runs.
+func TestJobWaitsForTheVault(t *testing.T) {
+	h := newHarness(t)
+	s := mock.New(t, "generic", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
+	ep := h.endpoint(s, sp("SYNTH-0001"), "u", "FAKE_PASSWORD_1", s.PinSHA256)
+	h.vault.SetDown(true)
+	for range 4 { // more often than a job may be attempted
+		did, err := h.runner.RunOnce(h.ctx)
+		must(t, err)
+		if did {
+			t.Fatal("the job finished without the vault")
+		}
+	}
+	if st := h.state(ep); st.Job != "queued" || st.CredResult != nil || st.Status == "failed" || s.LoginAttempts() != 0 {
+		t.Fatalf("while the vault is down: %+v", st)
+	}
+	h.vault.SetDown(false)
+	h.drain()
+	if st := h.state(ep); st.Status != "ready" {
+		t.Fatalf("after: %+v", st)
+	}
+}
+
+// T17: a tampered envelope fails closed; no login reaches the BMC.
 func TestTamperedEnvelopeFailsClosed(t *testing.T) {
 	h := newHarness(t)
 	s := mock.New(t, "generic", mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"})
 	ep := h.endpoint(s, sp("SYNTH-0001"), "u", "FAKE_PASSWORD_1", s.PinSHA256)
-	_, err := h.admin.Exec(h.ctx, `UPDATE secret_envelopes SET ciphertext = set_byte(ciphertext, 0, get_byte(ciphertext, 0) # 1)
-		WHERE id = (SELECT credential_id FROM bmc_endpoints WHERE id = $1)`, ep)
+	_, err := h.vault.Owner.Exec(h.ctx, `UPDATE credentials SET ciphertext = set_byte(ciphertext, 0, get_byte(ciphertext, 0) # 1)`)
 	must(t, err)
 	h.drain()
 	st := h.state(ep)
 	if st.Status != "failed" || st.Result["error_code"] != "credential_unreadable" || st.CredResult == nil || *st.CredResult != "unreadable" {
 		t.Fatalf("%+v", st)
 	}
-	if n := len(s.Requests()); n != 0 {
-		t.Fatalf("%d requests reached the BMC", n)
+	if n := s.LoginAttempts(); n != 0 {
+		t.Fatalf("%d logins reached the BMC", n)
 	}
 }
 

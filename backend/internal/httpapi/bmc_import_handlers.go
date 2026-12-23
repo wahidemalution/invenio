@@ -19,14 +19,15 @@ import (
 
 	"invenio/backend/internal/bmc"
 	"invenio/backend/internal/redfish"
-	"invenio/backend/internal/secrets"
 	"invenio/backend/internal/store"
+	"invenio/backend/internal/vault"
 )
 
 // Bulk BMC CSV import (ADR-0007 rule 9). The file is read into memory only,
-// each accepted password is sealed at once into a staged envelope, and the
-// staging rows keep only the envelope id. Commit activates the envelopes of
-// accepted rows; cancel or expiry (one hour) revokes them.
+// each accepted password is sealed at once and staged in the credential
+// vault, and the staging rows keep only its id. Commit activates the staged
+// credentials of accepted rows; cancel deletes them, and the vault drops what
+// is left after an hour.
 
 const (
 	maxBMCImportBytes = 10 << 20
@@ -77,8 +78,8 @@ func (a *api) importView(r *http.Request, q *store.Queries, b store.BmcImportBat
 	return out, nil
 }
 
-// SweepExpiredBMCImports expires preview batches past their deadline and
-// revokes their staged envelopes. The API process runs it every minute and
+// SweepExpiredBMCImports expires preview batches past their deadline. The
+// vault drops their staged credentials by itself. The API process runs it every minute and
 // before touching a batch.
 func SweepExpiredBMCImports(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 	n := 0
@@ -89,9 +90,6 @@ func SweepExpiredBMCImports(ctx context.Context, pool *pgxpool.Pool) (int, error
 			return err
 		}
 		for _, id := range ids {
-			if err := revokeStaged(ctx, q, id); err != nil {
-				return err
-			}
 			if err := q.FinishBmcImportBatch(ctx, store.FinishBmcImportBatchParams{ID: id, Status: "expired"}); err != nil {
 				return err
 			}
@@ -100,22 +98,6 @@ func SweepExpiredBMCImports(ctx context.Context, pool *pgxpool.Pool) (int, error
 		return nil
 	})
 	return n, err
-}
-
-func revokeStaged(ctx context.Context, q *store.Queries, batch uuid.UUID) error {
-	ids, err := q.StagedSecretsOfBatch(ctx, batch)
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if id == nil {
-			continue
-		}
-		if _, err := q.TransitionBmcSecret(ctx, store.TransitionBmcSecretParams{ID: *id, FromStatus: "staged", ToStatus: "revoked"}); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // RunBMCImportSweeper calls SweepExpiredBMCImports every interval until ctx ends.
@@ -273,7 +255,7 @@ func (a *api) createBmcImport(w http.ResponseWriter, r *http.Request) {
 	}
 	_, p := authFrom(r.Context())
 	var out bmcImportBatchDTO
-	err := a.inTx(r, func(q *store.Queries) error {
+	err := a.inVaultTx(r, func(q *store.Queries, u *vaultUndo) error {
 		site, err := q.GetSite(r.Context(), f.site)
 		if err != nil {
 			return err
@@ -306,8 +288,15 @@ func (a *api) createBmcImport(w http.ResponseWriter, r *http.Request) {
 		if err := a.recordAudit(r, q, "bmc.import.previewed", "bmc_import_batch", b.ID, &site.ID, map[string]any{"rows": pv.n, "tls_mode": f.tlsMode}); err != nil {
 			return err
 		}
-		out, err = a.importView(r, q, b)
-		return err
+		if out, err = a.importView(r, q, b); err != nil {
+			return err
+		}
+		ids := make([]uuid.UUID, len(pv.creds))
+		for i, c := range pv.creds {
+			ids[i] = c.ID
+		}
+		u.add(func(ctx context.Context) error { return a.d.Vault.Discard(ctx, ids) })
+		return a.vaultErr(a.d.Vault.Stage(r.Context(), pv.creds))
 	})
 	a.finishBMC(w, r, err, http.StatusCreated, func() any { return out })
 }
@@ -320,6 +309,7 @@ type previewer struct {
 	siteCode string
 	seen     map[string]int
 	n        int
+	creds    []vault.Credential
 }
 
 func opt(s string) *string {
@@ -468,14 +458,17 @@ func (p *previewer) row(row bmc.Row) error {
 		return reject("invalid", "password_too_long", &host, &port, dev)
 	}
 	secret := uuid.New()
-	env, err := secrets.Seal(p.a.d.BMCSealer, secret, 1, secrets.PurposeBMCMonitor, row.Password)
+	target := bmcTarget{host: host, port: port, tls: tlsSettings{mode: p.batch.TlsMode, caPEM: p.batch.TlsCaPem}}
+	if pin, err := bmc.ParsePin(row.PinSHA256); err == nil {
+		target.tls.pin = pin[:]
+	}
+	username, _ := validUsername(row.Username)
+	sealed, err := vault.SealPassword(p.a.d.VaultKey, secret, 1, target.vault(), username, row.Password)
 	if err != nil {
 		return err
 	}
-	if err := p.q.InsertStagedSecretEnvelope(ctx, store.InsertStagedSecretEnvelopeParams{ID: env.ID, Version: env.Version, Purpose: string(env.Purpose),
-		Alg: env.Alg, KeyID: env.KeyID, WrappedDek: env.WrappedDEK, Nonce: env.Nonce, Ciphertext: env.Ciphertext}); err != nil {
-		return err
-	}
+	p.creds = append(p.creds, vault.Credential{ID: secret, SiteID: p.batch.SiteID, Username: username, Version: 1, Target: target.vault(), Sealed: sealed})
+	row.Username = username
 	return p.insert(row.No, row, "accepted", "", &host, &port, dev, &secret)
 }
 
@@ -536,9 +529,6 @@ func (a *api) cancelBmcImport(w http.ResponseWriter, r *http.Request) {
 		if te := batchState(cur); te != nil {
 			return te
 		}
-		if err := revokeStaged(r.Context(), q, cur.ID); err != nil {
-			return err
-		}
 		if err := q.FinishBmcImportBatch(r.Context(), store.FinishBmcImportBatchParams{ID: cur.ID, Status: "canceled"}); err != nil {
 			return err
 		}
@@ -548,7 +538,26 @@ func (a *api) cancelBmcImport(w http.ResponseWriter, r *http.Request) {
 		a.finishBMC(w, r, err, http.StatusNoContent, nil)
 		return
 	}
+	a.discardStaged(r, b.ID)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// discardStaged deletes what a finished batch left in the vault. If the
+// vault does not answer, it drops them itself when the hour is over.
+func (a *api) discardStaged(r *http.Request, batch uuid.UUID) {
+	refs, err := a.d.Auth.Queries().StagedSecretsOfBatch(r.Context(), batch)
+	if err != nil {
+		return
+	}
+	ids := make([]uuid.UUID, 0, len(refs))
+	for _, id := range refs {
+		if id != nil {
+			ids = append(ids, *id)
+		}
+	}
+	if err := a.d.Vault.Discard(r.Context(), ids); err != nil {
+		a.d.Log.Warn("staged credentials were not discarded; the vault drops them within the hour", slog.String("batch_id", batch.String()))
+	}
 }
 
 // importConflict maps a constraint hit during commit to a row message.
@@ -569,7 +578,8 @@ func (a *api) commitBmcImport(w http.ResponseWriter, r *http.Request) {
 	}
 	_, p := authFrom(r.Context())
 	var out bmcImportBatchDTO
-	err := a.inTxRaw(r, func(tx pgx.Tx) error {
+	var acts []vault.Activation
+	err := a.inVaultTxRaw(r, func(tx pgx.Tx, u *vaultUndo) error {
 		ctx := r.Context()
 		q := store.New(tx)
 		cur, err := q.LockBmcImportBatch(ctx, b.ID)
@@ -588,18 +598,16 @@ func (a *api) commitBmcImport(w http.ResponseWriter, r *http.Request) {
 			if row.Outcome != "accepted" || row.SecretID == nil || row.DeviceID == nil || row.BmcIp == nil || row.BmcPort == nil {
 				continue
 			}
-			code, ep, err := a.commitRow(r, tx, cur, row, p.UserID)
+			code, ep, label, err := a.commitRow(r, tx, cur, row, p.UserID)
 			if err != nil {
 				return err
 			}
 			res := store.SetBmcImportRowResultParams{BatchID: cur.ID, RowNo: row.RowNo, Outcome: "committed", EndpointID: ep}
 			if code != "" {
 				res.Outcome, res.MessageCode = "invalid", &code
-				if _, err := q.TransitionBmcSecret(ctx, store.TransitionBmcSecretParams{ID: *row.SecretID, FromStatus: "staged", ToStatus: "revoked"}); err != nil {
-					return err
-				}
 			} else {
 				committed++
+				acts = append(acts, vault.Activation{ID: *row.SecretID, Label: label, DeviceID: *row.DeviceID})
 			}
 			if err := q.SetBmcImportRowResult(ctx, res); err != nil {
 				return err
@@ -612,20 +620,37 @@ func (a *api) commitBmcImport(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		cur.Status = "committed"
-		out, err = a.importView(r, q, cur)
-		return err
+		if out, err = a.importView(r, q, cur); err != nil {
+			return err
+		}
+		u.add(func(ctx context.Context) error {
+			for _, x := range acts {
+				if err := a.forget(ctx, x.ID, x.DeviceID); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		err = a.d.Vault.Activate(ctx, acts, &p.UserID)
+		if errors.Is(err, vault.ErrNotFound) || errors.Is(err, vault.ErrNotActive) {
+			return conflictErr("import_expired", "This preview expired after one hour. Upload the file again.", nil)
+		}
+		return a.vaultErr(err)
 	})
+	if err == nil {
+		a.discardStaged(r, b.ID)
+	}
 	a.finishBMC(w, r, err, http.StatusOK, func() any { return out })
 }
 
 // commitRow creates one endpoint inside a savepoint. A row that no longer
 // fits (scope removed, device archived, address taken since preview)
 // returns a message code and leaves the other rows alone.
-func (a *api) commitRow(r *http.Request, tx pgx.Tx, b store.BmcImportBatch, row store.BmcImportRow, user uuid.UUID) (string, *uuid.UUID, error) {
+func (a *api) commitRow(r *http.Request, tx pgx.Tx, b store.BmcImportBatch, row store.BmcImportRow, user uuid.UUID) (code string, endpoint *uuid.UUID, label string, err error) {
 	ctx := r.Context()
 	sp, err := tx.Begin(ctx)
 	if err != nil {
-		return "", nil, err
+		return "", nil, "", err
 	}
 	q := store.New(sp)
 	code, id, err := func() (string, *uuid.UUID, error) {
@@ -643,24 +668,14 @@ func (a *api) commitRow(r *http.Request, tx pgx.Tx, b store.BmcImportBatch, row 
 			}
 			return "", nil, err
 		}
-		if n, err := q.TransitionBmcSecret(ctx, store.TransitionBmcSecretParams{ID: *row.SecretID, FromStatus: "staged", ToStatus: "active"}); err != nil || n != 1 {
-			if err == nil {
-				err = errors.New("staged BMC envelope missing")
-			}
+		target := bmcTarget{host: *row.BmcIp, port: *row.BmcPort, tls: tlsSettings{mode: b.TlsMode, caPEM: b.TlsCaPem, pin: row.TlsPinSha256}}
+		if label, err = a.defaultLabel(r, q, d.Name, *row.SecretID); err != nil {
 			return "", nil, err
 		}
-		user := user
-		if err := q.InsertBmcCredential(ctx, store.InsertBmcCredentialParams{SecretID: *row.SecretID, Username: deref(row.Username), SiteID: b.SiteID, CreatedBy: &user}); err != nil {
+		if _, err := q.InsertBmcCredential(ctx, credentialRow(*row.SecretID, label, d.SiteID, &d.ID, deref(row.Username), target, user)); err != nil {
 			return "", nil, err
 		}
-		params := store.InsertBmcEndpointParams{DeviceID: d.ID, SiteID: b.SiteID, Host: *row.BmcIp, Port: *row.BmcPort, TlsMode: b.TlsMode,
-			CredentialID: *row.SecretID, CreatedBy: &user}
-		if b.TlsMode == redfish.TrustCA {
-			params.TlsCaPem = b.TlsCaPem
-		} else {
-			params.TlsPinSha256 = row.TlsPinSha256
-		}
-		e, err := q.InsertBmcEndpoint(ctx, params)
+		e, err := q.InsertBmcEndpoint(ctx, endpointRow(d.ID, d.SiteID, *row.SecretID, target, user))
 		if err != nil {
 			return "", nil, err
 		}
@@ -676,14 +691,14 @@ func (a *api) commitRow(r *http.Request, tx pgx.Tx, b store.BmcImportBatch, row 
 	if err != nil {
 		if c := importConflict(err); c != "" {
 			_ = sp.Rollback(ctx)
-			return c, nil, nil
+			return c, nil, "", nil
 		}
 		_ = sp.Rollback(ctx)
-		return "", nil, err
+		return "", nil, "", err
 	}
 	if code != "" {
 		_ = sp.Rollback(ctx)
-		return code, nil, nil
+		return code, nil, "", nil
 	}
-	return "", id, sp.Commit(ctx)
+	return "", id, label, sp.Commit(ctx)
 }

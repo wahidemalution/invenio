@@ -268,7 +268,8 @@ func first(ls ...*link) *link {
 // fatal errors end discovery: the credential or transport is unusable.
 func fatal(err error) bool {
 	var te *TLSError
-	return errors.Is(err, ErrAuthFailed) || errors.Is(err, ErrUnreachable) || errors.As(err, &te) ||
+	var se *SourceError
+	return errors.As(err, &se) || errors.Is(err, ErrAuthFailed) || errors.Is(err, ErrUnreachable) || errors.As(err, &te) ||
 		errors.Is(err, ErrOutOfScope) || errors.Is(err, ErrForbiddenAddress) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
 }
 

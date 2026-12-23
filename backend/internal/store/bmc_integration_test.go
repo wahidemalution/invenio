@@ -11,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"invenio/backend/internal/secrets"
 	"invenio/backend/internal/store"
 )
 
@@ -39,19 +38,10 @@ func seedBMC(t *testing.T, ctx context.Context, mig, api *pgxpool.Pool) bmcFixtu
 		must(mig.QueryRow(ctx, `INSERT INTO devices (name, type_id, manufacturer_id, site_id) VALUES ($1, $2, $3, $4) RETURNING id`,
 			"srv-"+uuid.NewString()[:8], typ, mfr, f.site).Scan(d))
 	}
-	privPEM, pubPEM, err := secrets.GenerateX25519PEM()
-	must(err)
-	_ = privPEM
-	pub, err := secrets.ParseX25519PublicPEM(pubPEM)
-	must(err)
-	w, err := secrets.NewHPKEWrapper(pub, nil)
-	must(err)
-	for _, c := range []*uuid.UUID{&f.cred, &f.cred2} {
+	for i, c := range []*uuid.UUID{&f.cred, &f.cred2} {
 		*c = uuid.New()
-		e, err := secrets.Seal(w, *c, 1, secrets.PurposeBMCMonitor, []byte("FAKE_PASSWORD_1"))
-		must(err)
-		insert(t, store.New(api), e)
-		_, err = api.Exec(ctx, `INSERT INTO bmc_credentials (secret_id, purpose, username, current_version, site_id) VALUES ($1, 'bmc_monitor', 'dcim-monitor', 1, $2)`, *c, f.site)
+		_, err := api.Exec(ctx, `INSERT INTO bmc_credentials (secret_id, purpose, username, current_version, site_id, label, status, host, port, tls_mode, tls_pin_sha256)
+			VALUES ($1, 'bmc_monitor', 'dcim-monitor', 1, $2, $3, 'available', ('192.0.2.' || $4::int)::inet, 443, 'pin', decode(repeat('ab', 32), 'hex'))`, *c, f.site, "c-"+c.String(), i+1)
 		must(err)
 	}
 	return f
@@ -132,19 +122,31 @@ func TestBMCSchemaConstraints(t *testing.T) {
 		}
 	})
 
-	t.Run("collector cannot read staged envelopes", func(t *testing.T) {
-		privPEM, pubPEM, _ := secrets.GenerateX25519PEM()
-		_ = privPEM
-		pub, _ := secrets.ParseX25519PublicPEM(pubPEM)
-		w, _ := secrets.NewHPKEWrapper(pub, nil)
-		e, _ := secrets.Seal(w, uuid.New(), 1, secrets.PurposeBMCMonitor, []byte("FAKE_PASSWORD_2"))
-		if _, err := api.Exec(ctx, `INSERT INTO secret_envelopes (id, version, purpose, alg, key_id, wrapped_dek, nonce, ciphertext, status)
-			VALUES ($1, 1, 'bmc_monitor', $2, $3, $4, $5, $6, 'staged')`, e.ID, e.Alg, e.KeyID, e.WrappedDEK, e.Nonce, e.Ciphertext); err != nil {
-			t.Fatal(err)
+	// ADR-0018: BMC passwords do not pass through this database any more.
+	t.Run("no role can write or read bmc envelopes", func(t *testing.T) {
+		if _, err := api.Exec(ctx, `INSERT INTO secret_envelopes (id, version, purpose, alg, key_id, wrapped_dek, nonce, ciphertext)
+			VALUES (gen_random_uuid(), 1, 'bmc_monitor', 'x', 'x', 'x', 'x', 'x')`); pgCode(err) != "42501" {
+			t.Fatalf("the API may store a BMC envelope: %v", err)
 		}
 		var n int
-		if err := col.QueryRow(ctx, `SELECT count(*) FROM secret_envelopes WHERE id = $1`, e.ID).Scan(&n); err != nil || n != 0 {
-			t.Fatalf("collector sees staged envelope: n=%d err=%v", n, err)
+		if err := col.QueryRow(ctx, `SELECT count(*) FROM secret_envelopes`).Scan(&n); pgCode(err) != "42501" {
+			t.Fatalf("the collector may read envelopes: %d %v", n, err)
+		}
+	})
+
+	t.Run("credential states", func(t *testing.T) {
+		for name, c := range map[string]struct {
+			sql, code string
+			args      []any
+		}{
+			"in use without a device":  {`UPDATE bmc_credentials SET status = 'in_use' WHERE secret_id = $1`, "23514", []any{f.cred2}},
+			"available with a device":  {`UPDATE bmc_credentials SET device_id = $2 WHERE secret_id = $1`, "23514", []any{f.cred2, f.device2}},
+			"label differs in case":    {`UPDATE bmc_credentials SET label = upper((SELECT label FROM bmc_credentials WHERE secret_id = $2)) WHERE secret_id = $1`, "23505", []any{f.cred2, f.cred}},
+			"available without target": {`UPDATE bmc_credentials SET host = NULL WHERE secret_id = $1`, "23514", []any{f.cred2}},
+		} {
+			if _, err := api.Exec(ctx, c.sql, c.args...); pgCode(err) != c.code {
+				t.Errorf("%s: want %s, got %v", name, c.code, err)
+			}
 		}
 	})
 
@@ -154,37 +156,6 @@ func TestBMCSchemaConstraints(t *testing.T) {
 		}
 		if _, err := col.Exec(ctx, `UPDATE bmc_endpoints SET status = 'failed', connectivity = 'unreachable' WHERE id = $1`, ep); err != nil {
 			t.Fatalf("collector cannot write status: %v", err)
-		}
-	})
-
-	t.Run("api cannot read bmc envelope ciphertext through metadata", func(t *testing.T) {
-		var n int
-		if err := api.QueryRow(ctx, `SELECT count(*) FROM secret_envelopes WHERE id = $1`, f.cred).Scan(&n); err != nil || n != 0 {
-			t.Fatalf("api sees BMC envelope: n=%d err=%v", n, err)
-		}
-		var user string
-		if err := api.QueryRow(ctx, `SELECT username FROM bmc_credentials WHERE secret_id = $1`, f.cred).Scan(&user); err != nil || user != "dcim-monitor" {
-			t.Fatalf("api cannot read credential metadata: %q %v", user, err)
-		}
-	})
-
-	t.Run("status transitions only through the narrow function", func(t *testing.T) {
-		var n int
-		if err := api.QueryRow(ctx, `SELECT bmc_secret_transition($1, 'active', 'superseded')`, f.cred2).Scan(&n); err != nil || n != 1 {
-			t.Fatalf("supersede: n=%d err=%v", n, err)
-		}
-		if _, err := api.Exec(ctx, `SELECT bmc_secret_transition($1, 'superseded', 'active')`, f.cred2); pgCode(err) != "22023" {
-			t.Fatalf("reactivating a superseded envelope: %v", err)
-		}
-		if _, err := col.Exec(ctx, `SELECT bmc_secret_transition($1, 'active', 'revoked')`, f.cred); pgCode(err) != "42501" {
-			t.Fatalf("collector may call the function: %v", err)
-		}
-		kek := make([]byte, 32)
-		mfaW, _ := secrets.NewAESWrapper(kek)
-		mfa, _ := secrets.Seal(mfaW, uuid.New(), 1, secrets.PurposeMFATOTP, []byte("seed"))
-		insert(t, store.New(api), mfa)
-		if err := api.QueryRow(ctx, `SELECT bmc_secret_transition($1, 'active', 'revoked')`, mfa.ID).Scan(&n); err != nil || n != 0 {
-			t.Fatalf("function touched an MFA envelope: n=%d err=%v", n, err)
 		}
 	})
 }

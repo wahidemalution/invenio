@@ -259,3 +259,69 @@ func TestMigrateDeviceStatusKeepsMeaning(t *testing.T) {
 	}
 	exec(`TRUNCATE sites, users, manufacturers CASCADE`)
 }
+
+// ADR-0018, decision 8: the upgrade labels existing credentials after their
+// device, marks them as not imported, and keeps their old envelopes.
+func TestMigrateToVaultKeepsCredentials(t *testing.T) {
+	ctx := context.Background()
+	url := testDatabaseURL(t)
+	if _, err := MigrateUp(ctx, url); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := Open(ctx, url, "t-vault-upgrade")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	exec(`TRUNCATE sites, users, manufacturers, bmc_credentials, secret_envelopes CASCADE`)
+	p, db, err := newProvider(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := p.DownTo(ctx, 22); err != nil {
+		t.Fatalf("down to schema 22: %v", err)
+	}
+	exec(`INSERT INTO sites (code, name) VALUES ('A', 'A'), ('B', 'B')`)
+	exec(`INSERT INTO manufacturers (name) VALUES ('Synth')`)
+	exec(`INSERT INTO device_types (manufacturer_id, model, category, height_u) SELECT id, 'S1', 'server', 1 FROM manufacturers`)
+	// The same name at two sites, and one endpoint that was removed.
+	for i, d := range []struct{ site, name, archived string }{{"A", "db-01", "NULL"}, {"B", "DB-01", "NULL"}, {"A", "old-01", "now()"}} {
+		exec(`WITH d AS (INSERT INTO devices (name, type_id, manufacturer_id, site_id) SELECT $1, t.id, t.manufacturer_id, s.id FROM device_types t, sites s WHERE s.code = $2 RETURNING id, site_id),
+			c AS (INSERT INTO bmc_credentials (secret_id, purpose, username, current_version, site_id) SELECT gen_random_uuid(), 'bmc_monitor', 'u', 4, site_id FROM d RETURNING secret_id),
+			s AS (INSERT INTO secret_envelopes (id, version, purpose, alg, key_id, wrapped_dek, nonce, ciphertext) SELECT secret_id, 4, 'bmc_monitor', 'x', 'x', 'x', 'x', 'x' FROM c)
+			INSERT INTO bmc_endpoints (device_id, site_id, host, port, tls_mode, tls_pin_sha256, credential_id, archived_at)
+			SELECT d.id, d.site_id, ('192.0.2.' || $3::int)::inet, 443, 'pin', decode(repeat('ab', 32), 'hex'), c.secret_id, `+d.archived+` FROM d, c`, d.name, d.site, 11+i)
+	}
+	if _, err := MigrateUp(ctx, url); err != nil {
+		t.Fatalf("migrate up: %v", err)
+	}
+	count := func(sql string) (n int) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, sql).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for name, x := range map[string]struct {
+		sql  string
+		want int
+	}{
+		"in use":     {`SELECT count(*) FROM bmc_credentials c JOIN bmc_endpoints e ON e.credential_id = c.secret_id AND e.device_id = c.device_id AND e.host = c.host WHERE c.status = 'in_use' AND NOT c.in_vault AND c.current_version = 4`, 2},
+		"plain name": {`SELECT count(*) FROM bmc_credentials WHERE lower(label) = 'db-01-idrac'`, 1},
+		"with an id": {`SELECT count(*) FROM bmc_credentials WHERE lower(label) LIKE 'db-01-idrac-%'`, 1},
+		"retired":    {`SELECT count(*) FROM bmc_credentials WHERE label = 'old-01-idrac' AND status = 'retired'`, 1},
+		"envelopes":  {`SELECT count(*) FROM secret_envelopes`, 3},
+	} {
+		if n := count(x.sql); n != x.want {
+			t.Errorf("%s: %d, want %d", name, n, x.want)
+		}
+	}
+	exec(`TRUNCATE sites, users, manufacturers, bmc_credentials, secret_envelopes CASCADE`)
+}

@@ -2,8 +2,10 @@ package vault
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -107,4 +109,39 @@ func Check(ctx context.Context, pool *pgxpool.Pool, keys *Keys) (Report, error) 
 		}
 	}
 	return rep, nil
+}
+
+// Import stores a password that was sealed before the vault existed, as in
+// use by its device, and reads it back. It counts as released: it has been
+// used, so it can never move to another device. Importing again is safe.
+func (s *Service) Import(ctx context.Context, c Credential, device uuid.UUID, password []byte) error {
+	if !validLabel(c.Label) || device == uuid.Nil {
+		return ErrInvalid
+	}
+	if err := s.check(c); err != nil {
+		return err
+	}
+	now := time.Now()
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := insert(ctx, tx, c, StatusInUse, &device, nil, &now); err != nil {
+			return err
+		}
+		return record(ctx, tx, entry{caller: "operator", action: "import", result: "ok", id: c.ID, label: &c.Label, device: &device, version: &c.Version})
+	})
+	if err != nil && !errors.Is(err, ErrExists) {
+		return err
+	}
+	r, err := scan(s.pool.QueryRow(ctx, `SELECT `+columns+` FROM credentials WHERE id = $1`, c.ID))
+	if err != nil {
+		return err
+	}
+	if r.status != StatusInUse || *r.device != device || r.Version != c.Version || !r.Target.Equal(c.Target) || r.Username != c.Username {
+		return ErrExists
+	}
+	got, err := s.keys.open(r.Sealed.envelope(r.ID, r.Version, r.Target, r.Username))
+	defer clear(got)
+	if err != nil || subtle.ConstantTimeCompare(got, password) != 1 {
+		return ErrUnreadable
+	}
+	return nil
 }

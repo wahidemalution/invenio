@@ -1,5 +1,5 @@
 // Package collector runs BMC onboarding jobs (ADR-0007): it claims a test
-// job, decrypts that endpoint's own credential, talks Redfish to exactly the
+// job, asks the vault for that endpoint's own credential, talks Redfish to exactly the
 // enrolled address and records the result. Results of jobs that became
 // stale (endpoint edited, credential replaced, lease lost) are discarded.
 package collector
@@ -20,8 +20,8 @@ import (
 
 	"invenio/backend/internal/bmc"
 	"invenio/backend/internal/redfish"
-	"invenio/backend/internal/secrets"
 	"invenio/backend/internal/store"
+	"invenio/backend/internal/vault"
 )
 
 type Options struct {
@@ -39,14 +39,14 @@ func DefaultOptions() Options {
 }
 
 type Runner struct {
-	pool *pgxpool.Pool
-	keys secrets.KeyWrapper
-	log  *slog.Logger
-	opt  Options
+	pool  *pgxpool.Pool
+	vault Vault
+	log   *slog.Logger
+	opt   Options
 }
 
-func NewRunner(pool *pgxpool.Pool, keys secrets.KeyWrapper, log *slog.Logger, opt Options) *Runner {
-	return &Runner{pool: pool, keys: keys, log: log, opt: opt}
+func NewRunner(pool *pgxpool.Pool, v Vault, log *slog.Logger, opt Options) *Runner {
+	return &Runner{pool: pool, vault: v, log: log, opt: opt}
 }
 
 // Result is stored in bmc_jobs.result and served as BmcTestResult.
@@ -60,6 +60,7 @@ type Result struct {
 }
 
 type outcome struct {
+	requeue        bool
 	jobStatus      string // succeeded, failed or canceled
 	result         Result
 	endpointStatus string // empty: leave the endpoint alone
@@ -128,6 +129,11 @@ func (r *Runner) RunOnce(ctx context.Context) (bool, error) {
 	}
 	log := r.log.With(slog.String("job_id", job.ID.String()), slog.String("endpoint_id", job.EndpointID.String()), slog.Int("attempt", int(job.Attempts)))
 	out := r.execute(ctx, q, job, log)
+	if out.requeue {
+		// The vault is down, which says nothing about this BMC: wait.
+		_, err := q.RequeueBmcJob(ctx, store.RequeueBmcJobParams{ID: job.ID, Fence: job.Fence})
+		return false, err
+	}
 	ok, err := r.finish(ctx, job, out)
 	if pe := (*pgconn.PgError)(nil); errors.As(err, &pe) && (strings.HasPrefix(pe.Code, "22") || strings.HasPrefix(pe.Code, "23")) {
 		// The BMC's answer could not be stored (oversized or malformed
@@ -221,37 +227,7 @@ func (r *Runner) test(ctx context.Context, q *store.Queries, job store.BmcJob, l
 		}
 		return failed("unknown", "out_of_scope")
 	}
-	env, err := q.CollectorEnvelope(ctx, store.CollectorEnvelopeParams{ID: cred.SecretID, Version: cred.CurrentVersion})
-	unreadable := func() outcome {
-		o := failed("unknown", "credential_unreadable")
-		o.credResult = sp("unreadable")
-		return o
-	}
-	if err != nil {
-		log.Warn("bmc credential envelope missing")
-		return unreadable()
-	}
-	password, err := secrets.Open(r.keys, &secrets.Envelope{ID: env.ID, Version: env.Version, Purpose: secrets.Purpose(env.Purpose), Alg: env.Alg,
-		KeyID: env.KeyID, WrappedDEK: env.WrappedDek, Nonce: env.Nonce, Ciphertext: env.Ciphertext})
-	if err != nil {
-		log.Warn("bmc credential could not be decrypted")
-		return unreadable()
-	}
-	defer clear(password)
-
-	trust := redfish.TrustConfig{Mode: e.TlsMode}
-	switch e.TlsMode {
-	case redfish.TrustCA:
-		if e.TlsCaPem != nil {
-			trust.CAPEM = []byte(*e.TlsCaPem)
-		}
-		if e.TlsServerName != nil {
-			trust.ServerName = *e.TlsServerName
-		}
-	case redfish.TrustPin:
-		copy(trust.PinSHA256[:], e.TlsPinSha256)
-	}
-	hc, err := redfish.NewTransport(redfish.Target{Addr: ap, TLS: trust}, scope, r.opt.Transport)
+	hc, err := redfish.NewTransport(redfish.Target{Addr: ap, TLS: trustOf(e)}, scope, r.opt.Transport)
 	if err != nil {
 		return failed("unknown", "invalid_tls")
 	}
@@ -260,15 +236,16 @@ func (r *Runner) test(ctx context.Context, q *store.Queries, job store.BmcJob, l
 	defer cancel()
 	sessions := redfish.NewSessions()
 	key := redfish.SessionKey{EndpointID: e.ID, Purpose: "bmc_monitor", CredVersion: cred.CurrentVersion}
-	pw := make([]byte, len(password))
-	copy(pw, password)
-	client := sessions.Client(key, hc, base, redfish.Credential{Username: cred.Username, Password: pw, Version: cred.CurrentVersion})
+	client := sessions.Client(key, hc, base, loginSource(r.vault, e, cred, vault.PurposeTest))
 	d, derr := redfish.Discover(jctx, client)
 	closeCtx, cc := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	sessions.Close(closeCtx, key)
 	cc()
 	hc.CloseIdleConnections()
 	if derr != nil {
+		if code := sourceCode(derr); code != "" {
+			log.Warn("bmc password was not released", slog.String("reason", code))
+		}
 		return classify(derr)
 	}
 	return judge(e, d)
@@ -287,6 +264,17 @@ func (r *Runner) validate(ap netip.AddrPort, s redfish.Scope) error {
 }
 
 func classify(err error) outcome {
+	switch code := sourceCode(err); code {
+	case "":
+	case "vault_unavailable":
+		return outcome{requeue: true}
+	default:
+		o := failed("unknown", code)
+		if code == "credential_unreadable" {
+			o.credResult = sp("unreadable")
+		}
+		return o
+	}
 	switch c := redfish.Classify(err); {
 	case errors.Is(c, redfish.ErrAuthFailed):
 		o := failed("auth_failed", "auth_failed")

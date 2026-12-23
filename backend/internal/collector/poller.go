@@ -21,8 +21,8 @@ import (
 
 	"invenio/backend/internal/monitoring"
 	"invenio/backend/internal/redfish"
-	"invenio/backend/internal/secrets"
 	"invenio/backend/internal/store"
+	"invenio/backend/internal/vault"
 )
 
 // PollOptions tune the monitoring poller (ADR-0008).
@@ -45,10 +45,10 @@ func DefaultPollOptions() PollOptions {
 // Poller claims due (endpoint, group) schedules and records observations.
 // One HTTP client and Redfish session is kept per endpoint across polls.
 type Poller struct {
-	pool *pgxpool.Pool
-	keys secrets.KeyWrapper
-	log  *slog.Logger
-	opt  PollOptions
+	pool  *pgxpool.Pool
+	vault Vault
+	log   *slog.Logger
+	opt   PollOptions
 
 	mu       sync.Mutex
 	conns    map[uuid.UUID]*pollConn
@@ -64,11 +64,11 @@ type pollConn struct {
 	used     time.Time
 }
 
-func NewPoller(pool *pgxpool.Pool, keys secrets.KeyWrapper, log *slog.Logger, opt PollOptions) *Poller {
+func NewPoller(pool *pgxpool.Pool, v Vault, log *slog.Logger, opt PollOptions) *Poller {
 	if opt.Rand == nil {
 		opt.Rand = rand.Float64
 	}
-	return &Poller{pool: pool, keys: keys, log: log, opt: opt, conns: map[uuid.UUID]*pollConn{}, inflight: map[uuid.UUID]bool{}}
+	return &Poller{pool: pool, vault: v, log: log, opt: opt, conns: map[uuid.UUID]*pollConn{}, inflight: map[uuid.UUID]bool{}}
 }
 
 // Run polls until ctx ends, with Workers concurrent runs, and keeps the
@@ -248,7 +248,7 @@ func (p *Poller) collect(ctx context.Context, q *store.Queries, s store.PollSche
 	if e.SystemUri == nil || *e.SystemUri == "" {
 		return pollResult{errorCode: "no_system", sig: sig}
 	}
-	c, res := p.conn(ctx, q, e, cred, ap, scope, sig, log)
+	c, res := p.conn(ctx, e, cred, ap, scope, sig)
 	if c == nil {
 		return res
 	}
@@ -258,15 +258,18 @@ func (p *Poller) collect(ctx context.Context, q *store.Queries, s store.PollSche
 	if err != nil {
 		out := classifyPoll(err)
 		out.sig = sig
+		if sourceCode(err) != "" {
+			log.Warn("bmc password was not released", slog.String("reason", out.errorCode))
+		}
 		return out
 	}
 	return pollResult{observation: obs, connectivity: "reachable", sig: sig}
 }
 
-// conn returns the cached client for the endpoint, or builds one (opening
-// the credential) when none exists or the target changed.
-func (p *Poller) conn(ctx context.Context, q *store.Queries, e store.CollectorEndpointRow, cred store.BmcCredential, ap netip.AddrPort,
-	scope redfish.Scope, sig string, log *slog.Logger) (*pollConn, pollResult) {
+// conn returns the cached client for the endpoint, or builds one when none
+// exists or the target changed. The password is fetched at login only.
+func (p *Poller) conn(ctx context.Context, e store.CollectorEndpointRow, cred store.BmcCredential, ap netip.AddrPort,
+	scope redfish.Scope, sig string) (*pollConn, pollResult) {
 	p.mu.Lock()
 	c := p.conns[e.ID]
 	p.mu.Unlock()
@@ -277,26 +280,13 @@ func (p *Poller) conn(ctx context.Context, q *store.Queries, e store.CollectorEn
 	if c != nil {
 		p.dropConn(ctx, e.ID)
 	}
-	env, err := q.CollectorEnvelope(ctx, store.CollectorEnvelopeParams{ID: cred.SecretID, Version: cred.CurrentVersion})
-	if err != nil {
-		log.Warn("bmc credential envelope missing")
-		return nil, pollResult{errorCode: "credential_unreadable", sig: sig}
-	}
-	password, err := secrets.Open(p.keys, &secrets.Envelope{ID: env.ID, Version: env.Version, Purpose: secrets.Purpose(env.Purpose), Alg: env.Alg,
-		KeyID: env.KeyID, WrappedDEK: env.WrappedDek, Nonce: env.Nonce, Ciphertext: env.Ciphertext})
-	if err != nil {
-		log.Warn("bmc credential could not be decrypted")
-		return nil, pollResult{errorCode: "credential_unreadable", sig: sig}
-	}
 	hc, err := redfish.NewTransport(redfish.Target{Addr: ap, TLS: trustOf(e)}, scope, p.opt.Transport)
 	if err != nil {
-		clear(password)
 		return nil, pollResult{errorCode: "invalid_tls", sig: sig}
 	}
 	sessions := redfish.NewSessions()
 	key := redfish.SessionKey{EndpointID: e.ID, Purpose: "bmc_monitor", CredVersion: cred.CurrentVersion}
-	// The session owns the password and clears it on Close.
-	client := sessions.Client(key, hc, redfish.BaseURL(ap), redfish.Credential{Username: cred.Username, Password: password, Version: cred.CurrentVersion})
+	client := sessions.Client(key, hc, redfish.BaseURL(ap), loginSource(p.vault, e, cred, vault.PurposePoll))
 	c = &pollConn{sig: sig, hc: hc, sessions: sessions, key: key, client: client, used: time.Now()}
 	p.mu.Lock()
 	p.conns[e.ID] = c
@@ -346,6 +336,10 @@ func validateTarget(opt redfish.TransportOptions, ap netip.AddrPort, s redfish.S
 }
 
 func classifyPoll(err error) pollResult {
+	// Not the BMC's fault: its last known connectivity stays.
+	if code := sourceCode(err); code != "" {
+		return pollResult{errorCode: code}
+	}
 	var te *redfish.TLSError
 	switch c := redfish.Classify(err); {
 	case errors.Is(c, redfish.ErrAuthFailed):

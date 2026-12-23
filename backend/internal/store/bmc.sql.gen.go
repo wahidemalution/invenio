@@ -32,6 +32,53 @@ func (q *Queries) AdoptDeviceSerial(ctx context.Context, arg AdoptDeviceSerialPa
 	return result.RowsAffected(), nil
 }
 
+const allBmcCredentials = `-- name: AllBmcCredentials :many
+SELECT secret_id, purpose, username, current_version, site_id, created_by, created_at, updated_at, last_validated_at, last_result, label, status, device_id, host, port, tls_mode, tls_ca_pem, tls_server_name, tls_pin_sha256, in_vault, retired_at, row_version FROM bmc_credentials WHERE in_vault AND (status <> 'retired' OR retired_at > now() - interval '7 days')
+`
+
+func (q *Queries) AllBmcCredentials(ctx context.Context) ([]BmcCredential, error) {
+	rows, err := q.db.Query(ctx, allBmcCredentials)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BmcCredential
+	for rows.Next() {
+		var i BmcCredential
+		if err := rows.Scan(
+			&i.SecretID,
+			&i.Purpose,
+			&i.Username,
+			&i.CurrentVersion,
+			&i.SiteID,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.LastValidatedAt,
+			&i.LastResult,
+			&i.Label,
+			&i.Status,
+			&i.DeviceID,
+			&i.Host,
+			&i.Port,
+			&i.TlsMode,
+			&i.TlsCaPem,
+			&i.TlsServerName,
+			&i.TlsPinSha256,
+			&i.InVault,
+			&i.RetiredAt,
+			&i.RowVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const archiveBmcEndpoint = `-- name: ArchiveBmcEndpoint :one
 UPDATE bmc_endpoints SET archived_at = now(), monitoring_enabled = false, row_version = row_version + 1, updated_at = now()
 WHERE id = $1 AND row_version = $2 AND archived_at IS NULL RETURNING id, device_id, site_id, host, port, tls_mode, tls_ca_pem, tls_server_name, tls_pin_sha256, credential_id, status, monitoring_enabled, connectivity, identity, capabilities, system_uri, last_job_id, reviewed_job_id, archived_at, row_version, created_by, created_at, updated_at
@@ -73,19 +120,18 @@ func (q *Queries) ArchiveBmcEndpoint(ctx context.Context, arg ArchiveBmcEndpoint
 	return i, err
 }
 
-const bumpBmcCredential = `-- name: BumpBmcCredential :one
-UPDATE bmc_credentials SET username = $2, current_version = current_version + 1, updated_at = now(),
-  last_validated_at = NULL, last_result = NULL
-WHERE secret_id = $1 RETURNING secret_id, purpose, username, current_version, site_id, created_by, created_at, updated_at, last_validated_at, last_result
+const attachBmcCredential = `-- name: AttachBmcCredential :one
+UPDATE bmc_credentials SET status = 'in_use', device_id = $2, row_version = row_version + 1, updated_at = now()
+WHERE secret_id = $1 AND status = 'available' RETURNING secret_id, purpose, username, current_version, site_id, created_by, created_at, updated_at, last_validated_at, last_result, label, status, device_id, host, port, tls_mode, tls_ca_pem, tls_server_name, tls_pin_sha256, in_vault, retired_at, row_version
 `
 
-type BumpBmcCredentialParams struct {
-	SecretID uuid.UUID `json:"secret_id"`
-	Username string    `json:"username"`
+type AttachBmcCredentialParams struct {
+	SecretID uuid.UUID  `json:"secret_id"`
+	DeviceID *uuid.UUID `json:"device_id"`
 }
 
-func (q *Queries) BumpBmcCredential(ctx context.Context, arg BumpBmcCredentialParams) (BmcCredential, error) {
-	row := q.db.QueryRow(ctx, bumpBmcCredential, arg.SecretID, arg.Username)
+func (q *Queries) AttachBmcCredential(ctx context.Context, arg AttachBmcCredentialParams) (BmcCredential, error) {
+	row := q.db.QueryRow(ctx, attachBmcCredential, arg.SecretID, arg.DeviceID)
 	var i BmcCredential
 	err := row.Scan(
 		&i.SecretID,
@@ -98,8 +144,59 @@ func (q *Queries) BumpBmcCredential(ctx context.Context, arg BumpBmcCredentialPa
 		&i.UpdatedAt,
 		&i.LastValidatedAt,
 		&i.LastResult,
+		&i.Label,
+		&i.Status,
+		&i.DeviceID,
+		&i.Host,
+		&i.Port,
+		&i.TlsMode,
+		&i.TlsCaPem,
+		&i.TlsServerName,
+		&i.TlsPinSha256,
+		&i.InVault,
+		&i.RetiredAt,
+		&i.RowVersion,
 	)
 	return i, err
+}
+
+const bmcCredentialLabelUsed = `-- name: BmcCredentialLabelUsed :one
+SELECT EXISTS (SELECT 1 FROM bmc_credentials WHERE lower(label) = lower($1::text) AND status <> 'retired')::boolean
+`
+
+func (q *Queries) BmcCredentialLabelUsed(ctx context.Context, label string) (bool, error) {
+	row := q.db.QueryRow(ctx, bmcCredentialLabelUsed, label)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const bmcTargetDifferences = `-- name: BmcTargetDifferences :many
+SELECT c.secret_id FROM bmc_endpoints e JOIN bmc_credentials c ON c.secret_id = e.credential_id
+WHERE e.archived_at IS NULL AND c.in_vault
+  AND (e.device_id, e.host, e.port, e.tls_mode, e.tls_ca_pem, e.tls_server_name, e.tls_pin_sha256)
+    IS DISTINCT FROM (c.device_id, c.host, c.port, c.tls_mode, c.tls_ca_pem, c.tls_server_name, c.tls_pin_sha256)
+`
+
+// The address an endpoint polls must be the one its credential is sealed for.
+func (q *Queries) BmcTargetDifferences(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, bmcTargetDifferences)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var secret_id uuid.UUID
+		if err := rows.Scan(&secret_id); err != nil {
+			return nil, err
+		}
+		items = append(items, secret_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const cancelActiveBmcJobs = `-- name: CancelActiveBmcJobs :execrows
@@ -114,6 +211,44 @@ func (q *Queries) CancelActiveBmcJobs(ctx context.Context, endpointID uuid.UUID)
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const countBmcCredentials = `-- name: CountBmcCredentials :many
+SELECT status, count(*)::int AS n FROM bmc_credentials c
+WHERE ($1::boolean OR c.site_id = ANY($2::uuid[]))
+  AND ($3::uuid IS NULL OR c.site_id = $3)
+GROUP BY status
+`
+
+type CountBmcCredentialsParams struct {
+	AllSites bool        `json:"all_sites"`
+	SiteIds  []uuid.UUID `json:"site_ids"`
+	SiteID   *uuid.UUID  `json:"site_id"`
+}
+
+type CountBmcCredentialsRow struct {
+	Status string `json:"status"`
+	N      int32  `json:"n"`
+}
+
+func (q *Queries) CountBmcCredentials(ctx context.Context, arg CountBmcCredentialsParams) ([]CountBmcCredentialsRow, error) {
+	rows, err := q.db.Query(ctx, countBmcCredentials, arg.AllSites, arg.SiteIds, arg.SiteID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountBmcCredentialsRow
+	for rows.Next() {
+		var i CountBmcCredentialsRow
+		if err := rows.Scan(&i.Status, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const countDeviceBmcEndpoints = `-- name: CountDeviceBmcEndpoints :one
@@ -193,6 +328,73 @@ func (q *Queries) CreateManagementCidr(ctx context.Context, arg CreateManagement
 		&i.Description,
 		&i.CreatedBy,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const credentialView = `-- name: CredentialView :one
+SELECT c.secret_id, c.purpose, c.username, c.current_version, c.site_id, c.created_by, c.created_at, c.updated_at, c.last_validated_at, c.last_result, c.label, c.status, c.device_id, c.host, c.port, c.tls_mode, c.tls_ca_pem, c.tls_server_name, c.tls_pin_sha256, c.in_vault, c.retired_at, c.row_version, s.code AS site_code, d.name AS device_name, d.serial_number AS device_serial
+FROM bmc_credentials c JOIN sites s ON s.id = c.site_id LEFT JOIN devices d ON d.id = c.device_id
+WHERE c.secret_id = $1
+`
+
+type CredentialViewRow struct {
+	SecretID        uuid.UUID   `json:"secret_id"`
+	Purpose         string      `json:"purpose"`
+	Username        string      `json:"username"`
+	CurrentVersion  int32       `json:"current_version"`
+	SiteID          uuid.UUID   `json:"site_id"`
+	CreatedBy       *uuid.UUID  `json:"created_by"`
+	CreatedAt       time.Time   `json:"created_at"`
+	UpdatedAt       time.Time   `json:"updated_at"`
+	LastValidatedAt *time.Time  `json:"last_validated_at"`
+	LastResult      *string     `json:"last_result"`
+	Label           string      `json:"label"`
+	Status          string      `json:"status"`
+	DeviceID        *uuid.UUID  `json:"device_id"`
+	Host            *netip.Addr `json:"host"`
+	Port            *int32      `json:"port"`
+	TlsMode         *string     `json:"tls_mode"`
+	TlsCaPem        *string     `json:"tls_ca_pem"`
+	TlsServerName   *string     `json:"tls_server_name"`
+	TlsPinSha256    []byte      `json:"tls_pin_sha256"`
+	InVault         bool        `json:"in_vault"`
+	RetiredAt       *time.Time  `json:"retired_at"`
+	RowVersion      int32       `json:"row_version"`
+	SiteCode        string      `json:"site_code"`
+	DeviceName      *string     `json:"device_name"`
+	DeviceSerial    *string     `json:"device_serial"`
+}
+
+func (q *Queries) CredentialView(ctx context.Context, secretID uuid.UUID) (CredentialViewRow, error) {
+	row := q.db.QueryRow(ctx, credentialView, secretID)
+	var i CredentialViewRow
+	err := row.Scan(
+		&i.SecretID,
+		&i.Purpose,
+		&i.Username,
+		&i.CurrentVersion,
+		&i.SiteID,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastValidatedAt,
+		&i.LastResult,
+		&i.Label,
+		&i.Status,
+		&i.DeviceID,
+		&i.Host,
+		&i.Port,
+		&i.TlsMode,
+		&i.TlsCaPem,
+		&i.TlsServerName,
+		&i.TlsPinSha256,
+		&i.InVault,
+		&i.RetiredAt,
+		&i.RowVersion,
+		&i.SiteCode,
+		&i.DeviceName,
+		&i.DeviceSerial,
 	)
 	return i, err
 }
@@ -320,7 +522,7 @@ func (q *Queries) GetActiveBmcJob(ctx context.Context, endpointID uuid.UUID) (Bm
 }
 
 const getBmcCredential = `-- name: GetBmcCredential :one
-SELECT secret_id, purpose, username, current_version, site_id, created_by, created_at, updated_at, last_validated_at, last_result FROM bmc_credentials WHERE secret_id = $1
+SELECT secret_id, purpose, username, current_version, site_id, created_by, created_at, updated_at, last_validated_at, last_result, label, status, device_id, host, port, tls_mode, tls_ca_pem, tls_server_name, tls_pin_sha256, in_vault, retired_at, row_version FROM bmc_credentials WHERE secret_id = $1
 `
 
 func (q *Queries) GetBmcCredential(ctx context.Context, secretID uuid.UUID) (BmcCredential, error) {
@@ -337,6 +539,18 @@ func (q *Queries) GetBmcCredential(ctx context.Context, secretID uuid.UUID) (Bmc
 		&i.UpdatedAt,
 		&i.LastValidatedAt,
 		&i.LastResult,
+		&i.Label,
+		&i.Status,
+		&i.DeviceID,
+		&i.Host,
+		&i.Port,
+		&i.TlsMode,
+		&i.TlsCaPem,
+		&i.TlsServerName,
+		&i.TlsPinSha256,
+		&i.InVault,
+		&i.RetiredAt,
+		&i.RowVersion,
 	)
 	return i, err
 }
@@ -589,28 +803,93 @@ func (q *Queries) GetManagementCidr(ctx context.Context, id uuid.UUID) (GetManag
 	return i, err
 }
 
-const insertBmcCredential = `-- name: InsertBmcCredential :exec
+const getVaultStatus = `-- name: GetVaultStatus :one
+SELECT singleton, checked_at, last_ok_at, refused_last_hour, differences, cert_expires_at, last_backup_at, backup_failed, installed_at FROM vault_status
+`
 
-INSERT INTO bmc_credentials (secret_id, purpose, username, current_version, site_id, created_by)
-VALUES ($1, 'bmc_monitor', $2, 1, $3, $4)
+func (q *Queries) GetVaultStatus(ctx context.Context) (VaultStatus, error) {
+	row := q.db.QueryRow(ctx, getVaultStatus)
+	var i VaultStatus
+	err := row.Scan(
+		&i.Singleton,
+		&i.CheckedAt,
+		&i.LastOkAt,
+		&i.RefusedLastHour,
+		&i.Differences,
+		&i.CertExpiresAt,
+		&i.LastBackupAt,
+		&i.BackupFailed,
+		&i.InstalledAt,
+	)
+	return i, err
+}
+
+const insertBmcCredential = `-- name: InsertBmcCredential :one
+
+INSERT INTO bmc_credentials (secret_id, purpose, username, current_version, site_id, created_by, label, status, device_id,
+  host, port, tls_mode, tls_ca_pem, tls_server_name, tls_pin_sha256)
+VALUES ($1, 'bmc_monitor', $2, 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING secret_id, purpose, username, current_version, site_id, created_by, created_at, updated_at, last_validated_at, last_result, label, status, device_id, host, port, tls_mode, tls_ca_pem, tls_server_name, tls_pin_sha256, in_vault, retired_at, row_version
 `
 
 type InsertBmcCredentialParams struct {
-	SecretID  uuid.UUID  `json:"secret_id"`
-	Username  string     `json:"username"`
-	SiteID    uuid.UUID  `json:"site_id"`
-	CreatedBy *uuid.UUID `json:"created_by"`
+	SecretID      uuid.UUID   `json:"secret_id"`
+	Username      string      `json:"username"`
+	SiteID        uuid.UUID   `json:"site_id"`
+	CreatedBy     *uuid.UUID  `json:"created_by"`
+	Label         string      `json:"label"`
+	Status        string      `json:"status"`
+	DeviceID      *uuid.UUID  `json:"device_id"`
+	Host          *netip.Addr `json:"host"`
+	Port          *int32      `json:"port"`
+	TlsMode       *string     `json:"tls_mode"`
+	TlsCaPem      *string     `json:"tls_ca_pem"`
+	TlsServerName *string     `json:"tls_server_name"`
+	TlsPinSha256  []byte      `json:"tls_pin_sha256"`
 }
 
-// ---- Credentials -----------------------------------------------------------
-func (q *Queries) InsertBmcCredential(ctx context.Context, arg InsertBmcCredentialParams) error {
-	_, err := q.db.Exec(ctx, insertBmcCredential,
+// ---- Credentials (metadata; the password is in the vault, ADR-0018) ---------
+func (q *Queries) InsertBmcCredential(ctx context.Context, arg InsertBmcCredentialParams) (BmcCredential, error) {
+	row := q.db.QueryRow(ctx, insertBmcCredential,
 		arg.SecretID,
 		arg.Username,
 		arg.SiteID,
 		arg.CreatedBy,
+		arg.Label,
+		arg.Status,
+		arg.DeviceID,
+		arg.Host,
+		arg.Port,
+		arg.TlsMode,
+		arg.TlsCaPem,
+		arg.TlsServerName,
+		arg.TlsPinSha256,
 	)
-	return err
+	var i BmcCredential
+	err := row.Scan(
+		&i.SecretID,
+		&i.Purpose,
+		&i.Username,
+		&i.CurrentVersion,
+		&i.SiteID,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastValidatedAt,
+		&i.LastResult,
+		&i.Label,
+		&i.Status,
+		&i.DeviceID,
+		&i.Host,
+		&i.Port,
+		&i.TlsMode,
+		&i.TlsCaPem,
+		&i.TlsServerName,
+		&i.TlsPinSha256,
+		&i.InVault,
+		&i.RetiredAt,
+		&i.RowVersion,
+	)
+	return i, err
 }
 
 const insertBmcEndpoint = `-- name: InsertBmcEndpoint :one
@@ -713,34 +992,111 @@ func (q *Queries) InsertBmcImportRow(ctx context.Context, arg InsertBmcImportRow
 	return err
 }
 
-const insertStagedSecretEnvelope = `-- name: InsertStagedSecretEnvelope :exec
-INSERT INTO secret_envelopes (id, version, purpose, alg, key_id, wrapped_dek, nonce, ciphertext, status)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'staged')
+const listBmcCredentials = `-- name: ListBmcCredentials :many
+SELECT c.secret_id, c.purpose, c.username, c.current_version, c.site_id, c.created_by, c.created_at, c.updated_at, c.last_validated_at, c.last_result, c.label, c.status, c.device_id, c.host, c.port, c.tls_mode, c.tls_ca_pem, c.tls_server_name, c.tls_pin_sha256, c.in_vault, c.retired_at, c.row_version, s.code AS site_code, d.name AS device_name, d.serial_number AS device_serial
+FROM bmc_credentials c JOIN sites s ON s.id = c.site_id LEFT JOIN devices d ON d.id = c.device_id
+WHERE ($1::boolean OR c.site_id = ANY($2::uuid[]))
+  AND ($3::uuid IS NULL OR c.site_id = $3)
+  AND ($4::text IS NULL OR c.status = $4)
+  AND ($5::text IS NULL OR c.label ILIKE '%' || $5 || '%' OR d.name ILIKE '%' || $5 || '%'
+    OR d.serial_number ILIKE '%' || $5 || '%' OR host(c.host) LIKE $5 || '%')
+  AND (lower(c.label), c.secret_id) > ($6::text, $7::uuid)
+ORDER BY lower(c.label), c.secret_id
+LIMIT $8
 `
 
-type InsertStagedSecretEnvelopeParams struct {
-	ID         uuid.UUID `json:"id"`
-	Version    int32     `json:"version"`
-	Purpose    string    `json:"purpose"`
-	Alg        string    `json:"alg"`
-	KeyID      string    `json:"key_id"`
-	WrappedDek []byte    `json:"wrapped_dek"`
-	Nonce      []byte    `json:"nonce"`
-	Ciphertext []byte    `json:"ciphertext"`
+type ListBmcCredentialsParams struct {
+	AllSites  bool        `json:"all_sites"`
+	SiteIds   []uuid.UUID `json:"site_ids"`
+	SiteID    *uuid.UUID  `json:"site_id"`
+	Status    *string     `json:"status"`
+	Q         *string     `json:"q"`
+	AfterKey  string      `json:"after_key"`
+	AfterID   uuid.UUID   `json:"after_id"`
+	PageLimit int32       `json:"page_limit"`
 }
 
-func (q *Queries) InsertStagedSecretEnvelope(ctx context.Context, arg InsertStagedSecretEnvelopeParams) error {
-	_, err := q.db.Exec(ctx, insertStagedSecretEnvelope,
-		arg.ID,
-		arg.Version,
-		arg.Purpose,
-		arg.Alg,
-		arg.KeyID,
-		arg.WrappedDek,
-		arg.Nonce,
-		arg.Ciphertext,
+type ListBmcCredentialsRow struct {
+	SecretID        uuid.UUID   `json:"secret_id"`
+	Purpose         string      `json:"purpose"`
+	Username        string      `json:"username"`
+	CurrentVersion  int32       `json:"current_version"`
+	SiteID          uuid.UUID   `json:"site_id"`
+	CreatedBy       *uuid.UUID  `json:"created_by"`
+	CreatedAt       time.Time   `json:"created_at"`
+	UpdatedAt       time.Time   `json:"updated_at"`
+	LastValidatedAt *time.Time  `json:"last_validated_at"`
+	LastResult      *string     `json:"last_result"`
+	Label           string      `json:"label"`
+	Status          string      `json:"status"`
+	DeviceID        *uuid.UUID  `json:"device_id"`
+	Host            *netip.Addr `json:"host"`
+	Port            *int32      `json:"port"`
+	TlsMode         *string     `json:"tls_mode"`
+	TlsCaPem        *string     `json:"tls_ca_pem"`
+	TlsServerName   *string     `json:"tls_server_name"`
+	TlsPinSha256    []byte      `json:"tls_pin_sha256"`
+	InVault         bool        `json:"in_vault"`
+	RetiredAt       *time.Time  `json:"retired_at"`
+	RowVersion      int32       `json:"row_version"`
+	SiteCode        string      `json:"site_code"`
+	DeviceName      *string     `json:"device_name"`
+	DeviceSerial    *string     `json:"device_serial"`
+}
+
+func (q *Queries) ListBmcCredentials(ctx context.Context, arg ListBmcCredentialsParams) ([]ListBmcCredentialsRow, error) {
+	rows, err := q.db.Query(ctx, listBmcCredentials,
+		arg.AllSites,
+		arg.SiteIds,
+		arg.SiteID,
+		arg.Status,
+		arg.Q,
+		arg.AfterKey,
+		arg.AfterID,
+		arg.PageLimit,
 	)
-	return err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBmcCredentialsRow
+	for rows.Next() {
+		var i ListBmcCredentialsRow
+		if err := rows.Scan(
+			&i.SecretID,
+			&i.Purpose,
+			&i.Username,
+			&i.CurrentVersion,
+			&i.SiteID,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.LastValidatedAt,
+			&i.LastResult,
+			&i.Label,
+			&i.Status,
+			&i.DeviceID,
+			&i.Host,
+			&i.Port,
+			&i.TlsMode,
+			&i.TlsCaPem,
+			&i.TlsServerName,
+			&i.TlsPinSha256,
+			&i.InVault,
+			&i.RetiredAt,
+			&i.RowVersion,
+			&i.SiteCode,
+			&i.DeviceName,
+			&i.DeviceSerial,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listBmcEndpoints = `-- name: ListBmcEndpoints :many
@@ -940,6 +1296,40 @@ func (q *Queries) ListManagementCidrs(ctx context.Context, arg ListManagementCid
 	return items, nil
 }
 
+const lockBmcCredential = `-- name: LockBmcCredential :one
+SELECT secret_id, purpose, username, current_version, site_id, created_by, created_at, updated_at, last_validated_at, last_result, label, status, device_id, host, port, tls_mode, tls_ca_pem, tls_server_name, tls_pin_sha256, in_vault, retired_at, row_version FROM bmc_credentials WHERE secret_id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockBmcCredential(ctx context.Context, secretID uuid.UUID) (BmcCredential, error) {
+	row := q.db.QueryRow(ctx, lockBmcCredential, secretID)
+	var i BmcCredential
+	err := row.Scan(
+		&i.SecretID,
+		&i.Purpose,
+		&i.Username,
+		&i.CurrentVersion,
+		&i.SiteID,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastValidatedAt,
+		&i.LastResult,
+		&i.Label,
+		&i.Status,
+		&i.DeviceID,
+		&i.Host,
+		&i.Port,
+		&i.TlsMode,
+		&i.TlsCaPem,
+		&i.TlsServerName,
+		&i.TlsPinSha256,
+		&i.InVault,
+		&i.RetiredAt,
+		&i.RowVersion,
+	)
+	return i, err
+}
+
 const lockBmcEndpoint = `-- name: LockBmcEndpoint :one
 SELECT id, device_id, site_id, host, port, tls_mode, tls_ca_pem, tls_server_name, tls_pin_sha256, credential_id, status, monitoring_enabled, connectivity, identity, capabilities, system_uri, last_job_id, reviewed_job_id, archived_at, row_version, created_by, created_at, updated_at FROM bmc_endpoints WHERE id = $1 AND archived_at IS NULL FOR UPDATE
 `
@@ -992,6 +1382,101 @@ func (q *Queries) LockBmcImportBatch(ctx context.Context, id uuid.UUID) (BmcImpo
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.FinishedAt,
+	)
+	return i, err
+}
+
+const renameBmcCredential = `-- name: RenameBmcCredential :one
+UPDATE bmc_credentials SET label = $2, row_version = row_version + 1, updated_at = now() WHERE secret_id = $1 RETURNING secret_id, purpose, username, current_version, site_id, created_by, created_at, updated_at, last_validated_at, last_result, label, status, device_id, host, port, tls_mode, tls_ca_pem, tls_server_name, tls_pin_sha256, in_vault, retired_at, row_version
+`
+
+type RenameBmcCredentialParams struct {
+	SecretID uuid.UUID `json:"secret_id"`
+	Label    string    `json:"label"`
+}
+
+func (q *Queries) RenameBmcCredential(ctx context.Context, arg RenameBmcCredentialParams) (BmcCredential, error) {
+	row := q.db.QueryRow(ctx, renameBmcCredential, arg.SecretID, arg.Label)
+	var i BmcCredential
+	err := row.Scan(
+		&i.SecretID,
+		&i.Purpose,
+		&i.Username,
+		&i.CurrentVersion,
+		&i.SiteID,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastValidatedAt,
+		&i.LastResult,
+		&i.Label,
+		&i.Status,
+		&i.DeviceID,
+		&i.Host,
+		&i.Port,
+		&i.TlsMode,
+		&i.TlsCaPem,
+		&i.TlsServerName,
+		&i.TlsPinSha256,
+		&i.InVault,
+		&i.RetiredAt,
+		&i.RowVersion,
+	)
+	return i, err
+}
+
+const replaceBmcCredential = `-- name: ReplaceBmcCredential :one
+UPDATE bmc_credentials SET username = $2, host = $3, port = $4, tls_mode = $5, tls_ca_pem = $6, tls_server_name = $7, tls_pin_sha256 = $8,
+  current_version = current_version + 1, row_version = row_version + 1, updated_at = now(), last_validated_at = NULL, last_result = NULL
+WHERE secret_id = $1 RETURNING secret_id, purpose, username, current_version, site_id, created_by, created_at, updated_at, last_validated_at, last_result, label, status, device_id, host, port, tls_mode, tls_ca_pem, tls_server_name, tls_pin_sha256, in_vault, retired_at, row_version
+`
+
+type ReplaceBmcCredentialParams struct {
+	SecretID      uuid.UUID   `json:"secret_id"`
+	Username      string      `json:"username"`
+	Host          *netip.Addr `json:"host"`
+	Port          *int32      `json:"port"`
+	TlsMode       *string     `json:"tls_mode"`
+	TlsCaPem      *string     `json:"tls_ca_pem"`
+	TlsServerName *string     `json:"tls_server_name"`
+	TlsPinSha256  []byte      `json:"tls_pin_sha256"`
+}
+
+func (q *Queries) ReplaceBmcCredential(ctx context.Context, arg ReplaceBmcCredentialParams) (BmcCredential, error) {
+	row := q.db.QueryRow(ctx, replaceBmcCredential,
+		arg.SecretID,
+		arg.Username,
+		arg.Host,
+		arg.Port,
+		arg.TlsMode,
+		arg.TlsCaPem,
+		arg.TlsServerName,
+		arg.TlsPinSha256,
+	)
+	var i BmcCredential
+	err := row.Scan(
+		&i.SecretID,
+		&i.Purpose,
+		&i.Username,
+		&i.CurrentVersion,
+		&i.SiteID,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastValidatedAt,
+		&i.LastResult,
+		&i.Label,
+		&i.Status,
+		&i.DeviceID,
+		&i.Host,
+		&i.Port,
+		&i.TlsMode,
+		&i.TlsCaPem,
+		&i.TlsServerName,
+		&i.TlsPinSha256,
+		&i.InVault,
+		&i.RetiredAt,
+		&i.RowVersion,
 	)
 	return i, err
 }
@@ -1103,6 +1588,25 @@ func (q *Queries) ResolveBmcReview(ctx context.Context, arg ResolveBmcReviewPara
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const setBmcCredentialStatus = `-- name: SetBmcCredentialStatus :exec
+UPDATE bmc_credentials SET status = $1::text,
+  device_id = CASE WHEN $1::text = 'available' THEN NULL ELSE device_id END,
+  retired_at = CASE WHEN $1::text = 'retired' THEN now() END,
+  row_version = row_version + 1, updated_at = now()
+WHERE secret_id = $2
+`
+
+type SetBmcCredentialStatusParams struct {
+	Status   string    `json:"status"`
+	SecretID uuid.UUID `json:"secret_id"`
+}
+
+// A retired credential keeps its last device for the record.
+func (q *Queries) SetBmcCredentialStatus(ctx context.Context, arg SetBmcCredentialStatusParams) error {
+	_, err := q.db.Exec(ctx, setBmcCredentialStatus, arg.Status, arg.SecretID)
+	return err
 }
 
 const setBmcEndpointLastJob = `-- name: SetBmcEndpointLastJob :exec
@@ -1305,21 +1809,39 @@ func (q *Queries) StagedSecretsOfBatch(ctx context.Context, batchID uuid.UUID) (
 	return items, nil
 }
 
-const transitionBmcSecret = `-- name: TransitionBmcSecret :one
-SELECT bmc_secret_transition($1::uuid, $2::text, $3::text)::int AS changed
+const upsertVaultStatus = `-- name: UpsertVaultStatus :exec
+INSERT INTO vault_status (singleton, checked_at, last_ok_at, refused_last_hour, differences, cert_expires_at, last_backup_at, backup_failed, installed_at)
+VALUES (true, now(), now(), $1, $2, $3, $4, $5, $6)
+ON CONFLICT (singleton) DO UPDATE SET checked_at = now(), last_ok_at = now(), refused_last_hour = $1, differences = $2,
+  cert_expires_at = $3, last_backup_at = $4, backup_failed = $5, installed_at = $6
 `
 
-type TransitionBmcSecretParams struct {
-	ID         uuid.UUID `json:"id"`
-	FromStatus string    `json:"from_status"`
-	ToStatus   string    `json:"to_status"`
+type UpsertVaultStatusParams struct {
+	RefusedLastHour int32      `json:"refused_last_hour"`
+	Differences     int32      `json:"differences"`
+	CertExpiresAt   *time.Time `json:"cert_expires_at"`
+	LastBackupAt    *time.Time `json:"last_backup_at"`
+	BackupFailed    bool       `json:"backup_failed"`
+	InstalledAt     *time.Time `json:"installed_at"`
 }
 
-// BMC envelope status changes go through bmc_secret_transition (migration
-// 00008): RLS hides BMC envelopes from the API role.
-func (q *Queries) TransitionBmcSecret(ctx context.Context, arg TransitionBmcSecretParams) (int32, error) {
-	row := q.db.QueryRow(ctx, transitionBmcSecret, arg.ID, arg.FromStatus, arg.ToStatus)
-	var changed int32
-	err := row.Scan(&changed)
-	return changed, err
+func (q *Queries) UpsertVaultStatus(ctx context.Context, arg UpsertVaultStatusParams) error {
+	_, err := q.db.Exec(ctx, upsertVaultStatus,
+		arg.RefusedLastHour,
+		arg.Differences,
+		arg.CertExpiresAt,
+		arg.LastBackupAt,
+		arg.BackupFailed,
+		arg.InstalledAt,
+	)
+	return err
+}
+
+const vaultUnreachable = `-- name: VaultUnreachable :exec
+INSERT INTO vault_status (singleton, checked_at) VALUES (true, now()) ON CONFLICT (singleton) DO UPDATE SET checked_at = now()
+`
+
+func (q *Queries) VaultUnreachable(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, vaultUnreachable)
+	return err
 }
