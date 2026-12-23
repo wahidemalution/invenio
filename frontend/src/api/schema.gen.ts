@@ -1514,7 +1514,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Hardware events across the sites the caller may monitor, newest first. */
+        /**
+         * Hardware events across the sites the caller may monitor.
+         * @description Without `page`: newest arrival first, with a cursor; only `severity` and
+         *     `site_id` filter. With `page`: numbered pages with `total` and `counts`,
+         *     and every parameter below applies. An unknown event time sorts last and
+         *     never falls inside a range of event times.
+         */
         get: operations["listMonitoringEvents"];
         put?: never;
         post?: never;
@@ -3787,6 +3793,15 @@ export interface components {
         HardwareEventPage: {
             items: components["schemas"]["HardwareEvent"][];
             next_cursor: string | null;
+            /** @description Only with `page`: rows that match every filter. */
+            total?: number;
+            /** @description Only with `page`: events per severity under every filter except severity. */
+            counts?: {
+                critical: number;
+                warning: number;
+                ok: number;
+                unknown: number;
+            };
         };
         PowerTransition: {
             /** Format: uuid */
@@ -6716,8 +6731,22 @@ export interface operations {
                 limit?: components["parameters"]["Limit"];
                 /** @description Opaque value from `next_cursor` of the previous page. */
                 cursor?: components["parameters"]["Cursor"];
+                /** @description Numbered page of `limit` rows, instead of a cursor. A page after the last one is empty. */
+                page?: number;
                 severity?: components["schemas"]["Health"];
                 site_id?: string;
+                device_id?: string;
+                /** @description Part of the device name, message or event code. */
+                q?: string;
+                /** @description The clock that from, to and last_hours look at. */
+                time?: "event" | "received";
+                /** @description First day, in the display timezone. */
+                from?: string;
+                /** @description Last day, included. */
+                to?: string;
+                /** @description Rolling range that ends now; not together with from or to. */
+                last_hours?: number;
+                sort?: "event_desc" | "event_asc" | "received_desc" | "received_asc";
             };
             header?: never;
             path?: never;

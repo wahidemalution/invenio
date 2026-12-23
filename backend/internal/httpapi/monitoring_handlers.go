@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -394,6 +395,12 @@ type hardwareEventDTO struct {
 	ReceivedAt  time.Time  `json:"received_at"`
 }
 
+func toHardwareEventDTO(e store.ListHardwareEventsRow) hardwareEventDTO {
+	return hardwareEventDTO{ID: e.ID.String(), DeviceID: e.DeviceID.String(), DeviceName: e.DeviceName,
+		SiteID: e.SiteID.String(), EntryID: e.EntryID, Severity: e.Severity, SeverityRaw: e.SeverityRaw, MessageID: e.MessageID,
+		Message: e.Message, OccurredAt: e.OccurredAt, ReceivedAt: e.ReceivedAt}
+}
+
 func (a *api) writeEvents(w http.ResponseWriter, r *http.Request, arg store.ListHardwareEventsParams) {
 	sev, ok := severityFilter(w, r)
 	if !ok {
@@ -419,9 +426,7 @@ func (a *api) writeEvents(w http.ResponseWriter, r *http.Request, arg store.List
 			out.NextCursor = nextTimeCursor(rows[i-1].ReceivedAt, rows[i-1].ID)
 			break
 		}
-		out.Items = append(out.Items, hardwareEventDTO{ID: e.ID.String(), DeviceID: e.DeviceID.String(), DeviceName: e.DeviceName,
-			SiteID: e.SiteID.String(), EntryID: e.EntryID, Severity: e.Severity, SeverityRaw: e.SeverityRaw, MessageID: e.MessageID,
-			Message: e.Message, OccurredAt: e.OccurredAt, ReceivedAt: e.ReceivedAt})
+		out.Items = append(out.Items, toHardwareEventDTO(e))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -443,7 +448,89 @@ func (a *api) listMonitoringEvents(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if r.URL.Query().Has("page") {
+		a.searchEvents(w, r, store.SearchHardwareEventsParams{AllSites: sc.All, SiteIds: nonNil(sc.Sites), SiteID: site})
+		return
+	}
 	a.writeEvents(w, r, store.ListHardwareEventsParams{AllSites: sc.All, SiteIds: nonNil(sc.Sites), SiteID: site})
+}
+
+// searchEvents answers one numbered page with totals; arg holds the caller's scope.
+func (a *api) searchEvents(w http.ResponseWriter, r *http.Request, arg store.SearchHardwareEventsParams) {
+	v := r.URL.Query()
+	number, ok := pageNumber(w, r)
+	if !ok {
+		return
+	}
+	if arg.Severity, ok = severityFilter(w, r); !ok {
+		return
+	}
+	if raw := v.Get("device_id"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			invalid(w, r, "device_id", "Must be a UUID.")
+			return
+		}
+		arg.DeviceID = &id
+	}
+	switch v.Get("time") {
+	case "", "event":
+	case "received":
+		arg.ByReceived = true
+	default:
+		invalid(w, r, "time", "Must be event or received.")
+		return
+	}
+	switch arg.Sort = v.Get("sort"); arg.Sort {
+	case "":
+		arg.Sort = "event_desc"
+	case "event_desc", "event_asc", "received_desc", "received_asc":
+	default:
+		invalid(w, r, "sort", "Must be event_desc, event_asc, received_desc or received_asc.")
+		return
+	}
+	if arg.Since, arg.Until, ok = a.dateRange(w, r); !ok {
+		return
+	}
+	if raw := v.Get("last_hours"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > 8784 || arg.Since != nil || arg.Until != nil {
+			invalid(w, r, "last_hours", "Must be 1 to 8784, without from and to.")
+			return
+		}
+		until := time.Now()
+		since := until.Add(-time.Duration(n) * time.Hour)
+		arg.Since, arg.Until = &since, &until
+	}
+	limit := pageLimit(r)
+	arg.Q, arg.PageLimit, arg.Skip = searchTerm(r), limit, (number-1)*limit
+	q := a.d.Auth.Queries()
+	rows, err := q.SearchHardwareEvents(r.Context(), arg)
+	if err != nil {
+		a.internal(w, r, err)
+		return
+	}
+	counts, err := q.CountHardwareEvents(r.Context(), store.CountHardwareEventsParams{AllSites: arg.AllSites, SiteIds: arg.SiteIds, SiteID: arg.SiteID,
+		DeviceID: arg.DeviceID, Q: arg.Q, ByReceived: arg.ByReceived, Since: arg.Since, Until: arg.Until})
+	if err != nil {
+		a.internal(w, r, err)
+		return
+	}
+	out := struct {
+		page[hardwareEventDTO]
+		Total  int32            `json:"total"`
+		Counts map[string]int32 `json:"counts"`
+	}{page[hardwareEventDTO]{Items: []hardwareEventDTO{}}, 0, map[string]int32{"critical": 0, "warning": 0, "ok": 0, "unknown": 0}}
+	for _, c := range counts {
+		out.Counts[c.Severity] = c.N
+		if arg.Severity == nil || *arg.Severity == c.Severity {
+			out.Total += c.N
+		}
+	}
+	for _, e := range rows {
+		out.Items = append(out.Items, toHardwareEventDTO(store.ListHardwareEventsRow(e)))
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 type powerTransitionDTO struct {

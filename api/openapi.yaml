@@ -1751,12 +1751,25 @@ paths:
     get:
       tags: [monitoring]
       operationId: listMonitoringEvents
-      summary: Hardware events across the sites the caller may monitor, newest first.
+      summary: Hardware events across the sites the caller may monitor.
+      description: |
+        Without `page`: newest arrival first, with a cursor; only `severity` and
+        `site_id` filter. With `page`: numbered pages with `total` and `counts`,
+        and every parameter below applies. An unknown event time sorts last and
+        never falls inside a range of event times.
       parameters:
         - { $ref: '#/components/parameters/Limit' }
         - { $ref: '#/components/parameters/Cursor' }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 100000 }, description: 'Numbered page of `limit` rows, instead of a cursor. A page after the last one is empty.' }
         - { name: severity, in: query, schema: { $ref: '#/components/schemas/Health' } }
         - { name: site_id, in: query, schema: { type: string, format: uuid } }
+        - { name: device_id, in: query, schema: { type: string, format: uuid } }
+        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: 'Part of the device name, message or event code.' }
+        - { name: time, in: query, schema: { type: string, enum: [event, received], default: event }, description: 'The clock that from, to and last_hours look at.' }
+        - { name: from, in: query, schema: { type: string, format: date }, description: 'First day, in the display timezone.' }
+        - { name: to, in: query, schema: { type: string, format: date }, description: 'Last day, included.' }
+        - { name: last_hours, in: query, schema: { type: integer, minimum: 1, maximum: 8784 }, description: 'Rolling range that ends now; not together with from or to.' }
+        - { name: sort, in: query, schema: { type: string, enum: [event_desc, event_asc, received_desc, received_asc], default: event_desc } }
       responses:
         '200':
           description: OK.
@@ -4026,6 +4039,16 @@ components:
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/HardwareEvent' } }
         next_cursor: { type: [string, 'null'] }
+        total: { type: integer, description: 'Only with `page`: rows that match every filter.' }
+        counts:
+          type: object
+          description: 'Only with `page`: events per severity under every filter except severity.'
+          required: [critical, warning, ok, unknown]
+          properties:
+            critical: { type: integer }
+            warning: { type: integer }
+            ok: { type: integer }
+            unknown: { type: integer }
     PowerTransition:
       type: object
       required: [id, from_state, to_state, from_observed_at, to_observed_at]

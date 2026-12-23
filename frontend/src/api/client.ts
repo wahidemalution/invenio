@@ -282,6 +282,8 @@ export const api = {
   powerTransitions: (deviceId: string, cursor?: string) => getJSON<Page<PowerTransition>>(`/api/v1/devices/${enc(deviceId)}/power-transitions` + q({ limit: '20', cursor })),
   monitoringHealth: (f: { site_id?: string }, cursor?: string) => getJSON<Page<HealthRow>>('/api/v1/monitoring/health' + q({ limit: '100', ...f, cursor })),
   monitoringEvents: (f: { site_id?: string; severity?: string; limit?: string }, cursor?: string) => getJSON<Page<HardwareEvent>>('/api/v1/monitoring/events' + q({ limit: '50', ...f, cursor })),
+  /** One numbered page of the event log, with totals. */
+  searchEvents: (f: Record<string, string | undefined>) => getJSON<S['HardwareEventPage']>('/api/v1/monitoring/events' + q(f)),
   systemStatus: () => getJSON<SystemStatus>('/api/v1/system/status'),
   testNotification: (channel: TestNotification['channel']) => send<TestNotification>('POST', '/api/v1/system/notifications/test', { body: { channel } }),
   getTestNotification: (id: string) => getJSON<TestNotification>(`/api/v1/system/notifications/test/${id}`),

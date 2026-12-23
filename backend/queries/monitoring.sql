@@ -201,6 +201,41 @@ WHERE (sqlc.arg(all_sites)::boolean OR ev.site_id = ANY(sqlc.arg(site_ids)::uuid
 ORDER BY ev.received_at DESC, ev.id DESC
 LIMIT sqlc.arg(page_limit);
 
+-- One numbered page of the event log. An unknown event time sorts last in both
+-- directions; arrival and id settle ties, so pages never overlap.
+-- name: SearchHardwareEvents :many
+SELECT ev.id, ev.device_id, d.name AS device_name, ev.site_id, ev.entry_id, ev.severity, ev.severity_raw, ev.message_id, ev.message,
+  ev.occurred_at, ev.received_at
+FROM hardware_events ev JOIN devices d ON d.id = ev.device_id
+WHERE (sqlc.arg(all_sites)::boolean OR ev.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
+  AND (sqlc.narg(site_id)::uuid IS NULL OR ev.site_id = sqlc.narg(site_id))
+  AND (sqlc.narg(device_id)::uuid IS NULL OR ev.device_id = sqlc.narg(device_id))
+  AND (sqlc.narg(severity)::text IS NULL OR ev.severity = sqlc.narg(severity))
+  AND (sqlc.narg(q)::text IS NULL OR d.name ILIKE '%' || sqlc.narg(q) || '%' OR ev.message ILIKE '%' || sqlc.narg(q) || '%'
+    OR ev.message_id ILIKE '%' || sqlc.narg(q) || '%')
+  AND (sqlc.narg(since)::timestamptz IS NULL OR CASE WHEN sqlc.arg(by_received)::boolean THEN ev.received_at ELSE ev.occurred_at END >= sqlc.narg(since))
+  AND (sqlc.narg(until)::timestamptz IS NULL OR CASE WHEN sqlc.arg(by_received)::boolean THEN ev.received_at ELSE ev.occurred_at END < sqlc.narg(until))
+ORDER BY
+  CASE WHEN sqlc.arg(sort)::text = 'event_desc' THEN ev.occurred_at END DESC NULLS LAST,
+  CASE WHEN sqlc.arg(sort)::text = 'event_asc' THEN ev.occurred_at END ASC NULLS LAST,
+  CASE WHEN sqlc.arg(sort)::text IN ('event_desc', 'received_desc') THEN ev.received_at END DESC,
+  CASE WHEN sqlc.arg(sort)::text IN ('event_asc', 'received_asc') THEN ev.received_at END ASC,
+  ev.id DESC
+LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(skip);
+
+-- Per severity, under every other filter of SearchHardwareEvents.
+-- name: CountHardwareEvents :many
+SELECT ev.severity, count(*)::int AS n
+FROM hardware_events ev JOIN devices d ON d.id = ev.device_id
+WHERE (sqlc.arg(all_sites)::boolean OR ev.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
+  AND (sqlc.narg(site_id)::uuid IS NULL OR ev.site_id = sqlc.narg(site_id))
+  AND (sqlc.narg(device_id)::uuid IS NULL OR ev.device_id = sqlc.narg(device_id))
+  AND (sqlc.narg(q)::text IS NULL OR d.name ILIKE '%' || sqlc.narg(q) || '%' OR ev.message ILIKE '%' || sqlc.narg(q) || '%'
+    OR ev.message_id ILIKE '%' || sqlc.narg(q) || '%')
+  AND (sqlc.narg(since)::timestamptz IS NULL OR CASE WHEN sqlc.arg(by_received)::boolean THEN ev.received_at ELSE ev.occurred_at END >= sqlc.narg(since))
+  AND (sqlc.narg(until)::timestamptz IS NULL OR CASE WHEN sqlc.arg(by_received)::boolean THEN ev.received_at ELSE ev.occurred_at END < sqlc.narg(until))
+GROUP BY ev.severity;
+
 -- name: ListPowerTransitions :many
 SELECT id, from_state, to_state, from_observed_at, to_observed_at FROM host_power_transitions
 WHERE device_id = sqlc.arg(device_id) AND (to_observed_at, id) < (sqlc.arg(after_at)::timestamptz, sqlc.arg(after_id)::uuid)

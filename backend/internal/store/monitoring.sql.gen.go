@@ -115,6 +115,65 @@ func (q *Queries) ClaimPollSchedule(ctx context.Context, arg ClaimPollSchedulePa
 	return i, err
 }
 
+const countHardwareEvents = `-- name: CountHardwareEvents :many
+SELECT ev.severity, count(*)::int AS n
+FROM hardware_events ev JOIN devices d ON d.id = ev.device_id
+WHERE ($1::boolean OR ev.site_id = ANY($2::uuid[]))
+  AND ($3::uuid IS NULL OR ev.site_id = $3)
+  AND ($4::uuid IS NULL OR ev.device_id = $4)
+  AND ($5::text IS NULL OR d.name ILIKE '%' || $5 || '%' OR ev.message ILIKE '%' || $5 || '%'
+    OR ev.message_id ILIKE '%' || $5 || '%')
+  AND ($6::timestamptz IS NULL OR CASE WHEN $7::boolean THEN ev.received_at ELSE ev.occurred_at END >= $6)
+  AND ($8::timestamptz IS NULL OR CASE WHEN $7::boolean THEN ev.received_at ELSE ev.occurred_at END < $8)
+GROUP BY ev.severity
+`
+
+type CountHardwareEventsParams struct {
+	AllSites   bool        `json:"all_sites"`
+	SiteIds    []uuid.UUID `json:"site_ids"`
+	SiteID     *uuid.UUID  `json:"site_id"`
+	DeviceID   *uuid.UUID  `json:"device_id"`
+	Q          *string     `json:"q"`
+	Since      *time.Time  `json:"since"`
+	ByReceived bool        `json:"by_received"`
+	Until      *time.Time  `json:"until"`
+}
+
+type CountHardwareEventsRow struct {
+	Severity string `json:"severity"`
+	N        int32  `json:"n"`
+}
+
+// Per severity, under every other filter of SearchHardwareEvents.
+func (q *Queries) CountHardwareEvents(ctx context.Context, arg CountHardwareEventsParams) ([]CountHardwareEventsRow, error) {
+	rows, err := q.db.Query(ctx, countHardwareEvents,
+		arg.AllSites,
+		arg.SiteIds,
+		arg.SiteID,
+		arg.DeviceID,
+		arg.Q,
+		arg.Since,
+		arg.ByReceived,
+		arg.Until,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountHardwareEventsRow
+	for rows.Next() {
+		var i CountHardwareEventsRow
+		if err := rows.Scan(&i.Severity, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deletePollSchedules = `-- name: DeletePollSchedules :exec
 DELETE FROM poll_schedules WHERE endpoint_id = $1
 `
@@ -1044,6 +1103,103 @@ type RetireComponentParams struct {
 func (q *Queries) RetireComponent(ctx context.Context, arg RetireComponentParams) error {
 	_, err := q.db.Exec(ctx, retireComponent, arg.RetiredAt, arg.ID)
 	return err
+}
+
+const searchHardwareEvents = `-- name: SearchHardwareEvents :many
+SELECT ev.id, ev.device_id, d.name AS device_name, ev.site_id, ev.entry_id, ev.severity, ev.severity_raw, ev.message_id, ev.message,
+  ev.occurred_at, ev.received_at
+FROM hardware_events ev JOIN devices d ON d.id = ev.device_id
+WHERE ($1::boolean OR ev.site_id = ANY($2::uuid[]))
+  AND ($3::uuid IS NULL OR ev.site_id = $3)
+  AND ($4::uuid IS NULL OR ev.device_id = $4)
+  AND ($5::text IS NULL OR ev.severity = $5)
+  AND ($6::text IS NULL OR d.name ILIKE '%' || $6 || '%' OR ev.message ILIKE '%' || $6 || '%'
+    OR ev.message_id ILIKE '%' || $6 || '%')
+  AND ($7::timestamptz IS NULL OR CASE WHEN $8::boolean THEN ev.received_at ELSE ev.occurred_at END >= $7)
+  AND ($9::timestamptz IS NULL OR CASE WHEN $8::boolean THEN ev.received_at ELSE ev.occurred_at END < $9)
+ORDER BY
+  CASE WHEN $10::text = 'event_desc' THEN ev.occurred_at END DESC NULLS LAST,
+  CASE WHEN $10::text = 'event_asc' THEN ev.occurred_at END ASC NULLS LAST,
+  CASE WHEN $10::text IN ('event_desc', 'received_desc') THEN ev.received_at END DESC,
+  CASE WHEN $10::text IN ('event_asc', 'received_asc') THEN ev.received_at END ASC,
+  ev.id DESC
+LIMIT $12 OFFSET $11
+`
+
+type SearchHardwareEventsParams struct {
+	AllSites   bool        `json:"all_sites"`
+	SiteIds    []uuid.UUID `json:"site_ids"`
+	SiteID     *uuid.UUID  `json:"site_id"`
+	DeviceID   *uuid.UUID  `json:"device_id"`
+	Severity   *string     `json:"severity"`
+	Q          *string     `json:"q"`
+	Since      *time.Time  `json:"since"`
+	ByReceived bool        `json:"by_received"`
+	Until      *time.Time  `json:"until"`
+	Sort       string      `json:"sort"`
+	Skip       int32       `json:"skip"`
+	PageLimit  int32       `json:"page_limit"`
+}
+
+type SearchHardwareEventsRow struct {
+	ID          uuid.UUID  `json:"id"`
+	DeviceID    uuid.UUID  `json:"device_id"`
+	DeviceName  string     `json:"device_name"`
+	SiteID      uuid.UUID  `json:"site_id"`
+	EntryID     string     `json:"entry_id"`
+	Severity    string     `json:"severity"`
+	SeverityRaw *string    `json:"severity_raw"`
+	MessageID   *string    `json:"message_id"`
+	Message     string     `json:"message"`
+	OccurredAt  *time.Time `json:"occurred_at"`
+	ReceivedAt  time.Time  `json:"received_at"`
+}
+
+// One numbered page of the event log. An unknown event time sorts last in both
+// directions; arrival and id settle ties, so pages never overlap.
+func (q *Queries) SearchHardwareEvents(ctx context.Context, arg SearchHardwareEventsParams) ([]SearchHardwareEventsRow, error) {
+	rows, err := q.db.Query(ctx, searchHardwareEvents,
+		arg.AllSites,
+		arg.SiteIds,
+		arg.SiteID,
+		arg.DeviceID,
+		arg.Severity,
+		arg.Q,
+		arg.Since,
+		arg.ByReceived,
+		arg.Until,
+		arg.Sort,
+		arg.Skip,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchHardwareEventsRow
+	for rows.Next() {
+		var i SearchHardwareEventsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DeviceID,
+			&i.DeviceName,
+			&i.SiteID,
+			&i.EntryID,
+			&i.Severity,
+			&i.SeverityRaw,
+			&i.MessageID,
+			&i.Message,
+			&i.OccurredAt,
+			&i.ReceivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const seriesSamples = `-- name: SeriesSamples :many

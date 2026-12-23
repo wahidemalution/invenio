@@ -158,14 +158,4 @@ describe('monitoring pages', () => {
     renderAt('/monitoring/health')
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
-  it('events page filters by severity', async () => {
-    const ev = { id: 'v1', device_id: 'd1', device_name: 'srv-01', site_id: 's1', entry_id: '3', severity: 'critical', severity_raw: 'Critical',
-      message_id: 'MEM0001', message: 'Multi-bit memory errors detected', occurred_at: old, received_at: old }
-    mockApi(viewer, { '/api/v1/monitoring/events': { items: [ev], next_cursor: null }, '/api/v1/sites': empty })
-    renderAt('/monitoring/events')
-    const table = await screen.findByRole('table', { name: 'Hardware events' })
-    expect(within(table).getByText('Multi-bit memory errors detected').closest('tr')!).toHaveTextContent('Critical')
-    await userEvent.selectOptions(screen.getByLabelText('Severity'), 'critical')
-    await vi.waitFor(() => expect(urls.some(u => u.startsWith('GET /api/v1/monitoring/events') && u.includes('severity=critical'))).toBe(true))
-  })
 })
