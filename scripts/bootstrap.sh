@@ -43,17 +43,29 @@ for name in notify_webhook_url notify_smtp_password; do
   [[ -e "$dir/$name" ]] || { (umask 077; : >"$dir/$name"); echo "created $name (empty)"; }
 done
 
-# BMC credential key pair (ADR-0004). The API gets only the public key and
-# can encrypt but not decrypt. The collector gets the private key.
-if [[ ! -s "$dir/bmc_key_v1.pem" ]]; then
-  umask 077
-  openssl genpkey -algorithm X25519 -out "$dir/bmc_key_v1.pem" 2>/dev/null
-  openssl pkey -in "$dir/bmc_key_v1.pem" -pubout -out "$dir/bmc_key_v1.pub.pem" 2>/dev/null
-  echo "created bmc_key_v1.pem / bmc_key_v1.pub.pem"
+# Credential vault (ADR-0018): its own database roles, its key pair and the
+# certificates of its callers. The API gets the public key and can seal a
+# password but not open it. Only the vault gets the private key.
+make_secret vault_postgres_password "$(rand_hex 24)"
+for role in owner app backup; do
+  make_secret "vault_db_${role}_password" "$(rand_hex 24)"
+done
+for role in owner app; do
+  pw="$(cat "$dir/vault_db_${role}_password")"
+  make_secret "vault_db_${role}_url" "postgres://vault_${role}:${pw}@vault-db:5432/vault?sslmode=disable"
+done
+if [[ ! -s "$dir/vault_key.pem" ]]; then
+  (umask 077
+  openssl genpkey -algorithm X25519 -out "$dir/vault_key.pem" 2>/dev/null
+  openssl pkey -in "$dir/vault_key.pem" -pubout -out "$dir/vault_key.pub.pem" 2>/dev/null)
+  echo "created vault_key.pem / vault_key.pub.pem"
 else
-  echo "keep    bmc_key_v1.pem"
+  echo "keep    vault_key.pem"
 fi
-rm -f "$dir/kek_v1"  # superseded by mfa_kek_v1 and bmc_key_v1 (ADR-0004)
+# Empty unless a key rotation is in progress (scripts/vault-key.sh).
+[[ -e "$dir/vault_key_previous.pem" ]] || { (umask 077; : >"$dir/vault_key_previous.pem"); echo "created vault_key_previous.pem (empty)"; }
+"$root/scripts/vault-certs.sh" "$dir"
+rm -f "$dir/kek_v1"  # superseded by mfa_kek_v1 and the key pairs (ADR-0004)
 
 # Compose secrets are mounted read-only into containers that run as non-root
 # users with different UIDs, so the files must be world-readable inside the

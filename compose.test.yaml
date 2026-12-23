@@ -38,11 +38,18 @@ services:
       - db_worker_password
       - db_collector_password
       - db_backup_password
+      - vault_db_owner_password
+      - vault_db_app_password
+      - vault_db_backup_password
     volumes:
       - ./deploy/postgres/10-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
       - ./deploy/postgres/11-backup-role.sh:/docker-entrypoint-initdb.d/11-backup-role.sh:ro
+      # The vault's database shares this disposable server; in every real
+      # stack it is a container of its own.
+      - ./deploy/postgres/vault-roles.sh:/docker-entrypoint-initdb.d/20-vault-roles.sh:ro
+      - ./scripts/ci/test-databases.sh:/docker-entrypoint-initdb.d/90-test-databases.sh:ro
     tmpfs:
-      - /var/lib/postgresql:size=512m
+      - /var/lib/postgresql:size=1g
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d dcim"]
       interval: 2s
@@ -51,9 +58,9 @@ services:
     # Alias lets the shared bootstrap URLs (host "postgres") work unchanged.
     networks:
       default:
-        aliases: [postgres]
-    cpus: 1
-    mem_limit: 768m
+        aliases: [postgres, vault-db]
+    cpus: 2
+    mem_limit: 1g
 
   # Creates the shared cache volume with the right owner before go runs as non-root.
   go-cache-init:
@@ -82,7 +89,10 @@ services:
       TEST_API_DATABASE_URL_FILE: /run/secrets/db_api_url
       TEST_COLLECTOR_DATABASE_URL_FILE: /run/secrets/db_collector_url
       TEST_WORKER_DATABASE_URL_FILE: /run/secrets/db_worker_url
-    secrets: [db_migrator_url, db_api_url, db_collector_url, db_worker_url]
+      TEST_VAULT_OWNER_URL_FILE: /run/secrets/vault_db_owner_url
+      TEST_VAULT_APP_URL_FILE: /run/secrets/vault_db_app_url
+      TEST_DATABASE: ${TEST_DATABASE:-}
+    secrets: [db_migrator_url, db_api_url, db_collector_url, db_worker_url, vault_db_owner_url, vault_db_app_url]
     depends_on:
       go-cache-init: { condition: service_completed_successfully }
       test-postgres: { condition: service_healthy }
@@ -117,3 +127,8 @@ secrets:
   db_api_url: { file: "${SECRETS_DIR:-./.secrets-test}/db_api_url" }
   db_collector_url: { file: "${SECRETS_DIR:-./.secrets-test}/db_collector_url" }
   db_worker_url: { file: "${SECRETS_DIR:-./.secrets-test}/db_worker_url" }
+  vault_db_owner_password: { file: "${SECRETS_DIR:-./.secrets-test}/vault_db_owner_password" }
+  vault_db_app_password: { file: "${SECRETS_DIR:-./.secrets-test}/vault_db_app_password" }
+  vault_db_backup_password: { file: "${SECRETS_DIR:-./.secrets-test}/vault_db_backup_password" }
+  vault_db_owner_url: { file: "${SECRETS_DIR:-./.secrets-test}/vault_db_owner_url" }
+  vault_db_app_url: { file: "${SECRETS_DIR:-./.secrets-test}/vault_db_app_url" }

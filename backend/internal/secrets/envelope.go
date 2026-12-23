@@ -58,6 +58,9 @@ type Envelope struct {
 	WrappedDEK []byte
 	Nonce      []byte
 	Ciphertext []byte
+	// Binding is nil for the original format. A 32-byte value (a hash of
+	// what the secret may be used for) must be the same when it is opened.
+	Binding []byte
 }
 
 // KeyWrapper wraps and unwraps data keys.
@@ -69,12 +72,28 @@ type KeyWrapper interface {
 	UnwrapDEK(wrapped, aad []byte) ([]byte, error)
 }
 
-func associatedData(id uuid.UUID, version int32, purpose Purpose, keyID string) []byte {
+func associatedData(id uuid.UUID, version int32, purpose Purpose, keyID string, binding []byte) []byte {
+	if binding != nil {
+		return fmt.Appendf(nil, "invenio-dcim/v2|%s|%d|%s|%s|%x", id, version, purpose, keyID, binding)
+	}
 	return fmt.Appendf(nil, "invenio-dcim/v1|%s|%d|%s|%s", id, version, purpose, keyID)
 }
 
 // Seal encrypts plaintext into a new envelope.
 func Seal(w KeyWrapper, id uuid.UUID, version int32, purpose Purpose, plaintext []byte) (*Envelope, error) {
+	return seal(w, id, version, purpose, nil, plaintext)
+}
+
+// SealBound is Seal with a 32-byte binding that is authenticated together
+// with the ciphertext (ADR-0018).
+func SealBound(w KeyWrapper, id uuid.UUID, version int32, purpose Purpose, binding, plaintext []byte) (*Envelope, error) {
+	if len(binding) != 32 {
+		return nil, errors.New("binding must be 32 bytes")
+	}
+	return seal(w, id, version, purpose, binding, plaintext)
+}
+
+func seal(w KeyWrapper, id uuid.UUID, version int32, purpose Purpose, binding, plaintext []byte) (*Envelope, error) {
 	if !purpose.Valid() {
 		return nil, fmt.Errorf("invalid purpose %q", purpose)
 	}
@@ -87,7 +106,7 @@ func Seal(w KeyWrapper, id uuid.UUID, version int32, purpose Purpose, plaintext 
 	}
 	defer clear(dek)
 
-	aad := associatedData(id, version, purpose, w.KeyID())
+	aad := associatedData(id, version, purpose, w.KeyID(), binding)
 	gcm, err := newGCM(dek)
 	if err != nil {
 		return nil, err
@@ -105,7 +124,7 @@ func Seal(w KeyWrapper, id uuid.UUID, version int32, purpose Purpose, plaintext 
 	return &Envelope{
 		ID: id, Version: version, Purpose: purpose,
 		Alg: w.Alg(), KeyID: w.KeyID(),
-		WrappedDEK: wrapped, Nonce: nonce, Ciphertext: ct,
+		WrappedDEK: wrapped, Nonce: nonce, Ciphertext: ct, Binding: binding,
 	}, nil
 }
 
@@ -115,7 +134,7 @@ func Open(w KeyWrapper, e *Envelope) ([]byte, error) {
 	if e.Alg != w.Alg() || e.KeyID != w.KeyID() {
 		return nil, ErrDecrypt
 	}
-	aad := associatedData(e.ID, e.Version, e.Purpose, e.KeyID)
+	aad := associatedData(e.ID, e.Version, e.Purpose, e.KeyID, e.Binding)
 	dek, err := w.UnwrapDEK(e.WrappedDEK, aad)
 	if err != nil {
 		if errors.Is(err, ErrNoPrivateKey) {
@@ -144,7 +163,7 @@ func Rewrap(from, to KeyWrapper, e *Envelope) (*Envelope, error) {
 	if e.Alg != from.Alg() || e.KeyID != from.KeyID() {
 		return nil, ErrDecrypt
 	}
-	oldAAD := associatedData(e.ID, e.Version, e.Purpose, e.KeyID)
+	oldAAD := associatedData(e.ID, e.Version, e.Purpose, e.KeyID, e.Binding)
 	dek, err := from.UnwrapDEK(e.WrappedDEK, oldAAD)
 	if err != nil {
 		return nil, ErrDecrypt
@@ -162,7 +181,7 @@ func Rewrap(from, to KeyWrapper, e *Envelope) (*Envelope, error) {
 		return nil, ErrDecrypt
 	}
 	defer clear(pt)
-	newAAD := associatedData(e.ID, e.Version, e.Purpose, to.KeyID())
+	newAAD := associatedData(e.ID, e.Version, e.Purpose, to.KeyID(), e.Binding)
 	nonce := make([]byte, gcm.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
@@ -174,7 +193,7 @@ func Rewrap(from, to KeyWrapper, e *Envelope) (*Envelope, error) {
 	return &Envelope{
 		ID: e.ID, Version: e.Version, Purpose: e.Purpose,
 		Alg: to.Alg(), KeyID: to.KeyID(),
-		WrappedDEK: wrapped, Nonce: nonce, Ciphertext: gcm.Seal(nil, nonce, pt, newAAD),
+		WrappedDEK: wrapped, Nonce: nonce, Ciphertext: gcm.Seal(nil, nonce, pt, newAAD), Binding: e.Binding,
 	}, nil
 }
 
