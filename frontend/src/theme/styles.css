@@ -549,6 +549,9 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
 .template-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: end; }
 @media (max-width: 720px) {
   .page-header .form-actions > :is(a, button), .filter-bar :is(input:not([type="checkbox"]), .native-select), .split-editor :is(input:not([type="checkbox"]), .native-select), .overlay :is(input:not([type="checkbox"]), .form-actions > button), .split-editor-foot button { min-height: 44px; }
+  .split-editor-head button { width: 44px; height: 44px; }
+  /* The whole row height is the target; the row itself stays as tall as before. */
+  td > .row-link { min-height: 44px; align-content: center; margin-block: -8px; }
 }
 .template-error { grid-column: 1 / -1; }
 @media (max-width: 950px) {

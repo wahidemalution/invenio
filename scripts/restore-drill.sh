@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Proves that the newest backups of a running stack can be restored: the
-# application and the credential vault, in a
-# throwaway project that is removed afterwards (plan T57).
+# Proves that the newest backups of a running stack, application and credential
+# vault, can be restored: in a throwaway project that is removed afterwards
+# (plan T57).
 #   scripts/restore-drill.sh           newest backup of the development stack
 #   DRILL_BACKUP=FILE DRILL_VAULT_BACKUP=FILE scripts/...   given files instead
 #   DRILL_KEYS=DIR scripts/...         directory with the keys kept apart

@@ -134,6 +134,26 @@ describe('credential vault page', () => {
     expect(JSON.stringify(window.localStorage) + JSON.stringify(window.sessionStorage)).not.toContain('FAKE_PASSWORD')
     expect(document.body.innerHTML).not.toContain(PASSWORD)
   })
+
+  it('says that the password must be typed again when the server refuses', async () => {
+    stub({ [VAULT]: status(), [LIST]: list(), [SITES]: sites, 'POST /api/v1/bmc/credentials': refuse(409, 'credential_label_exists') })
+    renderAt('/settings/vault')
+    const user = userEvent.setup()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add credential' })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: 'Add credential' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add credential' }))
+    await user.type(dialog.getByLabelText('Label'), 'DL-RW121')
+    await user.selectOptions(dialog.getByLabelText('Site'), 's1')
+    await user.type(dialog.getByLabelText('BMC IP address'), '192.0.2.21')
+    await user.click(dialog.getByLabelText('SHA-256 fingerprint'))
+    await user.paste(PIN)
+    await user.type(dialog.getByLabelText('BMC username'), 'dcim-monitor')
+    await user.type(dialog.getByLabelText('BMC password'), PASSWORD)
+    await user.click(dialog.getByRole('button', { name: 'Store credential' }))
+    await waitFor(() => expect(dialog.getByLabelText('BMC password')).toHaveAccessibleDescription(/Not kept after sending. Enter it again./))
+    expect(dialog.getByLabelText('BMC password')).toHaveValue('')
+    expect(dialog.getByLabelText('BMC IP address')).toHaveValue('192.0.2.21')
+  })
 })
 
 describe('one credential', () => {

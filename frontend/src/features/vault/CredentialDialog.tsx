@@ -8,7 +8,7 @@ import { Field, FormError } from '@/components/form/Field'
 import { Fact, Facts } from '@/components/layout/Facts'
 import { Status } from '@/components/status/Status'
 import { errorText } from '@/features/auth/messages'
-import { AddressFields, addressText, emptyTarget, labelError, labelHint, LoginFields, loginErrors, targetErrors, tlsBody, TlsFields, tlsWords, type FieldErrors } from '@/features/bmc/BmcFields'
+import { AddressFields, addressText, emptyTarget, labelError, labelHint, LoginFields, loginErrors, passwordCleared, targetErrors, tlsBody, TlsFields, tlsWords, type FieldErrors } from '@/features/bmc/BmcFields'
 import { NONE } from '@/features/inventory/shared'
 
 /**
@@ -41,7 +41,7 @@ export function CredentialDialog({ credential, siteOptions, onClose }: { credent
       for (const k of ['credentials', 'credential', 'credential-access']) void client.invalidateQueries({ queryKey: [k] })
       onClose()
     },
-    onError: err => setError(errorText(err))
+    onError: err => { setError(errorText(err)); setErrors(passwordCleared) }
   })
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -76,7 +76,7 @@ export function CredentialDialog({ credential, siteOptions, onClose }: { credent
       <EditorNotice title="Not used until you choose it.">Choose it when you add a device or register its BMC. The collector tests the login then.</EditorNotice>
     </EditorPreview>}>
     <form id={formId} onSubmit={submit} noValidate>
-      {!credential && <EditorSection title="Label">
+      {!credential && <EditorSection title="Identity">
         <Field label="Label" value={label} onChange={e => setLabel(e.target.value)} error={errors.label} hint={labelHint} placeholder="e.g. DL-RW121" spellCheck={false} autoComplete="off" autoFocus />
         <SelectField label="Site" value={site} onChange={e => setSite(e.target.value)} options={siteOptions} placeholder="Select site" error={errors.site} hint="Only devices at this site can use it." />
       </EditorSection>}

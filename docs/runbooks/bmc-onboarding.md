@@ -90,13 +90,12 @@ Symptom: status **Gagal**, connectivity **Autentikasi gagal**, message
 
 1. The collector made exactly one login attempt. It does not retry, so the BMC account is not locked out by the DCIM.
 2. Check the account on the BMC itself (enabled, Redfish/login privilege, not locked).
-3. **Ganti kredensial** → enter the username and the correct password → **Simpan dan uji ulang**. The credential version increases; the old envelope is superseded.
+3. **Ganti kredensial** → enter the username and the correct password → **Simpan dan uji ulang**. The credential version increases; the vault erases the old password.
 4. If the status is **Gagal** with "Akun BMC tidak punya izin membaca Redfish", give the account a read-only operator role on the BMC.
 
-"Kredensial tersimpan tidak dapat dibuka" means the envelope could not be
-decrypted (wrong collector key or tampering). No request was sent to the BMC.
-Check that the collector has the right `BMC_PRIVATE_KEY_FILE`, then re-enter
-the credential.
+A message that the stored credential could not be opened, or that the vault
+does not answer, means that no request was sent to the BMC. Follow the
+[credential vault runbook](credential-vault.md).
 
 ## 6. TLS certificate changed (TLS gagal)
 
@@ -137,7 +136,7 @@ each endpoint after its test, in the endpoint list:
 ## 8. Remove a BMC
 
 Device → tab **BMC** → **Hapus BMC**. The endpoint is archived, queued tests
-are cancelled and the credential is revoked. A device with an active BMC
+are cancelled and the vault erases the password for good. A device with an active BMC
 cannot be archived (`device_has_bmc`); remove the BMC first.
 
 ## Settings

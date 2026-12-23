@@ -13,11 +13,13 @@ Nothing here is ticked in advance. Steps 1 to 3 can be done without hardware.
 - [ ] separate machine or VM, NTP on, firewall as in the [deployment guide](runbooks/deployment.md)
 - [ ] certificate from the organisation's CA, valid for more than 30 days
 - [ ] second administrator account exists, both with TOTP
-- [ ] `BACKUP_DIR` on another disk, daily copy to another machine arranged
+- [ ] `ALLOWED_CLIENT_CIDRS` holds only the operators' networks; a computer outside them gets no answer
+- [ ] `BACKUP_DIR` and `VAULT_BACKUP_DIR` on another disk, daily copy to another machine arranged
 
 ## 3. Recovery
 
 - [ ] `backup_identity.txt` and key files stored off the host, then the identity removed from it
+- [ ] `vault-ca/ca.key` and `vault-old-keys` moved off the host
 - [ ] `scripts/restore-drill.sh` passed on this host
 - [ ] a test notification arrived, or the owner decided to work without
 

@@ -478,6 +478,15 @@ errors.
 - Migration 00022 converts existing rows: maintenance → offline, active/planned in a rack → threshold, active not in a rack → planned; each change logged with cause `migration`. Energy coverage counts threshold and active as in service.
 - Lifecycle is no longer accepted on create/edit; CSV import accepts only empty or `planned`.
 
+### Credential vault (2026-12-23, ADR-0018, branch `feature/credential-vault`)
+
+- BMC passwords moved out of the application's database into a separate container `vault` with its own database, key, networks and backup. No port of it is published.
+- Settings → Credential Vault: store a credential by label (e.g. `DL-RW121`), see which device and serial uses it, its last login and the vault's own log. Choose it in Add device or Register BMC. One credential works for one device only, enforced in both databases.
+- The API can store a password but not read one. The collector gets one password per login over mutual TLS, and only for the address and certificate it was stored with.
+- Production: Caddy cuts off addresses outside `ALLOWED_CLIENT_CIDRS`, which is now required.
+- Four new alert rules; key change, certificate renewal and import of existing passwords are scripts ([runbook](runbooks/credential-vault.md)).
+- The canary is untouched. It needs the import when the owner upgrades it.
+
 ## Next
 
 The owner allowed reading one R640 (2026-12-14) and adds it with `scripts/canary-add-server.py`. The stack for it is up and empty: `scripts/canary.sh`, https://localhost:9445. The R640 is being read since 2026-12-14 09:43 UTC; comparing its values with the iDRAC page and the 24 hours are open.

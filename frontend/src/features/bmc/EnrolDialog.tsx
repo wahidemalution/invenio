@@ -10,7 +10,7 @@ import { Status } from '@/components/status/Status'
 import { errorText } from '@/features/auth/messages'
 import { credentialAddress, credentialOption, useAvailableCredentials } from '@/features/vault/vault'
 import { NONE } from './bmc'
-import { AddressFields, addressText, emptyTarget, labelError, labelHint, LoginFields, loginErrors, targetErrors, tlsBody, TlsFields, tlsWords, type FieldErrors } from './BmcFields'
+import { AddressFields, addressText, emptyTarget, labelError, labelHint, LoginFields, loginErrors, passwordCleared, targetErrors, tlsBody, TlsFields, tlsWords, type FieldErrors } from './BmcFields'
 
 export type EnrolMode = 'create' | 'edit' | 'credential'
 
@@ -82,7 +82,7 @@ export function EnrolDialog({ device, endpoint, mode, onClose }: { device: Devic
       for (const k of [['device-bmc', device.id], ['bmc-endpoints'], ['credentials'], ['credential']]) void client.invalidateQueries({ queryKey: k })
       onClose()
     },
-    onError: err => setError(errorText(err))
+    onError: err => { setError(errorText(err)); if (!chosen) setFieldErr(passwordCleared) }
   })
 
   function submit(e: FormEvent) {

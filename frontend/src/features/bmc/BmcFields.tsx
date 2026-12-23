@@ -28,6 +28,9 @@ export function loginErrors(v: LoginValues): FieldErrors {
   }
 }
 
+/** A sent password is not kept, so a refused form needs it once more. */
+export const passwordCleared: FieldErrors = { password: 'Not kept after sending. Enter it again.' }
+
 export function labelError(label: string): FieldErrors {
   const n = [...label.trim()].length
   return n === 0 ? { label: 'Enter a label, for example DL-RW121.' } : n > 100 ? { label: 'The label must not exceed 100 characters.' } : {}
