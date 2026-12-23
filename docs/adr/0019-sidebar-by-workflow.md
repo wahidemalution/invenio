@@ -31,6 +31,8 @@ for the sidebar.
   session, like the theme: `localStorage` is barred by the lint rule.
 - Hidden screens (ADR-0014) stay hidden: Connections, IP Addresses, VLANs & VRFs
   under Infrastructure, Maintenance Windows under Monitoring.
+- Text stays at the old size (items 12 px, headings 11 px, rows 31 px) instead of
+  the handoff's 14 px: the owner chose this after seeing both.
 - No alert count in the menu. The shell has no such number now, and the handoff
   excludes a new polling request for it.
 
