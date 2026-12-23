@@ -6,7 +6,7 @@ RUN apk upgrade --no-cache && apk add --no-cache age \
  && mkdir -p /backups /dbdisk && chown postgres:postgres /backups /dbdisk
 COPY deploy/backup/backup.sh /usr/local/bin/dcim-backup
 COPY deploy/backup/restore.sh /usr/local/bin/dcim-restore
-COPY deploy/postgres/after-restore.sql /usr/local/share/dcim/after-restore.sql
+COPY deploy/postgres/after-restore.sql deploy/postgres/after-restore-vault.sql /usr/local/share/dcim/
 USER postgres
 VOLUME ["/backups", "/dbdisk"]
 ENTRYPOINT ["/usr/local/bin/dcim-backup"]

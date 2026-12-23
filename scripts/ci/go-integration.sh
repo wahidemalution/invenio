@@ -13,6 +13,6 @@ if [[ -n "${TEST_DATABASE:-}" ]]; then
   done
 fi
 if [[ $# -eq 0 ]]; then
-  set -- ./internal/store/... ./internal/auth/... ./internal/inventory/... ./internal/vault/... ./internal/httpapi/... ./internal/collector/...
+  set -- ./internal/store/... ./internal/auth/... ./internal/inventory/... ./internal/vault/... ./internal/vaultimport/... ./internal/httpapi/... ./internal/collector/...
 fi
 go test -v -p 1 -race -count=1 -tags integration "$@"

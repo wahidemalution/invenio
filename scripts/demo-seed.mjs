@@ -115,7 +115,7 @@ for (const [i, dc] of dcs.entries()) {
       const ipmi = monitored ? ipmiBase + 10 + r : spareIpmi.shift()
       await post('/ipam/addresses', { address: `198.51.100.${ipmi}`, device_id: d.id, interface_id: d.ifs.bmc, description: `IPMI ${name}` })
       if (!monitored) continue
-      await post(`/devices/${d.id}/bmc`, { host: `198.51.100.${ipmi}`, tls: { mode: 'pin', pin_sha256: pins[ipmi] }, credential: { username: 'dcim-monitor', password: `FAKE_PASSWORD_bmc_${ipmi}` } })
+      await post(`/devices/${d.id}/bmc`, { host: `198.51.100.${ipmi}`, tls: { mode: 'pin', pin_sha256: pins[ipmi] }, credential: { label: `DL-${dc.code}-${r}1`, username: 'dcim-monitor', password: `FAKE_PASSWORD_bmc_${ipmi}` } })
       let ep
       for (let w = 0; w < 60; w++) {
         ep = (await call('GET', `/bmc/endpoints?limit=200&site_id=${site_id}`)).items.find(e => e.device_id === d.id)
@@ -128,6 +128,14 @@ for (const [i, dc] of dcs.entries()) {
     if (r === 4) await post(`/racks/${rack_id}/reservations`, { start_u: 20, height_u: 4, face: 'full', reason: 'Planned storage expansion' })
   }
 }
+
+// Credentials in the vault without a device (ADR-0018); one is retired.
+const spare = async (code, label, ip, pin) => post('/bmc/credentials', { site_id: siteIds[code], host: `198.51.100.${ip}`, tls: { mode: 'pin', pin_sha256: pin }, credential: { label, username: 'dcim-monitor', password: `FAKE_PASSWORD_bmc_${ip}` } })
+await spare('TVI', 'DL-RW121', 61, pins[61])
+await spare('TVI', 'DL-RW122', 62, pins[62])
+await spare('DTP', 'DL-RW301', 190, pins[190])
+const old = await spare('TVI', 'DL-RW099', 60, pins[61])
+await post(`/bmc/credentials/${old.id}/retire`, { row_version: old.row_version })
 
 const at = hours => new Date(Date.now() + hours * 3600_000).toISOString()
 await post('/maintenance-windows', { site_id: siteIds.DTP, starts_at: at(48), ends_at: at(50), reason: 'Replace UPS battery (example)' })

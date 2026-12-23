@@ -28,7 +28,7 @@ services:
     cap_add: [NET_ADMIN]
     restart: "no"
   collector:
-    networks: [backend, bmcnet]
+    networks: [backend, vault-collector, bmcnet]
 networks:
   bmcnet:
     internal: true

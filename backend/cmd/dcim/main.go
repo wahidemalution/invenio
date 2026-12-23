@@ -112,11 +112,8 @@ func runAPI(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	svc, pool, err := newAuthService(ctx, cfg, log, "dcim-api")
-	if err != nil {
-		return err
-	}
-	defer pool.Close()
+	// Settings first: a wrong one must not hide behind a database that is
+	// still starting.
 	if err := cfg.RequireVault(os.ReadFile); err != nil {
 		return err
 	}
@@ -131,6 +128,11 @@ func runAPI(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	svc, pool, err := newAuthService(ctx, cfg, log, "dcim-api")
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
 
 	log.Info("starting",
 		slog.String("version", version.Version),

@@ -1,0 +1,26 @@
+# Adds the one-off import of BMC passwords from before the credential vault
+# (ADR-0018, decision 8). Used by scripts/vault-import.sh only: this is the
+# one place where one container reaches both databases and both keys.
+services:
+  vault-import:
+    profiles: [vault-import]
+    image: invenio-dcim:${IMAGE_TAG:-dev}
+    command: ["vault", "import"]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL_FILE: /run/secrets/db_migrator_url
+      BMC_PRIVATE_KEY_FILE: /run/secrets/bmc_key_v1
+      VAULT_DATABASE_URL_FILE: /run/secrets/vault_db_app_url
+      VAULT_PRIVATE_KEY_FILE: /run/secrets/vault_key
+      VAULT_PREVIOUS_KEY_FILE: /run/secrets/vault_key_previous
+    secrets: [db_migrator_url, bmc_key_v1, vault_db_app_url, vault_key, vault_key_previous]
+    networks: [backend, vault-data]
+    deploy:
+      resources:
+        limits: { cpus: "1", memory: 256m }
+
+secrets:
+  bmc_key_v1: { file: "${SECRETS_DIR:-./.secrets}/bmc_key_v1.pem" }

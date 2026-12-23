@@ -36,6 +36,22 @@ func runVault(ctx context.Context, cfg *config.Config, log *slog.Logger, args []
 	if err := cfg.RequireDatabase(); err != nil {
 		return err
 	}
+	var keys *vault.Keys
+	if sub != "migrate" {
+		if err := config.RequireKeyFile("VAULT_PRIVATE_KEY_FILE", cfg.Vault.PrivateKeyFile, os.ReadFile); err != nil {
+			return err
+		}
+		k, err := vault.LoadKeys(cfg.Vault.PrivateKeyFile, cfg.Vault.PreviousKeyFile)
+		if err != nil {
+			return err
+		}
+		keys = k
+	}
+	if sub == "serve" {
+		if err := cfg.RequireVaultTLS(os.ReadFile); err != nil {
+			return err
+		}
+	}
 	pool, err := store.OpenWithRetry(ctx, log, cfg.DatabaseURL, "dcim-vault-"+sub)
 	if err != nil {
 		return err
@@ -48,13 +64,6 @@ func runVault(ctx context.Context, cfg *config.Config, log *slog.Logger, args []
 		}
 		log.Info("vault migrations complete", slog.Int("applied", n))
 		return nil
-	}
-	if err := config.RequireKeyFile("VAULT_PRIVATE_KEY_FILE", cfg.Vault.PrivateKeyFile, os.ReadFile); err != nil {
-		return err
-	}
-	keys, err := vault.LoadKeys(cfg.Vault.PrivateKeyFile, cfg.Vault.PreviousKeyFile)
-	if err != nil {
-		return err
 	}
 	svc := vault.NewService(pool, keys, vault.DefaultLimits())
 	switch sub {
@@ -98,9 +107,6 @@ func printJSON(v any) error {
 }
 
 func serveVault(ctx context.Context, cfg *config.Config, log *slog.Logger, pool *pgxpool.Pool, svc *vault.Service) error {
-	if err := cfg.RequireVaultTLS(os.ReadFile); err != nil {
-		return err
-	}
 	api, col, err := vault.Servers(svc, log, vaultFiles(cfg), cfg.Vault.APIAddr, cfg.Vault.CollectorAddr)
 	if err != nil {
 		return err

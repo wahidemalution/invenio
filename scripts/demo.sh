@@ -24,7 +24,8 @@ mock="$SECRETS_DIR/mockbmc"
 mkdir -p "$mock" && chmod 700 "$mock"
 rm -f "$mock"/*.pin "$mock"/*.ca.pem
 # One mock BMC per rack: host 32*dc + 10 + rack (see compose.demo.yaml).
-hosts=""
+# Three more belong to credentials that no device uses yet.
+hosts="61 62 190 "
 for dc in 1 2 3 4 5; do for rack in 1 2 3 4 5; do hosts+="$((32 * dc + 10 + rack)) "; done; done
 for n in $hosts; do printf 'FAKE_PASSWORD_bmc_%s\n' "$n" >"$mock/198.51.100.$n.password"; done
 

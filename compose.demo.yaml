@@ -22,6 +22,19 @@ x-mockbmc: &mockbmc
       limits: { cpus: "0.1", memory: 32m }
 
 services:
+  # Not used by any device: for trying a stored credential by hand.
+  mockbmc-spare-1:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.61", "-password-file", "/mock/198.51.100.61.password", "-cert-dir", "/mock", "-load", "0.8"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.61 } }
+  mockbmc-spare-2:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.62", "-password-file", "/mock/198.51.100.62.password", "-cert-dir", "/mock", "-load", "1.1"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.62 } }
+  mockbmc-spare-3:
+    <<: *mockbmc
+    command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.190", "-password-file", "/mock/198.51.100.190.password", "-cert-dir", "/mock", "-load", "0.9"]
+    networks: { bmcnet: { ipv4_address: 198.51.100.190 } }
   mockbmc-tvi-1:
     <<: *mockbmc
     command: ["-fixture", "dell-idrac9", "-ip", "198.51.100.43", "-password-file", "/mock/198.51.100.43.password", "-cert-dir", "/mock", "-load", "0.9"]
@@ -123,7 +136,7 @@ services:
     command: ["-fixture", "dell-idrac8", "-ip", "198.51.100.175", "-password-file", "/mock/198.51.100.175.password", "-cert-dir", "/mock"]
     networks: { bmcnet: { ipv4_address: 198.51.100.175 } }
   collector:
-    networks: [backend, bmcnet]
+    networks: [backend, vault-collector, bmcnet]
     depends_on:
       mockbmc-tvi-1: { condition: service_started }
       mockbmc-tvi-2: { condition: service_started }

@@ -21,7 +21,7 @@ run() {
 integration() {
   local groups=(
     "./internal/httpapi/..."
-    "./internal/collector/... ./internal/vault/..."
+    "./internal/collector/... ./internal/vault/... ./internal/vaultimport/..."
     "./internal/store/... ./internal/auth/... ./internal/inventory/..."
   ) pids=() rc=0 i logs
   logs="$(mktemp -d)"

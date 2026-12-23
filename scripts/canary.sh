@@ -17,6 +17,8 @@ fi
 cd "$(dirname "$0")/.."
 export COMPOSE_PROJECT_NAME=invenio-dcim-canary COMPOSE_FILE=compose.yaml:compose.prod.yaml
 export SECRETS_DIR="$PWD/.secrets-canary" HTTPS_PORT=9445 BIND_ADDRESS=127.0.0.1
+# Reachable from this machine only; Caddy sees Docker's own gateway address.
+export ALLOWED_CLIENT_CIDRS="127.0.0.0/8 172.16.0.0/12 192.168.0.0/16"
 export SITE_ADDRESS=localhost APP_PUBLIC_URL=https://localhost:9445
 case "${1:-up}" in
   up) ;;
@@ -32,6 +34,8 @@ if [[ ! -s "$SECRETS_DIR/tls_cert.pem" ]]; then
   # Caddy runs as another user; the directory itself stays closed to others.
   chmod 644 "$SECRETS_DIR/tls_key.pem" "$SECRETS_DIR/tls_cert.pem"
 fi
+# Passwords stored before the credential vault move into it (ADR-0018).
+scripts/vault-import.sh
 docker compose up -d --build --wait --wait-timeout 180
 first="$SECRETS_DIR/first_password"
 if [[ "$(docker compose exec -T postgres psql -U postgres -d dcim -XqAt -c 'SELECT count(*) FROM users')" == 0 ]]; then

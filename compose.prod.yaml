@@ -32,7 +32,7 @@ services:
     # The way to the BMCs. Limit it to the management network on the host
     # firewall (docs/runbooks/deployment.md); the application itself only
     # dials addresses inside the approved networks of a site.
-    networks: [backend, management]
+    networks: [backend, vault-collector, management]
 
   backup:
     restart: always
@@ -41,11 +41,34 @@ services:
       - ${BACKUP_DIR:-backups}:/backups
       - dbdisk:/dbdisk
 
+  vault-db:
+    restart: always
+
+  vault-migrate:
+    environment:
+      APP_ENV: production
+
+  vault:
+    restart: always
+    environment:
+      APP_ENV: production
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:?set APP_PUBLIC_URL}
+
+  vault-backup:
+    restart: always
+    volumes: !override
+      # VAULT_BACKUP_DIR: not the same directory as BACKUP_DIR.
+      - ${VAULT_BACKUP_DIR:-vault_backups}:/backups
+      - dbdisk:/dbdisk
+
   caddy:
     restart: always
     command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.prod", "--adapter", "caddyfile"]
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS to the internal DNS name}
+      # Networks whose browsers may open the application, separated by spaces.
+      # The host firewall comes first (docs/runbooks/deployment.md).
+      ALLOWED_CLIENT_CIDRS: ${ALLOWED_CLIENT_CIDRS:?set ALLOWED_CLIENT_CIDRS to the networks that may open the application}
     ports: !override
       - "${BIND_ADDRESS:?set BIND_ADDRESS to the application network interface}:${HTTPS_PORT:-443}:8443"
     secrets: [tls_cert, tls_key]

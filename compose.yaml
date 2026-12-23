@@ -30,6 +30,18 @@ x-app-env: &app-env
   COLLECTOR_POLL_SITE_CAP: ${COLLECTOR_POLL_SITE_CAP:-10}
   METRICS_RAW_RETENTION_DAYS: ${METRICS_RAW_RETENTION_DAYS:-14}
 
+x-backup: &backup
+  image: invenio-dcim-backup:${IMAGE_TAG:-dev}
+  build:
+    context: .
+    dockerfile: deploy/docker/backup.Dockerfile
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  restart: unless-stopped
+  stop_grace_period: 20s
+
 services:
   postgres:
     image: postgres:18.7-alpine
@@ -85,15 +97,23 @@ services:
       <<: *app-env
       DATABASE_URL_FILE: /run/secrets/db_api_url
       MFA_KEK_FILE: /run/secrets/mfa_kek_v1
-      BMC_PUBLIC_KEY_FILE: /run/secrets/bmc_key_v1_pub
+      # The credential vault (ADR-0018): this side can store passwords, sealed
+      # with the public key, and never read one.
+      VAULT_URL: https://vault:8443
+      VAULT_PUBLIC_KEY_FILE: /run/secrets/vault_key_pub
+      VAULT_TLS_CERT_FILE: /run/secrets/vault_api_client_cert
+      VAULT_TLS_KEY_FILE: /run/secrets/vault_api_client_key
+      VAULT_TLS_CA_FILE: /run/secrets/vault_ca
       HTTP_ADDR: ":8080"
       # The API is reachable only from Caddy on the internal backend network,
       # so X-Forwarded-For (set by Caddy, client values discarded) is trusted
       # from private ranges. Used for per-IP login limits and audit IPs.
       TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-172.16.0.0/12,10.0.0.0/8,192.168.0.0/16}
-    secrets: [db_api_url, mfa_kek_v1, bmc_key_v1_pub]
+    secrets: [db_api_url, mfa_kek_v1, vault_key_pub, vault_api_client_cert, vault_api_client_key, vault_ca]
+    networks: [backend, vault-app]
     depends_on:
       migrate: { condition: service_completed_successfully }
+      vault: { condition: service_started }
     healthcheck:
       test: ["CMD", "/usr/local/bin/dcim", "healthcheck", "http://127.0.0.1:8080/health/ready"]
       interval: 10s
@@ -129,13 +149,84 @@ services:
     environment:
       <<: *app-env
       DATABASE_URL_FILE: /run/secrets/db_collector_url
-      BMC_PRIVATE_KEY_FILE: /run/secrets/bmc_key_v1
+      # It asks the vault for one password at each login and holds no key.
+      VAULT_URL: https://vault:8444
+      VAULT_TLS_CERT_FILE: /run/secrets/vault_collector_client_cert
+      VAULT_TLS_KEY_FILE: /run/secrets/vault_collector_client_key
+      VAULT_TLS_CA_FILE: /run/secrets/vault_ca
       HEALTH_ADDR: "127.0.0.1:8081"
-    # The collector is the only process that receives the BMC private key.
-    # A management-network attachment is added in M4, scoped by allowlist.
-    secrets: [db_collector_url, bmc_key_v1]
+    secrets: [db_collector_url, vault_collector_client_cert, vault_collector_client_key, vault_ca]
+    networks: [backend, vault-collector]
     depends_on:
       migrate: { condition: service_completed_successfully }
+      vault: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/dcim", "healthcheck", "http://127.0.0.1:8081/health/live"]
+      interval: 15s
+      timeout: 4s
+      retries: 4
+    deploy:
+      resources:
+        limits: { cpus: "1", memory: 256m }
+
+  # Credential vault (ADR-0018). It alone holds the private key. It has no
+  # route to the BMCs, to the application's database or out of this host.
+  vault-db:
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/vault_postgres_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    secrets: [vault_postgres_password, vault_db_owner_password, vault_db_app_password, vault_db_backup_password]
+    volumes:
+      - vaultdata:/var/lib/postgresql
+      - ./deploy/postgres/vault-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    healthcheck:
+      # TCP: the server that runs the init scripts listens on its socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d vault"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [vault-data]
+    deploy:
+      resources:
+        limits: { cpus: "1", memory: 256m }
+
+  vault-migrate:
+    <<: *app
+    command: ["vault", "migrate"]
+    restart: "no"
+    environment:
+      <<: *app-env
+      DATABASE_URL_FILE: /run/secrets/vault_db_owner_url
+    secrets: [vault_db_owner_url]
+    networks: [vault-data]
+    depends_on:
+      vault-db: { condition: service_healthy }
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 128m }
+
+  vault:
+    <<: *app
+    command: ["vault"]
+    environment:
+      <<: *app-env
+      DATABASE_URL_FILE: /run/secrets/vault_db_app_url
+      VAULT_PRIVATE_KEY_FILE: /run/secrets/vault_key
+      VAULT_PREVIOUS_KEY_FILE: /run/secrets/vault_key_previous
+      VAULT_TLS_CERT_FILE: /run/secrets/vault_server_cert
+      VAULT_TLS_KEY_FILE: /run/secrets/vault_server_key
+      VAULT_TLS_CA_FILE: /run/secrets/vault_ca
+      HEALTH_ADDR: "127.0.0.1:8081"
+    secrets: [vault_db_app_url, vault_key, vault_key_previous, vault_server_cert, vault_server_key, vault_ca]
+    networks: [vault-app, vault-collector, vault-data]
+    depends_on:
+      vault-migrate: { condition: service_completed_successfully }
     healthcheck:
       test: ["CMD", "/usr/local/bin/dcim", "healthcheck", "http://127.0.0.1:8081/health/live"]
       interval: 15s
@@ -148,16 +239,7 @@ services:
   # Daily encrypted backups (ADR-0013). It holds the public recipient only;
   # the age identity that opens them belongs somewhere else.
   backup:
-    image: invenio-dcim-backup:${IMAGE_TAG:-dev}
-    build:
-      context: .
-      dockerfile: deploy/docker/backup.Dockerfile
-    read_only: true
-    tmpfs: [/tmp]
-    security_opt: [no-new-privileges:true]
-    cap_drop: [ALL]
-    restart: unless-stopped
-    stop_grace_period: 20s
+    <<: *backup
     environment:
       BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
@@ -177,6 +259,35 @@ services:
     deploy:
       resources:
         limits: { cpus: "1", memory: 256m }
+
+  # The same for the vault's own database. Without the vault's private key,
+  # which is in no backup, its content cannot be read even when decrypted.
+  vault-backup:
+    <<: *backup
+    environment:
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
+      BACKUP_NAME: vault
+      PGHOST: vault-db
+      PGDATABASE: vault
+      PGUSER: vault_backup
+      PGPASSWORD_FILE: /run/secrets/vault_db_backup_password
+    secrets: [vault_db_backup_password, backup_recipient]
+    volumes:
+      - vault_backups:/backups
+      - dbdisk:/dbdisk
+    networks: [vault-data]
+    depends_on:
+      vault-migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/dcim-backup", "health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256m }
 
   caddy:
     image: invenio-dcim-caddy:${IMAGE_TAG:-dev}
@@ -226,9 +337,15 @@ networks:
   backend:
     internal: true
   edge: {}
+  # One network per pair, so no other container can even reach the vault.
+  vault-app: { internal: true }
+  vault-collector: { internal: true }
+  vault-data: { internal: true }
 
 volumes:
   pgdata: {}
+  vaultdata: {}
+  vault_backups: {}
   backups: {}
   dbdisk: {}
   caddy_data: {}
@@ -247,8 +364,22 @@ secrets:
   db_api_url: { file: "${SECRETS_DIR:-./.secrets}/db_api_url" }
   db_worker_url: { file: "${SECRETS_DIR:-./.secrets}/db_worker_url" }
   db_collector_url: { file: "${SECRETS_DIR:-./.secrets}/db_collector_url" }
-  # ADR-0004: the API holds the MFA key and the BMC public key only; the
-  # collector alone holds the BMC private key.
   mfa_kek_v1: { file: "${SECRETS_DIR:-./.secrets}/mfa_kek_v1" }
-  bmc_key_v1_pub: { file: "${SECRETS_DIR:-./.secrets}/bmc_key_v1.pub.pem" }
-  bmc_key_v1: { file: "${SECRETS_DIR:-./.secrets}/bmc_key_v1.pem" }
+  # ADR-0018. Only the vault container mounts vault_key. The key of the CA
+  # that signs these certificates is mounted nowhere.
+  vault_postgres_password: { file: "${SECRETS_DIR:-./.secrets}/vault_postgres_password" }
+  vault_db_owner_password: { file: "${SECRETS_DIR:-./.secrets}/vault_db_owner_password" }
+  vault_db_app_password: { file: "${SECRETS_DIR:-./.secrets}/vault_db_app_password" }
+  vault_db_backup_password: { file: "${SECRETS_DIR:-./.secrets}/vault_db_backup_password" }
+  vault_db_owner_url: { file: "${SECRETS_DIR:-./.secrets}/vault_db_owner_url" }
+  vault_db_app_url: { file: "${SECRETS_DIR:-./.secrets}/vault_db_app_url" }
+  vault_key: { file: "${SECRETS_DIR:-./.secrets}/vault_key.pem" }
+  vault_key_pub: { file: "${SECRETS_DIR:-./.secrets}/vault_key.pub.pem" }
+  vault_key_previous: { file: "${SECRETS_DIR:-./.secrets}/vault_key_previous.pem" }
+  vault_ca: { file: "${SECRETS_DIR:-./.secrets}/vault_ca.pem" }
+  vault_server_cert: { file: "${SECRETS_DIR:-./.secrets}/vault_server.pem" }
+  vault_server_key: { file: "${SECRETS_DIR:-./.secrets}/vault_server.key" }
+  vault_api_client_cert: { file: "${SECRETS_DIR:-./.secrets}/vault_api_client.pem" }
+  vault_api_client_key: { file: "${SECRETS_DIR:-./.secrets}/vault_api_client.key" }
+  vault_collector_client_cert: { file: "${SECRETS_DIR:-./.secrets}/vault_collector_client.pem" }
+  vault_collector_client_key: { file: "${SECRETS_DIR:-./.secrets}/vault_collector_client.key" }

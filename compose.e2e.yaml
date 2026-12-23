@@ -31,7 +31,7 @@ services:
     command: ["-fixture", "dell-idrac9", "-ip", "192.0.2.13", "-username", "dcim-monitor", "-password-file", "/mock/192.0.2.13.password", "-cert-dir", "/mock"]
     networks: { bmcnet: { ipv4_address: 192.0.2.13 } }
   collector:
-    networks: [backend, bmcnet]
+    networks: [backend, vault-collector, bmcnet]
     depends_on:
       mockbmc-1: { condition: service_started }
       mockbmc-2: { condition: service_started }

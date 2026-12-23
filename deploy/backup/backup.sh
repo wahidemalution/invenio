@@ -12,6 +12,7 @@ cd /backups
 interval_h="${BACKUP_INTERVAL_HOURS:-24}"
 keep_days="${BACKUP_KEEP_DAYS:-30}"
 keep_min=3
+base="${BACKUP_NAME:-dcim}"   # dcim: the application, vault: the credential vault
 for v in "$interval_h" "$keep_days"; do
   [[ "$v" =~ ^[1-9][0-9]{0,3}$ ]] || { echo '{"level":"ERROR","msg":"BACKUP_INTERVAL_HOURS and BACKUP_KEEP_DAYS must be positive numbers"}' >&2; exit 2; }
 done
@@ -20,14 +21,14 @@ log() { printf '{"time":"%s","level":"%s","role":"backup","msg":"%s"}\n' "$(date
 
 db_env() {
   export PGHOST="${PGHOST:-postgres}" PGDATABASE="${PGDATABASE:-dcim}" PGUSER="${PGUSER:-dcim_backup}" PGCONNECT_TIMEOUT=5
-  PGPASSWORD="$(cat /run/secrets/db_backup_password)"
+  PGPASSWORD="$(cat "${PGPASSWORD_FILE:-/run/secrets/db_backup_password}")"
   export PGPASSWORD
 }
 sql() { psql -XqAt -v ON_ERROR_STOP=1 "$@"; }
 
-# Files are named dcim-<UTC time>.dump.age; an unfinished one is always
+# Files are named <name>-<UTC time>.dump.age; an unfinished one is always
 # /backups/unfinished, so it can never be mistaken for a backup.
-list() { find /backups -maxdepth 1 -type f -name 'dcim-*.dump.age' | sed 's|.*/||' | sort -r; }
+list() { find /backups -maxdepth 1 -type f -name "$base-*.dump.age" | sed 's|.*/||' | sort -r; }
 
 # Callers test the result, which turns "set -e" off in here: every step that
 # matters is checked on its own.
@@ -54,7 +55,7 @@ run_backup() {
       else code=""; fi
     fi
   fi
-  name="dcim-$(date -u +%Y%m%dT%H%M%SZ).dump.age"
+  name="$base-$(date -u +%Y%m%dT%H%M%SZ).dump.age"
   if [[ -z "$code" ]]; then
     { sync /backups/unfinished && mv /backups/unfinished "/backups/$name" && sha256sum "/backups/$name" | sed 's|/backups/||' >"/backups/$name.sha256" && sync /backups; } || code=write_failed
   fi

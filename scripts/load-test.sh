@@ -25,7 +25,7 @@ case "${1:-}" in
     scripts/bootstrap.sh "$SECRETS_DIR" >/dev/null
     scripts/backup-key.sh "$SECRETS_DIR" >/dev/null
     echo "$LOAD_DEVICES" >"$SECRETS_DIR/devices"
-    docker compose up -d --build --wait --wait-timeout 180 postgres migrate api worker collector backup farm 2>&1 | grep -i error || true
+    docker compose up -d --build --wait --wait-timeout 180 postgres migrate api vault worker collector backup farm 2>&1 | grep -i error || true
     docker compose up farm-net >/dev/null 2>&1
     # Every claim is logged by a trigger in this throwaway database only, so
     # the start delay and duration of each poll are measured, not estimated.

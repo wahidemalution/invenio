@@ -10,29 +10,36 @@
 
 {$SITE_ADDRESS}:8443 {
 	tls /run/secrets/tls_cert /run/secrets/tls_key
-	# Compression would hold small live events back.
-	@compressible not path /api/v1/events/stream
-	encode @compressible zstd gzip
-	header {
-		Strict-Transport-Security "max-age=31536000"
-		X-Content-Type-Options nosniff
-		Referrer-Policy no-referrer
-		X-Frame-Options DENY
-		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
-		-Server
-	}
-	handle /api/* {
-		reverse_proxy api:8080 {
-			flush_interval -1
+	# route runs its content in the written order. Without it Caddy would serve
+	# the page before it looks at the address.
+	route {
+		# The address of the TCP connection, never a header.
+		@outside not remote_ip {$ALLOWED_CLIENT_CIDRS}
+		abort @outside
+		# Compression would hold small live events back.
+		@compressible not path /api/v1/events/stream
+		encode @compressible zstd gzip
+		header {
+			Strict-Transport-Security "max-age=31536000"
+			X-Content-Type-Options nosniff
+			Referrer-Policy no-referrer
+			X-Frame-Options DENY
+			Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+			-Server
 		}
-	}
-	handle /health/* {
-		reverse_proxy api:8080
-	}
-	handle {
-		root * /srv
-		try_files {path} /index.html
-		file_server
+		handle /api/* {
+			reverse_proxy api:8080 {
+				flush_interval -1
+			}
+		}
+		handle /health/* {
+			reverse_proxy api:8080
+		}
+		handle {
+			root * /srv
+			try_files {path} /index.html
+			file_server
+		}
 	}
 }
 
