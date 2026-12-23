@@ -1606,7 +1606,10 @@ paths:
       parameters:
         - { name: site_id, in: query, schema: { type: string, format: uuid } }
         - { name: status, in: query, schema: { $ref: '#/components/schemas/BmcEndpointStatus' } }
+        - { name: connectivity, in: query, schema: { type: string, enum: [reachable, unreachable, auth_failed, tls_failed, unknown, not_checked] }, description: 'not_checked is an endpoint whose connectivity is null.' }
+        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: 'Part of the device name or of address:port.' }
         - { $ref: '#/components/parameters/Limit' }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 100000, default: 1 }, description: 'Numbered page of `limit` rows, instead of a cursor. A page after the last one is empty.' }
         - { $ref: '#/components/parameters/Cursor' }
       responses:
         '200':
@@ -4143,10 +4146,12 @@ components:
           items: { $ref: '#/components/schemas/ProcessHeartbeat' }
     BmcEndpointPage:
       type: object
-      required: [items, next_cursor]
+      required: [items, next_cursor, total, registered]
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/BmcEndpoint' } }
         next_cursor: { type: [string, 'null'] }
+        total: { type: integer, description: Rows that match every filter. }
+        registered: { type: integer, description: Every endpoint in the caller's scope; filters do not change it. }
     CreateBmcEndpointRequest:
       type: object
       additionalProperties: false

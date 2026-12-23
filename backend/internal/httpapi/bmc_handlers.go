@@ -490,15 +490,42 @@ func (a *api) listBmcEndpoints(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	connectivity := r.URL.Query().Get("connectivity")
+	switch connectivity {
+	case "", "reachable", "unreachable", "auth_failed", "tls_failed", "unknown", "not_checked":
+	default:
+		invalid(w, r, "connectivity", "Unknown connectivity.")
+		return
+	}
 	limit := pageLimit(r)
+	number, ok := pageNumber(w, r)
+	if !ok {
+		return
+	}
 	q := a.d.Auth.Queries()
+	status, search := ptrIf(r.URL.Query().Get("status")), searchTerm(r)
 	rows, err := q.ListBmcEndpoints(r.Context(), store.ListBmcEndpointsParams{AllSites: sc.All, SiteIds: nonNil(sc.Sites), SiteID: siteID,
-		Status: ptrIf(r.URL.Query().Get("status")), AfterKey: key, AfterID: after, PageLimit: limit + 1})
+		Status: status, Connectivity: ptrIf(connectivity), Q: search, AfterKey: key, AfterID: after, PageLimit: limit + 1, Skip: (number - 1) * limit})
 	if err != nil {
 		a.internal(w, r, err)
 		return
 	}
-	out := page[bmcEndpointDTO]{Items: []bmcEndpointDTO{}}
+	total, err := q.CountBmcEndpoints(r.Context(), store.CountBmcEndpointsParams{AllSites: sc.All, SiteIds: nonNil(sc.Sites), SiteID: siteID,
+		Status: status, Connectivity: ptrIf(connectivity), Q: search})
+	if err != nil {
+		a.internal(w, r, err)
+		return
+	}
+	registered, err := q.CountBmcEndpoints(r.Context(), store.CountBmcEndpointsParams{AllSites: sc.All, SiteIds: nonNil(sc.Sites)})
+	if err != nil {
+		a.internal(w, r, err)
+		return
+	}
+	out := struct {
+		page[bmcEndpointDTO]
+		Total      int32 `json:"total"`
+		Registered int32 `json:"registered"`
+	}{page[bmcEndpointDTO]{Items: []bmcEndpointDTO{}}, total, registered}
 	for i, m := range rows {
 		if int32(i) == limit {
 			c := encodeCursor(strings.ToLower(rows[i-1].DeviceName), rows[i-1].ID)

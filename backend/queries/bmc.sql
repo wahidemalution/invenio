@@ -132,9 +132,20 @@ WHERE e.archived_at IS NULL
   AND (sqlc.arg(all_sites)::boolean OR e.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
   AND (sqlc.narg(site_id)::uuid IS NULL OR e.site_id = sqlc.narg(site_id))
   AND (sqlc.narg(status)::text IS NULL OR e.status = sqlc.narg(status))
+  AND (sqlc.narg(connectivity)::text IS NULL OR coalesce(e.connectivity, 'not_checked') = sqlc.narg(connectivity))
+  AND (sqlc.narg(q)::text IS NULL OR d.name ILIKE '%' || sqlc.narg(q) || '%' OR (host(e.host) || ':' || e.port) ILIKE '%' || sqlc.narg(q) || '%')
   AND (lower(d.name), e.id) > (sqlc.arg(after_key)::text, sqlc.arg(after_id)::uuid)
 ORDER BY lower(d.name), e.id
-LIMIT sqlc.arg(page_limit);
+LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(skip);
+
+-- name: CountBmcEndpoints :one
+SELECT count(*)::int FROM bmc_endpoints e JOIN devices d ON d.id = e.device_id
+WHERE e.archived_at IS NULL
+  AND (sqlc.arg(all_sites)::boolean OR e.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
+  AND (sqlc.narg(site_id)::uuid IS NULL OR e.site_id = sqlc.narg(site_id))
+  AND (sqlc.narg(status)::text IS NULL OR e.status = sqlc.narg(status))
+  AND (sqlc.narg(connectivity)::text IS NULL OR coalesce(e.connectivity, 'not_checked') = sqlc.narg(connectivity))
+  AND (sqlc.narg(q)::text IS NULL OR d.name ILIKE '%' || sqlc.narg(q) || '%' OR (host(e.host) || ':' || e.port) ILIKE '%' || sqlc.narg(q) || '%');
 
 -- Changing what the collector talks to, or with which credential, forgets
 -- every earlier observation and review.

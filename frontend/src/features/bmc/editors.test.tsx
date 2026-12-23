@@ -168,12 +168,12 @@ describe('BMC identity review editor', () => {
 describe('management network editor', () => {
   it('previews site, range and port with the no-scan notice, and sends the same payload', async () => {
     stub({
-      '/api/v1/bmc/management-cidrs': { items: [] }, '/api/v1/bmc/endpoints': { items: [], next_cursor: null },
+      '/api/v1/bmc/management-cidrs': { items: [] }, '/api/v1/bmc/endpoints': { items: [], next_cursor: null, total: 0, registered: 0 },
       '/api/v1/sites': { items: [{ id: 's1', code: 'LAB', name: 'Lab' }], next_cursor: null },
       'POST /api/v1/bmc/management-cidrs': { id: 'c1' }
     })
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/settings/collectors'] })} /></QueryClientProvider>)
+      <RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/settings/collectors?tab=networks'] })} /></QueryClientProvider>)
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Add network' }))
     const dialog = screen.getByRole('dialog', { name: 'Add management network' })

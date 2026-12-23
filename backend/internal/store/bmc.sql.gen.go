@@ -251,6 +251,39 @@ func (q *Queries) CountBmcCredentials(ctx context.Context, arg CountBmcCredentia
 	return items, nil
 }
 
+const countBmcEndpoints = `-- name: CountBmcEndpoints :one
+SELECT count(*)::int FROM bmc_endpoints e JOIN devices d ON d.id = e.device_id
+WHERE e.archived_at IS NULL
+  AND ($1::boolean OR e.site_id = ANY($2::uuid[]))
+  AND ($3::uuid IS NULL OR e.site_id = $3)
+  AND ($4::text IS NULL OR e.status = $4)
+  AND ($5::text IS NULL OR coalesce(e.connectivity, 'not_checked') = $5)
+  AND ($6::text IS NULL OR d.name ILIKE '%' || $6 || '%' OR (host(e.host) || ':' || e.port) ILIKE '%' || $6 || '%')
+`
+
+type CountBmcEndpointsParams struct {
+	AllSites     bool        `json:"all_sites"`
+	SiteIds      []uuid.UUID `json:"site_ids"`
+	SiteID       *uuid.UUID  `json:"site_id"`
+	Status       *string     `json:"status"`
+	Connectivity *string     `json:"connectivity"`
+	Q            *string     `json:"q"`
+}
+
+func (q *Queries) CountBmcEndpoints(ctx context.Context, arg CountBmcEndpointsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countBmcEndpoints,
+		arg.AllSites,
+		arg.SiteIds,
+		arg.SiteID,
+		arg.Status,
+		arg.Connectivity,
+		arg.Q,
+	)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countDeviceBmcEndpoints = `-- name: CountDeviceBmcEndpoints :one
 SELECT count(*)::int FROM bmc_endpoints WHERE device_id = $1 AND archived_at IS NULL
 `
@@ -1138,19 +1171,24 @@ WHERE e.archived_at IS NULL
   AND ($1::boolean OR e.site_id = ANY($2::uuid[]))
   AND ($3::uuid IS NULL OR e.site_id = $3)
   AND ($4::text IS NULL OR e.status = $4)
-  AND (lower(d.name), e.id) > ($5::text, $6::uuid)
+  AND ($5::text IS NULL OR coalesce(e.connectivity, 'not_checked') = $5)
+  AND ($6::text IS NULL OR d.name ILIKE '%' || $6 || '%' OR (host(e.host) || ':' || e.port) ILIKE '%' || $6 || '%')
+  AND (lower(d.name), e.id) > ($7::text, $8::uuid)
 ORDER BY lower(d.name), e.id
-LIMIT $7
+LIMIT $10 OFFSET $9
 `
 
 type ListBmcEndpointsParams struct {
-	AllSites  bool        `json:"all_sites"`
-	SiteIds   []uuid.UUID `json:"site_ids"`
-	SiteID    *uuid.UUID  `json:"site_id"`
-	Status    *string     `json:"status"`
-	AfterKey  string      `json:"after_key"`
-	AfterID   uuid.UUID   `json:"after_id"`
-	PageLimit int32       `json:"page_limit"`
+	AllSites     bool        `json:"all_sites"`
+	SiteIds      []uuid.UUID `json:"site_ids"`
+	SiteID       *uuid.UUID  `json:"site_id"`
+	Status       *string     `json:"status"`
+	Connectivity *string     `json:"connectivity"`
+	Q            *string     `json:"q"`
+	AfterKey     string      `json:"after_key"`
+	AfterID      uuid.UUID   `json:"after_id"`
+	Skip         int32       `json:"skip"`
+	PageLimit    int32       `json:"page_limit"`
 }
 
 type ListBmcEndpointsRow struct {
@@ -1187,8 +1225,11 @@ func (q *Queries) ListBmcEndpoints(ctx context.Context, arg ListBmcEndpointsPara
 		arg.SiteIds,
 		arg.SiteID,
 		arg.Status,
+		arg.Connectivity,
+		arg.Q,
 		arg.AfterKey,
 		arg.AfterID,
+		arg.Skip,
 		arg.PageLimit,
 	)
 	if err != nil {

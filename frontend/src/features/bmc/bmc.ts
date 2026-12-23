@@ -3,6 +3,8 @@ import type { Tone } from '@/components/status/Status'
 import { errorText } from '@/features/auth/messages'
 
 export const NONE = '—'
+/** Rows per page of the BMC Connections lists. */
+export const PAGE_SIZE = 15
 
 const statusMap: Record<BmcEndpoint['status'], { tone: Tone; label: string }> = {
   pending: { tone: 'unknown', label: 'Pending test' },
@@ -30,6 +32,9 @@ const connectivityMap: Record<BmcConnectivity, { tone: Tone; label: string }> = 
 export function connectivityView(c: BmcConnectivity | null | undefined): { tone: Tone; label: string } {
   return c ? connectivityMap[c] : { tone: 'unknown', label: NONE }
 }
+
+/** Filter choices; the last one finds endpoints that show "—". */
+export const connectivityOptions = [...Object.entries(connectivityMap).map(([value, v]) => ({ value, label: v.label })), { value: 'not_checked', label: 'Not checked yet' }]
 
 /** React Query refetchInterval: every 2 s while a test job is queued or running. */
 export const jobPollInterval = (status?: BmcJob['status']): number | false =>

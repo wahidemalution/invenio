@@ -18,7 +18,7 @@ import { PrefixesPage } from '@/features/inventory/PrefixesPage'
 import { AddressesPage } from '@/features/inventory/AddressesPage'
 import { VlansPage } from '@/features/inventory/VlansPage'
 import { DeviceTypesPage } from '@/features/inventory/DeviceTypesPage'
-import { ManagementCidrsPage } from '@/features/bmc/ManagementCidrsPage'
+import { BmcConnectionsPage } from '@/features/bmc/BmcConnectionsPage'
 import { BmcImportPage } from '@/features/bmc/BmcImportPage'
 import { VaultPage } from '@/features/vault/VaultPage'
 import { CredentialPage } from '@/features/vault/CredentialPage'
@@ -87,7 +87,7 @@ export const routes: RouteObject[] = [
           { path: 'ipam/prefixes', element: <PrefixesPage /> },
           { path: 'ipam/addresses', element: <AddressesPage /> },
           { path: 'ipam/vlans', element: <VlansPage /> },
-          { path: 'settings/collectors', element: <ManagementCidrsPage /> }
+          { path: 'settings/collectors', element: <BmcConnectionsPage /> }
         ] },
         { element: <RequirePermission anyOf={['credentials.manage']} />, children: [
           { path: 'settings/vault', element: <VaultPage /> },

@@ -434,6 +434,18 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
 .pager-pages { display: flex; align-items: center; gap: 2px; }
 .pager-gap { width: 32px; text-align: center; color: var(--muted-foreground); }
 .scroll-anchor { scroll-margin-top: 72px; }
+/* One row above a table: search, filters, and the tab's action at the right. Labels are for screen readers. */
+.table-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 12px; }
+.table-toolbar .field { flex: 0 1 170px; min-width: 0; }
+.table-toolbar .field:first-child { flex: 0 1 300px; }
+.table-toolbar .field label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.toolbar-end { margin-left: auto; }
+.panel-hint { margin: 6px 0 12px; font-size: 12px; color: var(--muted-foreground); }
+.panel-notice { margin-bottom: 12px; }
+.tab-count { padding: 0 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--muted); color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
+:is(th, td).row-no { width: 1%; text-align: right; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.stale-rows { opacity: .55; }
+.skeleton { display: block; width: 70%; height: 10px; border-radius: 4px; background: var(--muted); }
 .row-link:hover strong { text-decoration: underline; text-underline-offset: 3px; }
 .load-more { display: flex; justify-content: center; padding: 12px; border-top: 1px solid var(--border); }
 .grant-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; }
@@ -571,6 +583,12 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
   /* The whole row height is the target; the row itself stays as tall as before. */
   .row-actions > *, .pager-pages > button { width: 44px; height: 44px; }
   .nav-item, .nav-heading, .account, .account-menu > * { min-height: 44px; }
+  .table-toolbar .field { flex: 1 1 140px; }
+  .table-toolbar .field:first-child { flex: 1 1 100%; }
+  .table-toolbar :is(input, .native-select, button, a) { min-height: 44px; }
+  .tabs-touch { height: auto; }
+  .tabs-touch [role="tab"] { min-height: 44px; }
+  .pager-pages > button[data-size="sm"] { width: auto; }
   .pager { justify-content: center; }
   .pager-gap { width: 16px; }
   td > .row-link { min-height: 44px; align-content: center; margin-block: -8px; }

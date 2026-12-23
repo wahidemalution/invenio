@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryRouter, RouterProvider } from 'react-router'
@@ -10,7 +10,7 @@ import { connectivityView, jobPollInterval, statusView } from './bmc'
 const perms = (...p: string[]) => p.map(permission => ({ permission, all_sites: true, site_ids: [] }))
 const manager = perms('inventory.read', 'credentials.manage')
 
-type Handler = unknown | ((init: RequestInit) => unknown)
+type Handler = unknown | ((init: RequestInit, url: string) => unknown)
 let calls: { method: string; path: string; body: unknown }[] = []
 
 function mockApi(permissions: ReturnType<typeof perms>, handlers: Record<string, Handler>) {
@@ -28,7 +28,7 @@ function mockApi(permissions: ReturnType<typeof perms>, handlers: Record<string,
     if (path === '/api/v1/meta') return new Response(JSON.stringify({ display_timezone: 'Asia/Jakarta' }), { status: 200 })
     const h = handlers[`${method} ${path}`] ?? (method === 'GET' ? handlers[path] : undefined)
     if (h === undefined) return new Response(JSON.stringify({ error: { code: 'not_found', message: 'x', request_id: 'r' } }), { status: 404 })
-    const v = typeof h === 'function' ? await (h as (i: RequestInit) => unknown)(init) : h
+    const v = typeof h === 'function' ? await (h as (i: RequestInit, url: string) => unknown)(init, input) : h
     if (typeof v === 'number') return new Response(JSON.stringify({ error: { code: v === 404 ? 'bmc_not_configured' : 'internal_error', message: 'x', request_id: 'r' } }), { status: v })
     if (v === null) return new Response(null, { status: 204 })
     return new Response(JSON.stringify(v), { status: method === 'POST' ? 201 : 200 })
@@ -36,7 +36,9 @@ function mockApi(permissions: ReturnType<typeof perms>, handlers: Record<string,
 }
 function renderAt(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={client}><RouterProvider router={createMemoryRouter(routes, { initialEntries: [path] })} /></QueryClientProvider>)
+  const router = createMemoryRouter(routes, { initialEntries: [path] })
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>)
+  return router
 }
 beforeEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
@@ -224,21 +226,159 @@ describe('device BMC tab', () => {
 describe('collector settings', () => {
   const cidr = { id: 'c1', site_id: 's1', site_code: 'LAB', cidr: '192.0.2.0/24', port: 443, description: 'Lab', created_at: '2026-12-11T00:00:00Z' }
   const sites = { items: [{ id: 's1', code: 'LAB', name: 'Lab' }], next_cursor: null }
-  it('empty, loading and error states for CIDR list', async () => {
-    mockApi(manager, { '/api/v1/bmc/management-cidrs': { items: [] }, '/api/v1/bmc/endpoints': { items: [], next_cursor: null }, '/api/v1/sites': sites })
+  const LIST = '/api/v1/bmc/endpoints', NETS = '/api/v1/bmc/management-cidrs', SITES = '/api/v1/sites'
+  const none = { items: [], next_cursor: null, total: 0, registered: 0 }
+  /** A server with n endpoints that pages, searches and filters like the real one. */
+  function server(n: number, over: (i: number) => Partial<BmcEndpoint> = () => ({})) {
+    const all = Array.from({ length: n }, (_, i) => endpoint({ id: `e${i + 1}`, device_id: `d${i + 1}`, device_name: `srv-${String(i + 1).padStart(3, '0')}`, ...over(i + 1) }))
+    const urls: string[] = []
+    return { urls, handler: (_: RequestInit, url: string) => {
+      urls.push(url)
+      const p = new URL(url, 'http://x').searchParams
+      const size = Number(p.get('limit')), page = Number(p.get('page') ?? 1)
+      const hit = all.filter(e => (!p.get('q') || e.device_name.includes(p.get('q')!)) && (!p.get('site_id') || e.site_id === p.get('site_id'))
+        && (!p.get('connectivity') || (e.connectivity ?? 'not_checked') === p.get('connectivity')))
+      return { items: hit.slice((page - 1) * size, page * size), next_cursor: null, total: hit.length, registered: n }
+    } }
+  }
+  const bodyRows = () => within(screen.getByRole('table', { name: 'BMC endpoints' })).getAllByRole('row').slice(1)
+  const pager = () => screen.getByRole('navigation', { name: 'Pages of BMC endpoints' })
+
+  it('opens on Endpoints and shows one table at a time; the tab stays in the address', async () => {
+    mockApi(manager, { [NETS]: { items: [cidr] }, [LIST]: { ...none, items: [endpoint({ status: 'needs_review' })], total: 1, registered: 1 }, [SITES]: sites })
     renderAt('/settings/collectors')
-    expect(await screen.findByText(/No approved management networks yet/)).toBeInTheDocument()
-    cleanup(); vi.unstubAllGlobals()
-    mockApi(manager, { '/api/v1/bmc/management-cidrs': 500, '/api/v1/bmc/endpoints': { items: [], next_cursor: null }, '/api/v1/sites': sites })
-    renderAt('/settings/collectors')
-    expect((await screen.findAllByRole('button', { name: 'Try again' })).length).toBeGreaterThan(0)
-  })
-  it('lists CIDRs and endpoints with status text', async () => {
-    mockApi(manager, { '/api/v1/bmc/management-cidrs': { items: [cidr] }, '/api/v1/bmc/endpoints': { items: [endpoint({ status: 'needs_review' })], next_cursor: null }, '/api/v1/sites': sites })
-    renderAt('/settings/collectors')
-    expect(await screen.findByText('192.0.2.0/24')).toBeInTheDocument()
     expect(await screen.findByText('Needs review')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'srv-01' })).toHaveAttribute('href', '/infrastructure/devices/d1')
+    expect(await screen.findByRole('tab', { name: 'Endpoints 1' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByRole('table', { name: 'BMC management networks' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Import CSV' })).toHaveAttribute('href', '/settings/collectors/import')
+    expect(screen.queryByRole('button', { name: 'Add network' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: 'Management Networks 1' }))
+    expect(await screen.findByText('192.0.2.0/24')).toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: 'BMC endpoints' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add network' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Import CSV' })).not.toBeInTheDocument()
+    cleanup(); renderAt('/settings/collectors?tab=networks')
+    expect(await screen.findByText('192.0.2.0/24')).toBeInTheDocument()
+  })
+  it('Back returns to the previous tab in one step', async () => {
+    mockApi(manager, { [NETS]: { items: [cidr] }, [LIST]: server(1).handler, [SITES]: sites })
+    const router = renderAt('/settings/collectors')
+    await userEvent.click(await screen.findByRole('tab', { name: /Management Networks/ }))
+    await screen.findByText('192.0.2.0/24')
+    await act(() => router.navigate(-1))
+    expect(await screen.findByText('srv-001')).toBeInTheDocument()
+  })
+  it.each([[1, 1, 'Showing 1–1 of 1 endpoint'], [15, 15, 'Showing 1–15 of 15 endpoints'], [16, 15, 'Showing 1–15 of 16 endpoints'], [31, 15, 'Showing 1–15 of 31 endpoints']])('%i endpoints: %i rows on the first page', async (n, rows, text) => {
+    mockApi(manager, { [NETS]: { items: [] }, [LIST]: server(n).handler, [SITES]: sites })
+    renderAt('/settings/collectors')
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(bodyRows()).toHaveLength(rows)
+    expect(within(pager()).queryAllByRole('button', { name: /^Page / })).toHaveLength(n > 15 ? Math.ceil(n / 15) : 0)
+  })
+  it('numbers rows on across pages, and every endpoint appears once', async () => {
+    mockApi(manager, { [NETS]: { items: [] }, [LIST]: server(25).handler, [SITES]: sites })
+    renderAt('/settings/collectors')
+    await screen.findByText('Showing 1–15 of 25 endpoints')
+    const cells = () => bodyRows().map(r => within(r).getAllByRole('cell').slice(0, 3).map(c => c.textContent).join(' '))
+    const first = cells()
+    expect(first[0]).toBe('1 srv-001 LAB')
+    expect(within(pager()).getByRole('button', { name: 'Previous page' })).toBeDisabled()
+    await userEvent.click(within(pager()).getByRole('button', { name: 'Page 2' }))
+    await screen.findByText('Showing 16–25 of 25 endpoints')
+    const second = cells()
+    expect(second[0]).toBe('16 srv-016 LAB')
+    expect(new Set([...first, ...second]).size).toBe(25)
+    expect(within(pager()).getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-current', 'page')
+    expect(within(pager()).getByRole('button', { name: 'Next page' })).toBeDisabled()
+  })
+  it('search and filters start at page 1, combine, and can be cleared', async () => {
+    const s = server(40, i => ({ connectivity: i > 35 ? null : 'reachable' }))
+    mockApi(manager, { [NETS]: { items: [] }, [LIST]: s.handler, [SITES]: sites })
+    renderAt('/settings/collectors?page=3')
+    await screen.findByText('Showing 31–40 of 40 endpoints')
+    await userEvent.selectOptions(screen.getByLabelText('Connectivity'), 'not_checked')
+    expect(await screen.findByText('Showing 1–5 of 5 endpoints')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Search devices or IP addresses'), 'srv-00')
+    expect(await screen.findByText('No endpoints match your filters.')).toBeInTheDocument()
+    expect(s.urls.at(-1)).toMatch(/connectivity=not_checked/)
+    expect(s.urls.at(-1)).toMatch(/page=1(&|$)/)
+    await userEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]!)
+    expect(await screen.findByText('Showing 1–15 of 40 endpoints')).toBeInTheDocument()
+    expect(screen.getByLabelText('Search devices or IP addresses')).toHaveValue('')
+    // The tab counts every registered endpoint, not the filtered ones.
+    await userEvent.selectOptions(screen.getByLabelText('Site'), 's1')
+    expect(screen.getByRole('tab', { name: 'Endpoints 40' })).toBeInTheDocument()
+  })
+  it('goes to the last page when the page in the address no longer exists', async () => {
+    mockApi(manager, { [NETS]: { items: [] }, [LIST]: server(20).handler, [SITES]: sites })
+    renderAt('/settings/collectors?page=9')
+    expect(await screen.findByText('Showing 16–20 of 20 endpoints')).toBeInTheDocument()
+  })
+  it('empty and error states of both tabs', async () => {
+    mockApi(manager, { [NETS]: { items: [] }, [LIST]: none, [SITES]: sites })
+    renderAt('/settings/collectors')
+    expect(await screen.findByText(/No BMC endpoints registered/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: /Management Networks/ }))
+    expect(await screen.findByText(/No approved management networks yet/)).toBeInTheDocument()
+    cleanup(); vi.unstubAllGlobals()
+    mockApi(manager, { [NETS]: 500, [LIST]: 500, [SITES]: sites })
+    renderAt('/settings/collectors')
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Endpoints' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: 'Management Networks' }))
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+  it('without credentials.manage nothing can be changed', async () => {
+    mockApi(perms('inventory.read'), { [NETS]: { items: [cidr] }, [LIST]: server(1).handler, [SITES]: sites })
+    renderAt('/settings/collectors')
+    await screen.findByText('srv-001')
+    expect(screen.queryByRole('link', { name: 'Import CSV' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: /Management Networks/ }))
+    await screen.findByText('192.0.2.0/24')
+    expect(screen.queryByRole('button', { name: 'Add network' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Actions for/ })).not.toBeInTheDocument()
+  })
+  it('searches networks without touching the endpoint filters', async () => {
+    const two = { ...cidr, id: 'c2', cidr: '198.51.100.0/27', description: 'Row B' }
+    mockApi(manager, { [NETS]: { items: [cidr, two] }, [LIST]: server(20).handler, [SITES]: sites })
+    renderAt('/settings/collectors?tab=networks&q=srv-01')
+    await screen.findByText('Showing 1–2 of 2 networks')
+    await userEvent.type(screen.getByLabelText('Search network or site'), 'row b')
+    expect(await screen.findByText('Showing 1–1 of 1 network')).toBeInTheDocument()
+    expect(screen.queryByText('192.0.2.0/24')).not.toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Search network or site'), 'zz')
+    expect(await screen.findByText('No networks match your filters.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: /Endpoints/ }))
+    expect(await screen.findByLabelText('Search devices or IP addresses')).toHaveValue('srv-01')
+  })
+  it('revokes a network only after a confirmation that names it', async () => {
+    let status: number | null = 500
+    mockApi(manager, { [NETS]: { items: [cidr] }, [LIST]: none, [SITES]: sites, 'DELETE /api/v1/bmc/management-cidrs/c1': () => status })
+    renderAt('/settings/collectors?tab=networks')
+    const open = async () => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Actions for LAB 192.0.2.0/24' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Revoke network…' }))
+      return within(await screen.findByRole('dialog', { name: 'Revoke management network?' }))
+    }
+    const deletes = () => calls.filter(c => c.method === 'DELETE').length
+    let d = await open()
+    expect(d.getByText('LAB')).toBeInTheDocument()
+    expect(d.getByText('192.0.2.0/24')).toBeInTheDocument()
+    expect(d.getByText('443')).toBeInTheDocument()
+    expect(d.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    await userEvent.click(d.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'Actions for LAB 192.0.2.0/24' })).toHaveFocus()
+    expect(deletes()).toBe(0)
+    d = await open()
+    await userEvent.click(d.getByRole('button', { name: 'Revoke network' }))
+    expect(await d.findByRole('alert')).toBeInTheDocument()
+    status = null
+    await userEvent.click(d.getByRole('button', { name: 'Revoke network' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByText('Revoked 192.0.2.0/24 port 443 at LAB.')).toBeInTheDocument()
+    expect(deletes()).toBe(2)
   })
   it('import preview lists per-row outcome without password column', async () => {
     const batch = {

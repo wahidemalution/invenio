@@ -244,7 +244,7 @@ export const api = {
   managementCidrs: (siteId?: string) => getJSON<{ items: ManagementCidr[] }>('/api/v1/bmc/management-cidrs' + q({ site_id: siteId })),
   createManagementCidr: (body: S['CreateManagementCidrRequest']) => post<ManagementCidr>('/api/v1/bmc/management-cidrs', body),
   deleteManagementCidr: (id: string) => send<void>('DELETE', `/api/v1/bmc/management-cidrs/${enc(id)}`),
-  bmcEndpoints: (f: { site_id?: string; status?: string }, cursor?: string) => getJSON<Page<BmcEndpoint>>('/api/v1/bmc/endpoints' + q({ limit: '100', ...f, cursor })),
+  bmcEndpoints: (f: { site_id?: string; connectivity?: string; q?: string; limit?: string; page?: string }) => getJSON<S['BmcEndpointPage']>('/api/v1/bmc/endpoints' + q(f)),
   /** The device's BMC endpoint, or null when none is configured yet. */
   deviceBmc: async (deviceId: string) => {
     try { return await getJSON<BmcEndpoint>(`/api/v1/devices/${enc(deviceId)}/bmc`) } catch (e) {

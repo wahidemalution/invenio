@@ -3912,6 +3912,10 @@ export interface components {
         BmcEndpointPage: {
             items: components["schemas"]["BmcEndpoint"][];
             next_cursor: string | null;
+            /** @description Rows that match every filter. */
+            total: number;
+            /** @description Every endpoint in the caller's scope; filters do not change it. */
+            registered: number;
         };
         /** @description Either host, tls and credential, or credential_id alone. A stored credential brings its own address and TLS trust. */
         CreateBmcEndpointRequest: {
@@ -6465,7 +6469,13 @@ export interface operations {
             query?: {
                 site_id?: string;
                 status?: components["schemas"]["BmcEndpointStatus"];
+                /** @description not_checked is an endpoint whose connectivity is null. */
+                connectivity?: "reachable" | "unreachable" | "auth_failed" | "tls_failed" | "unknown" | "not_checked";
+                /** @description Part of the device name or of address:port. */
+                q?: string;
                 limit?: components["parameters"]["Limit"];
+                /** @description Numbered page of `limit` rows, instead of a cursor. A page after the last one is empty. */
+                page?: number;
                 /** @description Opaque value from `next_cursor` of the previous page. */
                 cursor?: components["parameters"]["Cursor"];
             };

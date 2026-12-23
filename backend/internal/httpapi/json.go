@@ -49,6 +49,26 @@ func pageLimit(r *http.Request) int32 {
 	return int32(min(n, 200))
 }
 
+// pageNumber reads ?page=, 1 when absent; it answers 422 itself when it is no page.
+func pageNumber(w http.ResponseWriter, r *http.Request) (int32, bool) {
+	raw := r.URL.Query().Get("page")
+	if raw == "" {
+		return 1, true
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > 100_000 {
+		invalid(w, r, "page", "Page must be 1 to 100000.")
+		return 0, false
+	}
+	return int32(n), true
+}
+
+// searchTerm reads ?q= for ILIKE, with its wildcards taken literally; nil when empty.
+func searchTerm(r *http.Request) *string {
+	s := strings.TrimSpace(r.URL.Query().Get("q"))
+	return ptrIf(strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s))
+}
+
 type page[T any] struct {
 	Items      []T     `json:"items"`
 	NextCursor *string `json:"next_cursor"`

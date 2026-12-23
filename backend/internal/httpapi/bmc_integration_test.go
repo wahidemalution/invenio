@@ -80,6 +80,51 @@ func TestEnrolThreeBMCsDistinctCredentials(t *testing.T) {
 	}
 }
 
+func TestEndpointListPagesAndFilters(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	l := e.bmcLab(admin, "BMCP")
+	for i, n := range []string{"srv-b", "SRV-a", "srv_c"} {
+		dev, _ := admin.device(l.lab, l.server, n)
+		expect(t, admin.enrol(t, dev, fmt.Sprintf("192.0.2.%d", 11+i), "u", "FAKE_PASSWORD_1"), 201, "")
+	}
+	e.exec(`UPDATE bmc_endpoints SET connectivity = 'reachable' WHERE host = '192.0.2.11'`)
+	e.exec(`UPDATE bmc_endpoints SET connectivity = 'unreachable' WHERE host = '192.0.2.12'`)
+	list := func(query string, total, registered int, names ...string) {
+		t.Helper()
+		r := admin.do("GET", "/bmc/endpoints?"+query, nil)
+		expect(t, r, 200, "")
+		var got []string
+		for _, it := range items(t, r) {
+			got = append(got, it["device_name"].(string))
+		}
+		if strings.Join(got, ",") != strings.Join(names, ",") || int(num(r, "total")) != total || int(num(r, "registered")) != registered {
+			t.Fatalf("%s: got %v, body %s", query, got, r.raw)
+		}
+	}
+	list("limit=2&page=1", 3, 3, "SRV-a", "srv-b")
+	list("limit=2&page=2", 3, 3, "srv_c")
+	list("limit=2&page=9", 3, 3)
+	list("q=srv_", 1, 3, "srv_c")
+	list("q=192.0.2.12:443", 1, 3, "SRV-a")
+	list("connectivity=reachable", 1, 3, "srv-b")
+	list("connectivity=not_checked", 1, 3, "srv_c")
+	list("connectivity=reachable&q=srv-a", 0, 3)
+	list("limit=1&page=1&q=srv-", 2, 3, "SRV-a")
+	list("site_id="+l.site, 3, 3, "SRV-a", "srv-b", "srv_c")
+	expect(t, admin.do("GET", "/bmc/endpoints?page=0", nil), 422, "validation_failed")
+	expect(t, admin.do("GET", "/bmc/endpoints?connectivity=lost", nil), 422, "validation_failed")
+
+	// Another site's viewer learns nothing, not even the counts.
+	other := e.lab(admin, "BMCQ")
+	viewer := e.mkUser(admin, "viewer.other", "viewer", &other.site)
+	r := viewer.do("GET", "/bmc/endpoints?q=srv", nil)
+	expect(t, r, 200, "")
+	if len(items(t, r)) != 0 || num(r, "total") != 0 || num(r, "registered") != 0 {
+		t.Fatalf("other site sees %s", r.raw)
+	}
+}
+
 // T16: after enrolment no plaintext password appears in any table, response or log.
 func TestNoPlaintextAfterEnrol(t *testing.T) {
 	e := setup(t)

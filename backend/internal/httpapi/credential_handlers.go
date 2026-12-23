@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -455,22 +454,14 @@ func (a *api) listCredentials(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit := pageLimit(r)
-	number := 1
-	if raw := r.URL.Query().Get("page"); raw != "" {
-		var err error
-		if number, err = strconv.Atoi(raw); err != nil || number < 1 || number > 100_000 {
-			invalid(w, r, "page", "Page must be 1 to 100000.")
-			return
-		}
+	number, ok := pageNumber(w, r)
+	if !ok {
+		return
 	}
 	q := a.d.Auth.Queries()
-	var search *string
-	if s := strings.TrimSpace(r.URL.Query().Get("q")); s != "" {
-		s = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
-		search = &s
-	}
+	search := searchTerm(r)
 	rows, err := q.ListBmcCredentials(r.Context(), store.ListBmcCredentialsParams{AllSites: sc.All, SiteIds: nonNil(sc.Sites), SiteID: siteID,
-		Status: ptrIf(status), Q: search, AfterKey: key, AfterID: after, PageLimit: limit + 1, Skip: int32(number-1) * limit})
+		Status: ptrIf(status), Q: search, AfterKey: key, AfterID: after, PageLimit: limit + 1, Skip: (number - 1) * limit})
 	if err != nil {
 		a.internal(w, r, err)
 		return
