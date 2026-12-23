@@ -15,6 +15,7 @@ production host yet; `scripts/test-prod.sh` runs the same package on loopback.
 | From | To | Port | Why |
 |---|---|---|---|
 | operators' network | this host | 443/tcp | the application |
+| nobody | `vault`, databases, collector | none | no port is published; reachable only inside Docker |
 | this host | BMC management networks | 443/tcp | Redfish, read-only |
 | this host | webhook or mail relay | 443, 465 or 587/tcp | only with notifications |
 
@@ -28,14 +29,28 @@ iptables -I DOCKER-USER -s <management subnet> ! -d <BMC network> -j DROP
 iptables -I DOCKER-USER -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 ```
 
+Docker's published ports can bypass `ufw`. Limit who reaches the application in
+the same chain, and set the same networks in `ALLOWED_CLIENT_CIDRS`, which
+Caddy checks as a second lock:
+
+```sh
+iptables -I DOCKER-USER -i <outside interface> -p tcp -m conntrack --ctorigdstport 443 --ctdir ORIGINAL ! -s <operators' network> -j DROP
+```
+
+Caddy sees the real address of other machines. It sees connections from this
+host itself, or from other containers on it, as Docker's gateway address. Do
+not put Docker's networks (172.16.0.0/12) in `ALLOWED_CLIENT_CIDRS`: if Docker
+ever runs with a proxy that hides addresses, that would let everybody in.
+
 ## First installation
 
 1. `git checkout <tag>`; `scripts/bootstrap.sh`; `scripts/backup-key.sh`.
 2. Put the organisation's certificate in `.secrets/tls_cert.pem` (with chain)
    and `.secrets/tls_key.pem`.
 3. `.env`: `APP_PUBLIC_URL=https://<name>`, `SITE_ADDRESS=<name>`,
-   `BIND_ADDRESS=<interface address>`, `HTTPS_PORT=443`, and `BACKUP_DIR` on
-   another disk (`chown 70:70`).
+   `BIND_ADDRESS=<interface address>`, `HTTPS_PORT=443`,
+   `ALLOWED_CLIENT_CIDRS="<network> <network>"`, and `BACKUP_DIR` and
+   `VAULT_BACKUP_DIR` (two directories) on another disk (`chown 70:70`).
 4. `export COMPOSE_FILE=compose.yaml:compose.prod.yaml` (plus
    `:compose.notify.yaml` for notifications), then
    `docker compose up -d --build --wait`.
@@ -56,6 +71,10 @@ Start with a few servers, not all: [release checklist](../release-checklist.md).
 
 The installation from before M8 has no backup role: run `scripts/backup-key.sh`
 and `scripts/backup.sh role` once, before step 3.
+
+An installation from before the credential vault: see
+[moving existing passwords](credential-vault.md#moving-existing-passwords),
+between steps 2 and 3.
 
 ## Rollback
 

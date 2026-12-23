@@ -6,6 +6,14 @@ with grype; the production package run on loopback (`scripts/test-prod.sh`).
 This is a review by the development side. It does not replace the owner's own
 review or a penetration test.
 
+## Update 2026-12-23: credential vault
+
+BMC passwords moved to a separate container and database
+([ADR-0018](adr/0018-credential-vault.md)). Finding 1 below now also covers TLS
+trust: changing the address or the certificate always needs the password
+again, and the vault refuses a password for any other target. Not done yet: an
+independent penetration test.
+
 ## Findings and what was done
 
 | # | Severity | Finding | Result |

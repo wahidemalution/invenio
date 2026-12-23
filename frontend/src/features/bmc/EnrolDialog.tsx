@@ -134,7 +134,7 @@ export function EnrolDialog({ device, endpoint, mode, onClose }: { device: Devic
       </EditorSection>}
       {mode !== 'credential' && !chosen && <>
         <EditorSection title="Endpoint"><AddressFields value={target} onChange={setTarget} errors={fieldErr} autoFocus={mode === 'edit'} /></EditorSection>
-        <EditorSection title="TLS trust">
+        <EditorSection title="Certificate">
           {mode === 'edit' && <div className="field field-check">
             <input id="bmc-change-tls" type="checkbox" checked={changeTls} onChange={e => setChangeTls(e.target.checked)} />
             <label htmlFor="bmc-change-tls">Change TLS trust</label>

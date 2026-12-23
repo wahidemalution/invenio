@@ -81,7 +81,7 @@ export function CredentialDialog({ credential, siteOptions, onClose }: { credent
         <SelectField label="Site" value={site} onChange={e => setSite(e.target.value)} options={siteOptions} placeholder="Select site" error={errors.site} hint="Only devices at this site can use it." />
       </EditorSection>}
       <EditorSection title="BMC address"><AddressFields value={target} onChange={setTarget} errors={errors} /></EditorSection>
-      <EditorSection title="TLS trust"><TlsFields value={target} onChange={setTarget} errors={errors} /></EditorSection>
+      <EditorSection title="Certificate"><TlsFields value={target} onChange={setTarget} errors={errors} /></EditorSection>
       <EditorSection title="Login"><LoginFields value={login} onChange={setLogin} errors={errors} /></EditorSection>
       <FormError>{error}</FormError>
     </form>

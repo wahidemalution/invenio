@@ -13,6 +13,7 @@ One Go binary, `dcim`, runs in different roles (plan ADR 001):
 | API | `dcim api` | REST API, sessions, live events, health endpoints |
 | Worker | `dcim worker` | Rollups, retention, energy ledger, alert rules, notifications (ADR-0008, 0009, 0010, 0013) |
 | Collector | `dcim collector` | BMC tests and polling, read-only Redfish (ADR-0007, 0008) |
+| Vault | `dcim vault` | Keeps BMC passwords, releases one per login to the collector (ADR-0018) |
 | Restore check | `dcim restore-check` | Run by the restore scripts: schema, row counts, every secret opens |
 | Backup | separate image | Daily encrypted dump, free disk space (ADR-0013) |
 | Migrate | `dcim migrate up\|status` | Goose migrations embedded in the binary, forward-only |
@@ -22,6 +23,10 @@ flowchart LR
   B[Browser] -->|https 127.0.0.1:9443| C[Caddy]
   C -->|/api/*, /health/*| A[dcim api]
   C -->|other paths| S[SPA static files]
+  A -->|store, bind; mTLS| V[dcim vault]
+  R -->|one password per login; mTLS| V
+  V --> Q[(vault database)]
+  O[vault-backup] --> Q
   A --> P[(PostgreSQL 18)]
   W[dcim worker] --> P
   R[dcim collector] --> P
@@ -36,7 +41,11 @@ flowchart LR
 
 - `backend` (`internal: true`): postgres, api, worker, collector, migrate,
   backup, caddy. No route to the outside world.
-- `edge`: caddy only, published on `127.0.0.1`.
+- `vault-app` (api, vault), `vault-collector` (collector, vault) and
+  `vault-data` (vault, its database, migration and backup): all internal. The
+  vault cannot reach the BMCs or the application's database.
+- `edge`: caddy only, published on `127.0.0.1`. In production Caddy cuts off
+  addresses outside `ALLOWED_CLIENT_CIDRS`.
 - `management` (production only): the collector's way to the BMCs. Limit it on
   the host firewall ([deployment](runbooks/deployment.md)).
 - `egress` (only with `compose.notify.yaml`): the worker's way to a webhook or
@@ -71,8 +80,8 @@ matches `[A-Za-z0-9._-]{8,64}`.
 Environment variables, validated at startup (`internal/config`). Secrets are
 read only from files (`*_FILE`). Production refuses to start without an
 `https` `APP_PUBLIC_URL` and `DATABASE_URL_FILE`. In every environment the API
-refuses to start without `MFA_KEK_FILE` and `BMC_PUBLIC_KEY_FILE`, and the
-collector without `BMC_PRIVATE_KEY_FILE` (ADR-0004). `POWER_CONTROL_ENABLED` and
+refuses to start without `MFA_KEK_FILE`, and the API, the collector and the
+vault without their vault settings (ADR-0018). `POWER_CONTROL_ENABLED` and
 `FORCE_ACTIONS_ENABLED` default to `false`; force cannot be enabled without
 power control.
 
@@ -84,8 +93,12 @@ power control.
 | `LOG_LEVEL` | `info` | |
 | `DATABASE_URL_FILE` | none | Plain `DATABASE_URL` is rejected |
 | `MFA_KEK_FILE` | none | API only; TOTP seed key (ADR-0004) |
-| `BMC_PUBLIC_KEY_FILE` | none | API; encrypt-only BMC credential key |
-| `BMC_PRIVATE_KEY_FILE` | none | Collector only; decrypts BMC credentials |
+| `VAULT_URL` | none | API and collector; each has its own listener |
+| `VAULT_TLS_CERT_FILE`, `VAULT_TLS_KEY_FILE`, `VAULT_TLS_CA_FILE` | none | API, collector, vault; one certificate each |
+| `VAULT_PUBLIC_KEY_FILE` | none | API; can seal a password, not open one |
+| `VAULT_PRIVATE_KEY_FILE`, `VAULT_PREVIOUS_KEY_FILE` | none | Vault only; the second is empty except during a key change |
+| `BMC_PRIVATE_KEY_FILE` | none | Only for the one-off import from before the vault |
+| `ALLOWED_CLIENT_CIDRS` | none | Caddy in production; required |
 | `SESSION_IDLE_TIMEOUT` / `SESSION_ABSOLUTE_TIMEOUT` | `30m` / `12h` | |
 | `EXTRA_ALLOWED_ORIGINS` | empty | Origins besides `APP_PUBLIC_URL` allowed to send mutations |
 | `HTTP_ADDR` / `HEALTH_ADDR` | `:8080` / `:8081` | |

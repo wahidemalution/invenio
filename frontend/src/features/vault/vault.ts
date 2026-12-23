@@ -49,6 +49,13 @@ export function accessText(a: Pick<VaultAccess, 'action' | 'result' | 'purpose'>
 
 const DAY = 86_400_000
 
+/** "In 364 days"; the exact date belongs beside it. */
+export function certificateLeft(s: VaultStatus, now: number): string {
+  if (s.cert_expires_at === null) return '—'
+  const days = Math.floor((Date.parse(s.cert_expires_at) - now) / DAY)
+  return days < 0 ? 'Expired' : days === 0 ? 'Today' : `In ${days} ${days === 1 ? 'day' : 'days'}`
+}
+
 export function certificateView(s: VaultStatus, now: number): { tone: Tone; label: string } {
   if (s.cert_expires_at === null) return { tone: 'unknown', label: 'Unknown' }
   const left = Date.parse(s.cert_expires_at) - now

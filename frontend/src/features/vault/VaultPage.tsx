@@ -13,7 +13,8 @@ import { errorText } from '@/features/auth/messages'
 import { NONE, orNone, QueryState, usePermission, useSites } from '@/features/inventory/shared'
 import { formatTime, useDisplayTimezone } from '@/lib/time'
 import { CredentialDialog } from './CredentialDialog'
-import { certificateView, credentialAddress, credentialStatus, loginResult, vaultBackupView } from './vault'
+import { ageText } from '@/features/system/system'
+import { certificateLeft, certificateView, credentialAddress, credentialStatus, loginResult, vaultBackupView } from './vault'
 
 const REFRESH_MS = 30_000
 
@@ -29,8 +30,8 @@ function Summary({ s, counts, now }: { s: VaultStatus; counts?: Record<VaultCred
             : s.checked_at ? <Status tone="healthy">Matches this application</Status> : <Status>Not compared yet</Status>}</div>
     <div className="stat"><span className="stat-label">Available credentials</span><strong>{counts?.available ?? NONE}</strong>
       <span className="stat-foot">{counts ? `${counts.in_use} in use, ${counts.retired} retired` : NONE}</span></div>
-    <div className="stat"><span className="stat-label">Certificates expire</span><strong className="stat-text">{formatTime(s.cert_expires_at, tz)}</strong><Status tone={cert.tone}>{cert.label}</Status></div>
-    <div className="stat"><span className="stat-label">Latest vault backup</span><strong className="stat-text">{formatTime(s.last_backup_at, tz)}</strong><Status tone={backup.tone}>{backup.label}</Status></div>
+    <div className="stat"><span className="stat-label">Certificates expire</span><strong className="stat-text">{certificateLeft(s, now)}</strong><Status tone={cert.tone}>{cert.label}</Status><span className="stat-foot">{formatTime(s.cert_expires_at, tz)}</span></div>
+    <div className="stat"><span className="stat-label">Latest vault backup</span><strong className="stat-text">{s.last_backup_at ? ageText(now - Date.parse(s.last_backup_at)) : 'Never'}</strong><Status tone={backup.tone}>{backup.label}</Status><span className="stat-foot">{formatTime(s.last_backup_at, tz)}</span></div>
   </Card>
 }
 
@@ -41,8 +42,9 @@ function CredentialTable({ rows }: { rows: VaultCredential[] }) {
     </TableRow></TableHeader>
     <TableBody>{rows.map(c => {
       const st = credentialStatus[c.status]
-      const last = c.last_result ? loginResult[c.last_result] : undefined
-      return <TableRow key={c.id}>
+      // The last login of an erased password says nothing about now.
+      const last = c.status !== 'retired' && c.last_result ? loginResult[c.last_result] : undefined
+      return <TableRow key={c.id} className={c.status === 'retired' ? 'muted' : undefined}>
         <TableCell><Link className="row-link" to={`/settings/vault/${c.id}`}><strong>{c.label}</strong></Link></TableCell>
         <TableCell><Status tone={st.tone}>{st.label}</Status></TableCell>
         <TableCell>{c.device_id && c.device_name ? <Link className="row-link" to={`/infrastructure/devices/${c.device_id}`}><strong>{c.device_name}</strong><small>Serial {c.device_serial ?? NONE}</small></Link> : NONE}</TableCell>

@@ -28,26 +28,23 @@ the same person also edits inventory.
   or insert a grant with the migrator role and record the action in the
   incident log.
 
-## Key files (ADR-0004)
+## Key files (ADR-0004, ADR-0018)
 
 `scripts/bootstrap.sh` creates them once in `.secrets/`:
 
 | File | Used by | Loss means |
 |---|---|---|
-| `bmc_key_v1.pem` | collector only | stored BMC credentials cannot be decrypted; re-enter them |
-| `bmc_key_v1.pub.pem` | API | regenerate from the private key: `openssl pkey -in bmc_key_v1.pem -pubout` |
+| `vault_key.pem` | vault only | stored BMC passwords cannot be decrypted; enter them again |
+| `vault_key.pub.pem` | API | regenerate from the private key: `openssl pkey -in vault_key.pem -pubout` |
+| `vault-ca/ca.key`, `vault_ca.pem`, `vault_{server,api_client,collector_client}.*` | see [credential vault](credential-vault.md#certificates) | create new ones with `scripts/vault-certs.sh` |
 | `mfa_kek_v1` | API only | every user must enrol TOTP again |
 
 Back up these files **separately** from database backups, to a location with
 different access control. A database backup alone cannot decrypt anything.
 
-Never copy `bmc_key_v1.pem` to the API container or to developer laptops that
-do not run the collector.
+Never copy `vault_key.pem` to another container or to a laptop.
 
 ## Restore check
 
-`scripts/test.sh go-integration` runs
-`TestBMCEnvelopeRoleSeparationAndRestore`: an envelope written by the API role
-decrypts only with the restored private key file, the API role cannot read it,
-and a wrong key or tampered row fails closed. Run it after any key handling
-change.
+`scripts/restore-drill.sh` restores both backups and opens every secret with
+the key files. Run it after any key change.

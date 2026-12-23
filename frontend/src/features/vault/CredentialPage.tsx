@@ -79,12 +79,12 @@ function VaultLog({ id }: { id: string }) {
   return <Section title="Vault log" detail="Written by the vault itself. Entries cannot be changed or deleted from this application.">
     <QueryState query={log} what="vault log" isEmpty={rows.length === 0} emptyText="No entries yet.">
       <div className="table-scroll"><Table aria-label="Vault log">
-        <TableHeader><TableRow><TableHead>Time</TableHead><TableHead>Event</TableHead><TableHead>Requested by</TableHead><TableHead>Password version</TableHead></TableRow></TableHeader>
+        <TableHeader><TableRow><TableHead>Event</TableHead><TableHead>Time</TableHead><TableHead>Requested by</TableHead><TableHead>Password version</TableHead></TableRow></TableHeader>
         <TableBody>{rows.map(a => {
           const v = accessText(a)
           return <TableRow key={a.id}>
-            <TableCell>{formatTime(a.at, tz)}</TableCell>
             <TableCell><Status tone={v.tone}>{v.text}</Status></TableCell>
+            <TableCell>{formatTime(a.at, tz)}</TableCell>
             <TableCell>{callerLabel[a.caller] ?? a.caller}</TableCell>
             <TableCell>{a.version ?? NONE}</TableCell>
           </TableRow>
@@ -126,12 +126,12 @@ export function CredentialPage() {
           <Facts label="Credential details">
             <Fact label="Device">{c.device_name ?? NONE}<small className="block muted">Serial {c.device_serial ?? NONE}</small></Fact>
             <Fact label="BMC address">{credentialAddress(c) ? <code>{credentialAddress(c)}</code> : NONE}</Fact>
-            <Fact label="Username"><span className="mono">{c.username}</span></Fact>
+            <Fact label="Username"><code>{c.username}</code></Fact>
             <Fact label="Password version">{c.version}</Fact>
             <Fact label="TLS trust">{c.tls ? <>{tlsWords[c.tls.mode]}<small className="block muted"><code>{shortPin(c.tls.mode === 'pin' ? c.tls.pin_sha256 : c.tls.ca_sha256)}</code></small></> : NONE}</Fact>
             <Fact label="Last login">{last ? <Status tone={last.tone}>{last.label}</Status> : NONE}{c.last_validated_at && <small className="block muted">{formatTime(c.last_validated_at, tz)}</small>}</Fact>
             <Fact label="Stored">{formatTime(c.created_at, tz)}</Fact>
-            <Fact label="Retired">{formatTime(c.retired_at, tz)}</Fact>
+            {c.retired_at && <Fact label="Retired">{formatTime(c.retired_at, tz)}</Fact>}
             <Fact label="ID" wide><code className="wrap">{c.id}</code></Fact>
           </Facts>
           {!c.in_vault && c.status !== 'retired' && <p className="form-error fact-divider" role="alert">This password is still in the previous storage and cannot be used. An administrator must finish the import on the server.</p>}

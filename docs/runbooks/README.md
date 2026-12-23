@@ -7,6 +7,7 @@
 | [Disk or database full](database-full.md) | Available (M8) |
 | [Collector down](monitoring.md#collector-down) | Available (M5) |
 | [BMC onboarding, credential invalid, TLS certificate changed](bmc-onboarding.md) | Available (M4) |
+| [Credential vault: outage, key change, certificates, import](credential-vault.md) | Available |
 | [Monitoring, stale data, missing hardware](monitoring.md) | Available (M5) |
 | [Alerts, alert storm, maintenance windows](alerts.md) | Available (M6) |
 | [Energy records and reports](energy-reports.md) | Available (M6) |

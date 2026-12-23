@@ -1,6 +1,6 @@
 # Runbook: backup and restore
 
-The `backup` container makes one encrypted dump per day
+The `backup` and `vault-backup` containers each make one encrypted dump per day
 ([ADR-0013](../adr/0013-m8-production-readiness-scope.md)). Its state is on
 **Pengaturan → Sistem**; the alert *Backup bermasalah* opens when the last good
 backup is older than 26 hours or the last attempt failed.
@@ -9,14 +9,15 @@ backup is older than 26 hours or the last attempt failed.
 
 | What | Where it is | Without it |
 |---|---|---|
-| Backup file `dcim-<UTC time>.dump.age` | Docker volume `backups`, or `BACKUP_DIR` | nothing to restore |
+| `dcim-<UTC time>.dump.age` (application) | Docker volume `backups`, or `BACKUP_DIR` | nothing to restore |
+| `vault-<UTC time>.dump.age` (BMC passwords) | Docker volume `vault_backups`, or `VAULT_BACKUP_DIR` | every BMC password must be entered again |
 | `backup_identity.txt` (opens the file) | created in the secrets directory | the file cannot be opened, by anyone |
-| `mfa_kek_v1`, `bmc_key_v1.pem`, `bmc_key_v1.pub.pem` | secrets directory | BMC passwords and TOTP seeds are lost; inventory and history are not |
+| `mfa_kek_v1`, `vault_key.pem`, `vault_key.pub.pem`, `vault_key_previous.pem` | secrets directory | BMC passwords and TOTP seeds are lost; inventory and history are not |
 
 A backup on the same disk does not survive that disk. Do these once, and after
 every key change:
 
-1. Copy `backup_identity.txt` and the three key files to a password manager or
+1. Copy `backup_identity.txt` and the four key files to a password manager or
    an offline medium. Keep them apart from the backup files.
 2. On a production host, then delete `backup_identity.txt` from the secrets
    directory. No container uses it.
@@ -25,9 +26,9 @@ every key change:
 ## Daily use
 
 ```sh
-scripts/backup.sh now         # back up now
+scripts/backup.sh now         # back up both databases now
 scripts/backup.sh list        # newest first
-scripts/backup.sh copy DIR    # copy the newest one out of the volume, checked
+scripts/backup.sh copy DIR    # copy the newest of each out of the volume, checked
 ```
 
 `BACKUP_INTERVAL_HOURS` (24) and `BACKUP_KEEP_DAYS` (30) are set in `.env`.
@@ -42,10 +43,10 @@ before the command, as `scripts/demo.sh` does.
 scripts/restore-drill.sh      # about one minute; the running stack is only read
 ```
 
-It restores the newest backup into the throwaway project `invenio-dcim-drill`,
+It restores the newest backup of both databases into the throwaway project `invenio-dcim-drill`,
 applies migrations, opens every secret with the keys, compares row counts,
 starts the API on it, and removes everything. Run it monthly and after every
-upgrade. If `backup_identity.txt` is no longer on the host, put it and the three
+upgrade. If `backup_identity.txt` is no longer on the host, put it and the four
 key files in a temporary directory and run it with `DRILL_KEYS=DIR`. The script
 removes its own copies, also when it fails; remove yours afterwards.
 
@@ -54,13 +55,17 @@ removes its own copies, also when it fails; remove yours afterwards.
 Into an empty database only. The script refuses one that holds tables, before it
 stops anything.
 
-1. New machine or new volume: check out the same release, put the three key
+1. New machine or new volume: check out the same release, put the four key
    files in `.secrets/`, run `scripts/bootstrap.sh` (it keeps what is there).
-2. `scripts/restore.sh dcim-....dump.age backup_identity.txt`
+2. `scripts/restore.sh dcim-....dump.age backup_identity.txt`, then
+   `scripts/restore.sh --vault vault-....dump.age backup_identity.txt`.
+   Use two files of the same day: a credential that is in one and not in the
+   other shows up as a difference on **Settings → Credential Vault**.
    It prints the SHA-256 of the file. A backup is encrypted but not signed, so
    compare it with a value you kept elsewhere. If `FILE.sha256` lies beside the
    file and differs, the script refuses.
-3. Read its report. `problems` must be empty and `secrets_failed` 0.
+3. Read its report. `problems` must be empty and `secrets_failed` 0; for the vault `failed` must
+   be 0.
 4. Start the application as usual.
 
 To replace a damaged database on the same machine, first keep the old volume:

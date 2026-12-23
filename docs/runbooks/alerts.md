@@ -34,6 +34,8 @@ Special cases:
 | Komponen kritis / bermasalah | Kritis / Peringatan | the BMC reports that health for the component |
 | Komponen diduga hilang | Peringatan | absent from two complete inventories |
 | Suhu inlet tinggi | Peringatan / Kritis | 3 fresh samples above 35 °C / 40 °C |
+| Credential vault unavailable, Credential vault mismatch | Critical | no answer for several checks; the two databases disagree in two checks in a row |
+| Credential release refused, Vault certificate expiring | Warning | a refusal in the last hour; under 30 days left (critical when expired) |
 | Collector tidak aktif | Kritis | no collector heartbeat for 60 s |
 | Polling tertunda | Peringatan | the oldest due poll is over 120 s late |
 

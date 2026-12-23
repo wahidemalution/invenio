@@ -547,6 +547,9 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
 .template-editor { display: grid; gap: 10px; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; min-width: 0; }
 .template-editor legend { font-size: .875rem; font-weight: 550; padding-inline: 4px; }
 .template-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+@media (max-width: 720px) {
+  .page-header .form-actions > :is(a, button), .filter-bar :is(input:not([type="checkbox"]), .native-select), .split-editor :is(input:not([type="checkbox"]), .native-select), .overlay :is(input:not([type="checkbox"]), .form-actions > button), .split-editor-foot button { min-height: 44px; }
+}
 .template-error { grid-column: 1 / -1; }
 @media (max-width: 950px) {
   .rack-split, .rack-split-both { grid-template-columns: minmax(0, 1fr); }

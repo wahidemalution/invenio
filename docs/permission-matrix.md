@@ -11,7 +11,7 @@ site outside the scope answers 404. Roles can be combined.
 | `monitoring.read` | health, power, energy, alerts, events | yes | yes | yes | yes |
 | `monitoring.sync` | ask for an immediate reading | yes | yes | yes | |
 | `alerts.ack` | acknowledge, resolve, maintenance windows | | | yes | |
-| `credentials.manage` | BMC addresses, passwords, approved networks, import | yes | | | |
+| `credentials.manage` | BMC addresses, credential vault page, approved networks, import | yes | | | |
 | `system.read` (global only) | the Sistem page | yes | | yes | |
 | `system.manage` (global only) | send a test notification | yes | | | |
 | `audit.read` | the whole audit log | yes | | | |
@@ -33,6 +33,7 @@ exist in the database from M1. No route uses them
 |---|---|---|---|
 | api | `dcim_api` | MFA key, BMC public key | database |
 | worker | `dcim_worker` | none | database; webhook or mail relay only with `compose.notify.yaml` |
-| collector | `dcim_collector` | BMC private key | database, BMC management network |
+| collector | `dcim_collector` | vault client certificate; one password at a time | database, vault, BMC management network |
+| vault | `vault_app` (own database) | vault private key | its own database only |
 | backup | `dcim_backup`: reads all, writes only its two status tables | public recipient | database |
 | caddy | none | TLS certificate key | api, published port |

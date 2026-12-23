@@ -65,20 +65,21 @@ the vault connection never carries it in plaintext from the API.
 
 - A credential holds: random UUID, label, site, host, port, TLS trust (CA or
   pin), username and password. The ID is never derived from the password.
-- The label is unique ignoring case. The form warns against putting an address
+- The label is unique ignoring case among credentials that are not retired. The form warns against putting an address
   or password hint in it.
 - Host, port, TLS trust and username are authenticated with the ciphertext
   (binding format `v2`). Changing any of them needs the password again,
   including TLS trust, which ADR-0013 allowed without it.
-- The collector connects only to the address the vault returns. If the main
-  database disagrees, it stops with `target_mismatch` and raises an alert. The
+- The collector sends the login only when the address and TLS trust from the
+  vault equal those it connected with. Otherwise it stops with
+  `target_mismatch` and raises an alert. The
   approved management networks are still checked when dialling.
 
 ### 4. One credential, one server
 
 - States: Available, In use, Retired.
-- Binding is to the device ID, enforced by the vault database and by the
-  existing unique index in the main database. The page shows device name and
+- Binding is to the device ID, enforced by the vault database and by a unique
+  index over live endpoints in the main database. The page shows device name and
   serial number, or "—" when there is no serial.
 - The device form offers only Available credentials of the same site. Choosing
   one is optional and registers the BMC with the credential's address.
@@ -86,8 +87,9 @@ the vault connection never carries it in plaintext from the API.
   that the credential never moves to another device.
 - Removing the BMC or decommissioning the device retires the credential. The
   vault erases its wrapped key and ciphertext; backups keep them until expiry.
-- Binding happens in the vault first and is idempotent, so a failure between
-  the two databases can be retried. A periodic check reports differences.
+- The vault is the last step inside the main database's transaction. If the
+  commit then fails, the vault step is taken back. Every step is idempotent,
+  and a check each minute reports differences that stay.
 
 ### 5. Release to the collector
 
@@ -95,8 +97,8 @@ the vault connection never carries it in plaintext from the API.
   job is genuine: it trusts the collector's certificate, within limits.
 - The collector clears the password after login and keeps only the session
   token. A new login asks the vault again.
-- Provisional limits: 12 releases per credential per hour, and twice the number
-  of In use credentials per hour in total. Exceeding one refuses and alerts.
+- Provisional limits: 12 releases per credential per hour, and four times the
+  number of In use credentials per hour in total, at least 40. Exceeding one refuses and alerts.
 - Every release and refusal is written to an append-only log before the
   password is sent. If the log cannot be written, nothing is released.
 
