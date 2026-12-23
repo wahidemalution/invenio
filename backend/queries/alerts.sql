@@ -192,12 +192,14 @@ SELECT count(*)::integer FROM devices WHERE site_id = sqlc.arg(site_id) AND id =
 
 -- Latest device-aggregate power reading of every server in scope, one per
 -- device, with whether it is monitored (T36). No rack: nil uuid; no
--- reading: value NULL (sample_at is then meaningless).
+-- reading: value NULL (sample_at is then meaningless). Supplies are the
+-- per-PSU ampere of the latest poll only, so two polls are never mixed.
 -- name: DevicePowerRows :many
-SELECT d.id AS device_id, d.site_id, s.name AS site_name, COALESCE(rp.rack_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS rack_id, COALESCE(rk.name, '')::text AS rack_name, rk.rated_current_a AS rack_rated_current_a,
+SELECT d.id AS device_id, d.name AS device_name, d.site_id, s.name AS site_name, COALESCE(rp.rack_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS rack_id, COALESCE(rk.name, '')::text AS rack_name, rk.rated_current_a AS rack_rated_current_a,
   (e.id IS NOT NULL AND e.status = 'ready' AND e.monitoring_enabled AND e.archived_at IS NULL)::boolean AS monitored,
   lp.value, COALESCE(lp.sample_at, 'epoch'::timestamptz)::timestamptz AS sample_at,
   la.value AS amps, COALESCE(la.sample_at, 'epoch'::timestamptz)::timestamptz AS amps_at,
+  COALESCE(ps.names, '{}')::text[] AS supply_names, COALESCE(ps.amps, '{}')::double precision[] AS supply_amps, COALESCE(ps.sample_at, 'epoch'::timestamptz)::timestamptz AS supplies_at,
   (SELECT count(*) FROM alerts al WHERE al.device_id = d.id AND al.status <> 'resolved')::int AS open_alerts
 FROM devices d
 JOIN sites s ON s.id = d.site_id
@@ -217,11 +219,18 @@ LEFT JOIN LATERAL (
     AND m.sample_at > now() - interval '1 hour'
   ORDER BY m.sample_at DESC LIMIT 1
 ) la ON true
+LEFT JOIN LATERAL (
+  SELECT array_agg(m.scope ORDER BY m.scope) AS names, array_agg(m.value ORDER BY m.scope) AS amps, m.sample_at
+  FROM metric_samples m
+  WHERE m.endpoint_id = e.id AND m.metric_key = 'current_a' AND m.scope > '' AND m.quality = 'ok'
+    AND m.sample_at > now() - interval '1 hour'
+  GROUP BY m.sample_at ORDER BY m.sample_at DESC LIMIT 1
+) ps ON true
 WHERE d.archived_at IS NULL AND dt.category = 'server'
   AND (sqlc.narg(rack_id)::uuid IS NULL OR rp.rack_id = sqlc.narg(rack_id))
   AND (sqlc.arg(all_sites)::boolean OR d.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
   AND (sqlc.narg(site_id)::uuid IS NULL OR d.site_id = sqlc.narg(site_id))
-ORDER BY s.name, rk.name NULLS LAST, d.id;
+ORDER BY s.name, rk.name NULLS LAST, d.name, d.id;
 
 -- name: SeriesRaw :many
 SELECT sample_at, value, quality FROM metric_samples

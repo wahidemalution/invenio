@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useWidth } from '@/lib/useWidth'
 import { kwhText, percentText, periodText, periodTick, type EnergyPeriod, type PeriodTotal } from './energy'
-import { niceTicks, tickText } from './power'
+import { curve, niceTicks, tickText } from './power'
 
 export type EnergyMetric = 'energy' | 'coverage'
 const HEIGHT = 260
@@ -37,13 +37,6 @@ export function EnergyChart({ data, period, metric }: { data: PeriodTotal[]; per
     if (v === null) return
     if (i > 0 && values[i - 1] !== null) segments.at(-1)?.push({ i, v }); else segments.push([{ i, v }])
   })
-  // Level at every reading, so the curve never passes a value that was not read.
-  const path = (s: { i: number; v: number }[]) => s.map((p, n) => {
-    const at = `${x(p.i)},${y(p.v)}`, prev = s[n - 1]
-    if (!prev) return `M${at}`
-    const bend = (x(p.i) - x(prev.i)) * 0.43
-    return `C${x(prev.i) + bend},${y(prev.v)} ${x(p.i) - bend},${y(p.v)} ${at}`
-  }).join('')
   const lone = new Set(segments.filter(s => s.length === 1).map(s => s[0]?.i))
 
   const at = active === null ? null : Math.min(active, last)
@@ -73,7 +66,7 @@ export function EnergyChart({ data, period, metric }: { data: PeriodTotal[]; per
       {data.map((d, i) => (i === last || (i % every === 0 && last - i >= every / 2)) &&
         <text key={d.period_start} className="chart-text" x={x(i)} y={HEIGHT - 6} textAnchor={last === 0 ? 'middle' : i === 0 ? 'start' : i === last ? 'end' : 'middle'}>{periodTick(period, d.period_start)}</text>)}
       {at !== null && <line className="chart-cross" x1={x(at)} x2={x(at)} y1={PAD.top} y2={HEIGHT - PAD.bottom} />}
-      {segments.filter(s => s.length > 1).map(s => <path key={s[0]?.i} data-segment className="chart-line" d={path(s)} />)}
+      {segments.filter(s => s.length > 1).map(s => <path key={s[0]?.i} data-segment className="chart-line" d={curve(s.map(p => ({ x: x(p.i), y: y(p.v) })))} />)}
       {data.map((d, i) => {
         const v = values[i]
         if (v === null || v === undefined || !(isPartial(d) || lone.has(i))) return null

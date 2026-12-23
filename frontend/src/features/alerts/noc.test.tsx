@@ -180,7 +180,7 @@ describe('maintenance page', () => {
   })
 })
 
-const group = (over = {}) => ({ id: 's1', name: 'Jakarta', watts: null, fresh: 0, monitored: 1, total: 2, amps: null, amps_fresh: 0, open_alerts: 0, ...over })
+const group = (over = {}) => ({ id: 's1', name: 'Jakarta', watts: null, fresh: 0, monitored: 1, total: 2, amps: null, amps_a: null, amps_b: null, amps_fresh: 0, open_alerts: 0, ...over })
 const power = { total: group({ id: null, name: '', watts: 812, fresh: 2, monitored: 3, total: 4 }), sites: [group()], racks: [{ ...group({ id: 'r1', name: 'R-01', watts: 812, fresh: 2, monitored: 2, total: 2 }), site_id: 's1' }] }
 const series = [{ key: 'power_consumed_w', scope: '', role: null, unit: 'W' }, { key: 'temperature_c', scope: 'Inlet Temp', role: 'inlet', unit: 'Cel' }]
 const metrics = (u: string) => {
@@ -198,11 +198,11 @@ describe('power page', () => {
   it('shows totals with coverage and a dash where nothing was read', async () => {
     mockApi(viewer, handlers)
     renderAt('/monitoring/power')
-    const sites = await screen.findByRole('table', { name: 'Power by site' })
-    const row = within(sites).getAllByRole('row')[1]!
+    const row = within(await screen.findByRole('table', { name: 'Current by rack' })).getAllByRole('row')[1]!
     expect(row).toHaveTextContent('—')
-    expect(row).toHaveTextContent('0 of 2 servers reporting · 1 not monitored')
-    expect(row).not.toHaveTextContent('0 W')
+    expect(row).toHaveTextContent('0 of 2')
+    expect(row).not.toHaveTextContent('0 A')
+    expect(screen.getByText('No servers report current')).toBeInTheDocument()
   })
 
   it('draws a chart with a break at the gap, an energy estimate and a data table', async () => {

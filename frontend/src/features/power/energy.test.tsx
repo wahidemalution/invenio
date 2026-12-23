@@ -216,7 +216,7 @@ describe('power and energy page (ADR-0020)', () => {
     expect(screen.getByLabelText('Site')).toHaveValue('s1')
     await userEvent.click(screen.getByRole('tab', { name: 'Monthly' }))
     await userEvent.click(screen.getByRole('tab', { name: 'Live' }))
-    expect(await screen.findByRole('table', { name: 'Power by site' })).toBeInTheDocument()
+    expect(await screen.findByRole('table', { name: 'Current by rack' })).toBeInTheDocument()
     expect(screen.getByLabelText('Site')).toHaveValue('s1')
     await userEvent.click(screen.getByRole('tab', { name: 'Energy report' }))
     expect(await screen.findByRole('tab', { name: 'Monthly' })).toHaveAttribute('aria-selected', 'true')
@@ -236,6 +236,96 @@ describe('power and energy page (ADR-0020)', () => {
   })
 })
 
+describe('live ampere per rack (ADR-0021)', () => {
+  const g = (over: object) => ({ ...power.sites[0], watts: null, fresh: 0, monitored: 2, total: 2, amps: null, amps_a: null, amps_b: null, amps_fresh: 0, open_alerts: 0, site_id: 's1', rated_current_a: null, ...over })
+  const racks = [
+    g({ id: 'k17', name: 'Rak17-RW' }),
+    g({ id: 'k5', name: 'Rak5-DRI', amps: 8, amps_a: 4, amps_b: 4, amps_fresh: 2, rated_current_a: 20 }),
+    g({ id: 'k4', name: 'Rak4-RW', amps: 19.2, amps_a: 9.4, amps_b: 9.8, amps_fresh: 2, watts: 4100, fresh: 2, rated_current_a: 20 })
+  ]
+  const total = g({ id: null, name: '', amps: 27.2, amps_a: 13.4, amps_b: 13.8, amps_fresh: 4, total: 6, watts: 5200, fresh: 4 })
+  const devices = [
+    { device_id: 'd1', name: 'srv-01', watts: 260, amps: 1.2, amps_a: 0.7, amps_b: 0.5, open_alerts: 0 },
+    { device_id: 'd2', name: 'srv-02', watts: 90, amps: null, amps_a: 0.4, amps_b: null, open_alerts: 0 },
+    { device_id: 'd3', name: 'srv-03', watts: 212, amps: null, amps_a: null, amps_b: null, open_alerts: 0 },
+    { device_id: 'd4', name: 'srv-04', watts: null, amps: null, amps_a: null, amps_b: null, open_alerts: 0 }
+  ]
+  const amps = { ...history, buckets: [{ start: '2026-12-12T02:00:00Z', amps: 26, servers: 4 }, { start: '2026-12-12T02:05:00Z', amps: 28, servers: 4 }] }
+  const handlers = {
+    '/api/v1/monitoring/power': (u: string) => ({ total, sites: [], racks: u.includes('rack_id=k4') ? [racks[2]] : racks, devices: u.includes('rack_id=') ? devices : null }),
+    '/api/v1/monitoring/power/history': history, '/api/v1/monitoring/current/history': amps, '/api/v1/monitoring/health': page()
+  }
+  const cells = (row: HTMLElement) => within(row).getAllByRole('cell').map(c => c.textContent)
+  const rackTable = () => screen.findByRole('table', { name: 'Current by rack' })
+
+  it('lists A, B, A+B and the share of the limit, closest to the limit first and unread racks last', async () => {
+    renderAt('/monitoring/power', handlers)
+    const table = await rackTable()
+    expect(within(table).getAllByRole('columnheader').map(h => h.textContent)).toEqual(['Rack', 'PSU A', 'PSU B', 'A+B', 'Limit', 'Servers with current'])
+    const rows = within(table).getAllByRole('row').slice(1)
+    expect(rows.map(r => cells(r).slice(1))).toEqual([
+      ['9.4 A', '9.8 A', '19.2 A', '96% of 20 A', '2 of 2'], ['4 A', '4 A', '8 A', '40% of 20 A', '2 of 2'], ['—', '—', '—', 'No limit set', '0 of 2']])
+    expect(rows[0]).toHaveTextContent('Rak4-RW')
+    expect(screen.getByText(/1 rack at 80% of its limit or more/)).toBeInTheDocument()
+  })
+  it('sorts by name in natural order and searches', async () => {
+    renderAt('/monitoring/power', handlers)
+    const table = await rackTable()
+    await userEvent.selectOptions(screen.getByLabelText('Sort racks'), 'name')
+    expect(within(table).getAllByRole('link').map(a => a.textContent)).toEqual(['Rak4-RW', 'Rak5-DRI', 'Rak17-RW'])
+    await userEvent.type(screen.getByLabelText('Search racks'), 'rak5')
+    expect(within(table).getAllByRole('link').map(a => a.textContent)).toEqual(['Rak5-DRI'])
+    await userEvent.type(screen.getByLabelText('Search racks'), 'zzz')
+    expect(screen.getByText('No racks match your search.')).toBeInTheDocument()
+  })
+  it('opens a rack to its servers and names the unread ones in one row, with the reason', async () => {
+    renderAt('/monitoring/power', handlers)
+    const table = await rackTable()
+    expect(calls.some(c => c.includes('rack_id='))).toBe(false)
+    const open = within(table).getByRole('button', { name: 'Servers in Rak4-RW' })
+    expect(open).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(open)
+    expect(open).toHaveAttribute('aria-expanded', 'true')
+    const one = (await within(table).findByRole('link', { name: 'srv-01' })).closest('tr')!
+    expect(cells(one).slice(1, 4)).toEqual(['0.7 A', '0.5 A', '1.2 A'])
+    const two = within(table).getByRole('link', { name: 'srv-02' }).closest('tr')!
+    expect(cells(two).slice(1, 4)).toEqual(['0.4 A', '—', '—'])
+    expect(within(table).getByRole('link', { name: 'srv-03' }).closest('p')).toHaveTextContent('Reports power but no current: srv-03')
+    expect(within(table).getByRole('link', { name: 'srv-04' }).closest('p')).toHaveTextContent('No reading: srv-04')
+    await userEvent.click(open)
+    expect(within(table).queryByRole('link', { name: 'srv-01' })).not.toBeInTheDocument()
+  })
+  it('draws one chart that switches between current and power', async () => {
+    renderAt('/monitoring/power', handlers)
+    const chart = await screen.findByRole('img', { name: /^Current chart/ })
+    const load = screen.getByRole('group', { name: 'Chart shows' })
+    expect(within(load).getByRole('button', { name: /Current \(A\+B\)/ })).toHaveTextContent('27.2 A')
+    expect(within(load).getByRole('button', { name: /Power/ })).toHaveTextContent('5,200 W')
+    const facts = (name: string) => screen.getByText(name, { selector: 'dt' }).nextElementSibling
+    expect(facts('PSU A')).toHaveTextContent('13.4 A')
+    expect(facts('Average')).toHaveTextContent('27 A')
+    expect(facts('Highest')).toHaveTextContent('28 A')
+    chart.focus()
+    await userEvent.keyboard('{End}')
+    expect(screen.getByText(/28 A \(4 servers reporting\)/)).toBeInTheDocument()
+    expect(calls.some(c => c.includes('/power/history'))).toBe(false)
+    await userEvent.click(within(load).getByRole('button', { name: /Power/ }))
+    expect(await screen.findByRole('img', { name: /^Power chart/ })).toBeInTheDocument()
+    expect(screen.getAllByRole('img', { name: / chart\./ })).toHaveLength(1)
+  })
+  it('one rack in the address narrows the chart, the table and the totals', async () => {
+    const { router } = renderAt('/monitoring/power?rack=k4', handlers)
+    const table = await rackTable()
+    expect(within(table).getAllByRole('button').map(b => b.getAttribute('aria-label'))).toEqual(['Servers in Rak4-RW'])
+    expect(await within(table).findByRole('link', { name: 'srv-01' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Current \(A\+B\)/ })).toHaveTextContent('19.2 A')
+    expect(screen.getByText('Limit', { selector: 'dt' }).nextElementSibling).toHaveTextContent('96% of 20 A')
+    await waitFor(() => expect(calls.some(c => c.includes('/current/history') && c.includes('rack_id=k4'))).toBe(true))
+    await userEvent.click(screen.getByRole('button', { name: 'Reset filters' }))
+    await waitFor(() => expect(router.state.location.search).toBe(''))
+  })
+})
+
 describe('overview power history', () => {
   const handlers = {
     '/api/v1/overview': { alerts: { critical: 0, warning: 0, acknowledged: 0, suppressed: 0, evaluated_at: '2026-12-12T03:00:00Z', evaluation_late: false }, power: power.total, health: { ok: 1, warning: 0, critical: 0, unknown: 0, stale: 0 } },
@@ -244,9 +334,10 @@ describe('overview power history', () => {
     '/health/ready': { status: 'ready', database: 'ok', schema_version: 14, expected_schema_version: 14 }
   }
   // ADR-0014: the chart left the overview; the Live tab of Power & Energy still draws it.
-  it('draws the chart, keeps gaps open and marks buckets with fewer servers', async () => {
+  it('draws the watt chart, keeps gaps open and marks buckets with fewer servers', async () => {
     const { container } = renderAt('/monitoring/power', handlers)
-    const chart = await screen.findByRole('img', { name: /Server power chart/ })
+    await userEvent.click(await screen.findByRole('button', { name: /^Power/ }))
+    const chart = await screen.findByRole('img', { name: /^Power chart/ })
     expect(container.querySelectorAll('[data-segment]')).toHaveLength(2)
     expect(container.querySelector('.chart-line-partial')).toBeInTheDocument()
     expect(screen.getByText(/Dashed line/)).toBeInTheDocument()

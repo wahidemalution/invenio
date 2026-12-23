@@ -11,25 +11,21 @@ import { kwhText } from './energy'
 import { MetricChart } from './MetricChart'
 import { coverageText, ranges, wattsText, type Bucket, type MetricRange } from './power'
 
-/** Summed server power over time for all sites, one site or one rack. */
-export function PowerHistory({ siteId, rackId, current, title = 'Server power', link = true }: {
-  siteId?: string; rackId?: string; current?: PowerGroup; title?: string; link?: boolean
-}) {
+/** Summed server power of one rack over time. */
+export function PowerHistory({ rackId, current, title }: { rackId: string; current?: PowerGroup; title: string }) {
   const tz = useDisplayTimezone()
   const [range, setRange] = useState<MetricRange>('24h')
-  const scope = rackId ?? siteId ?? ''
   const q = useQuery({
-    queryKey: ['power-history', scope, range],
-    queryFn: () => api.powerHistory({ range, site_id: siteId, rack_id: rackId }),
+    queryKey: ['power-history', rackId, range],
+    queryFn: () => api.powerHistory({ range, rack_id: rackId }),
     refetchInterval: 60_000,
-    // Never show one scope's line under another's name.
-    placeholderData: (prev, prevQuery) => prevQuery?.queryKey[1] === scope ? keepPreviousData(prev) : undefined
+    // Never show one rack's line under another's name.
+    placeholderData: (prev, prevQuery) => prevQuery?.queryKey[1] === rackId ? keepPreviousData(prev) : undefined
   })
   const data = q.data
   const most = Math.max(0, ...(data?.buckets ?? []).map(b => b.servers))
   const partial = data?.buckets.some(b => b.servers < most) ?? false
-  return <Section title={title} detail="Sum of BMC readings across servers. Gaps indicate missing data." className="power-section"
-    {...(link ? { to: `/monitoring/power?tab=energy${siteId ? `&site=${siteId}` : ''}`, action: 'Energy report' } : {})}>
+  return <Section title={title} detail="Sum of BMC readings across servers. Gaps indicate missing data." className="power-section">
     <CardContent className="power-content">
       <div className="power-toolbar">
         <div><strong>{wattsText(current?.watts)}</strong><span>Latest reading</span></div>

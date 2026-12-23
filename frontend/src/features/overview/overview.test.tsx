@@ -9,7 +9,7 @@ import { readText, sortRacksByAmps } from '@/features/power/power'
 const permissions = ['inventory.read', 'monitoring.read'].map(permission => ({ permission, all_sites: true, site_ids: [] }))
 const page = (...items: unknown[]) => ({ items, next_cursor: null })
 const sites = [{ id: 's1', code: 'TVI', name: 'TVI Bogor', timezone: 'Asia/Jakarta' }]
-const group = (over: Record<string, unknown>) => ({ id: null, name: '', watts: null, fresh: 0, monitored: 0, total: 0, amps: null, amps_fresh: 0, open_alerts: 0, ...over })
+const group = (over: Record<string, unknown>) => ({ id: null, name: '', watts: null, fresh: 0, monitored: 0, total: 0, amps: null, amps_a: null, amps_b: null, amps_fresh: 0, open_alerts: 0, ...over })
 
 const calls: string[] = []
 const noHistory = { range: '24h', resolution: '5m', bucket_seconds: 300, from: '2026-12-16T03:00:00Z', to: '2026-12-17T03:00:00Z', buckets: [] }

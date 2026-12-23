@@ -327,6 +327,63 @@ func TestSitePowerCoverage(t *testing.T) {
 	}
 }
 
+// ADR-0021: PSU 1 is A, PSU 2 is B; a rack's A and B always belong to the
+// servers counted in its A+B.
+func TestPowerPerSupply(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	l := e.bmcLab(admin, "PSU1")
+	place := func(dev string, u int) {
+		row := admin.do("GET", "/devices/"+dev, nil)
+		expect(t, admin.do("POST", "/devices/"+dev+"/placements", map[string]any{"rack_id": l.rack, "start_u": u, "row_version": row.body["row_version"], "reason": "uji"}), 200, "")
+	}
+	read := func(ep, scope string, v float64, age string) {
+		e.exec(`INSERT INTO metric_samples (endpoint_id, site_id, metric_key, scope, value, unit, quality, source_path, sample_at, generation)
+			VALUES ($1, $2, 'current_a', $3, $4, 'A', 'ok', '/p', date_trunc('minute', now()) - $5::interval, 1)`, ep, l.site, scope, v, age)
+	}
+	dev1, ep1 := e.monitoredDevice(admin, l, "srv-b", "192.0.2.75")
+	dev2, ep2 := e.monitoredDevice(admin, l, "srv-a", "192.0.2.76")
+	place(dev1, 1)
+	place(dev2, 5)
+	read(ep1, "PS1 Current 1", 0.7, "0")
+	read(ep1, "PS2 Current 2", 0.5, "0")
+	read(ep1, "", 1.2, "0")
+	// An older poll must not be mixed in.
+	read(ep1, "PS1 Current 1", 9, "5 minutes")
+	// One supply unreadable: its own reading shows, but it adds nothing to the rack.
+	read(ep2, "PS1 Current 1", 0.4, "0")
+
+	near := func(v any, want float64) bool { f, ok := v.(float64); return ok && math.Abs(f-want) < 1e-9 }
+	get := func() (rack map[string]any, devs []any) {
+		r := admin.do("GET", "/monitoring/power?rack_id="+l.rack, nil)
+		expect(t, r, 200, "")
+		return r.body["racks"].([]any)[0].(map[string]any), r.body["devices"].([]any)
+	}
+	k, devs := get()
+	if !near(k["amps_a"], 0.7) || !near(k["amps_b"], 0.5) || !near(k["amps"], 1.2) || k["amps_fresh"] != 1.0 {
+		t.Fatalf("rack %v", k)
+	}
+	a, b := devs[0].(map[string]any), devs[1].(map[string]any)
+	if a["name"] != "srv-a" || !near(a["amps_a"], 0.4) || a["amps_b"] != nil || a["amps"] != nil {
+		t.Fatalf("partly read server %v", a)
+	}
+	if b["name"] != "srv-b" || !near(b["amps_a"], 0.7) || !near(b["amps_b"], 0.5) || !near(b["amps"], 1.2) {
+		t.Fatalf("server %v", b)
+	}
+	// A third supply has no letter: the rack cannot be split, its total stays.
+	read(ep2, "PS2 Current 2", 0.4, "0")
+	read(ep2, "PS3 Current 3", 0.4, "0")
+	read(ep2, "", 1.2, "0")
+	if k, _ = get(); k["amps_a"] != nil || k["amps_b"] != nil || !near(k["amps"], 2.4) {
+		t.Fatalf("unsplit rack %v", k)
+	}
+	// Stale readings are missing, not old numbers.
+	e.exec(`UPDATE metric_samples SET sample_at = sample_at - interval '40 minutes'`)
+	if k, devs = get(); k["amps_a"] != nil || k["amps"] != nil || devs[1].(map[string]any)["amps_a"] != nil {
+		t.Fatalf("stale %v %v", k, devs)
+	}
+}
+
 func TestStreamSiteScoped(t *testing.T) {
 	old := streamHeartbeat
 	streamHeartbeat = 300 * time.Millisecond

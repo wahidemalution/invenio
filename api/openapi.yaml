@@ -3914,7 +3914,7 @@ components:
         series: { type: array, items: { $ref: '#/components/schemas/SeriesInfo' } }
     PowerGroup:
       type: object
-      required: [id, name, watts, fresh, monitored, total, amps, amps_fresh, open_alerts]
+      required: [id, name, watts, fresh, monitored, total, amps, amps_a, amps_b, amps_fresh, open_alerts]
       properties:
         id: { type: [string, 'null'], format: uuid }
         name: { type: string }
@@ -3923,6 +3923,8 @@ components:
         monitored: { type: integer }
         total: { type: integer, description: Active servers in scope. }
         amps: { type: [number, 'null'], description: Sum of fresh measured input current in ampere; null when no server reports it. Never derived from watts. }
+        amps_a: { type: [number, 'null'], description: 'Part of amps drawn by PSU 1 (A) of each server; null when a counted server cannot be split (ADR-0021).' }
+        amps_b: { type: [number, 'null'], description: 'Part of amps drawn by PSU 2 (B) of each server; null when a counted server cannot be split.' }
         amps_fresh: { type: integer, description: Servers included in amps. }
         open_alerts: { type: integer, description: Unresolved alerts of the servers in this group. }
     PowerSummary:
@@ -3937,11 +3939,14 @@ components:
           description: Servers of the requested rack; null without rack_id.
           items:
             type: object
-            required: [device_id, watts, amps, open_alerts]
+            required: [device_id, name, watts, amps, amps_a, amps_b, open_alerts]
             properties:
               device_id: { type: string, format: uuid }
+              name: { type: string }
               watts: { type: [number, 'null'] }
-              amps: { type: [number, 'null'] }
+              amps: { type: [number, 'null'], description: Server total; null unless every installed supply was read. }
+              amps_a: { type: [number, 'null'], description: Fresh reading of PSU 1. }
+              amps_b: { type: [number, 'null'], description: Fresh reading of PSU 2. }
               open_alerts: { type: integer }
     PowerHistory:
       type: object

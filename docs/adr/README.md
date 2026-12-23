@@ -27,5 +27,6 @@ here **before** it is implemented.
 | [0018](0018-credential-vault.md) | Credential vault for BMC passwords | Accepted (deviation) |
 | [0019](0019-sidebar-by-workflow.md) | Sidebar grouped by work, account pages in the account menu | Accepted (deviation) |
 | [0020](0020-power-and-energy-on-one-page.md) | Power & Thermal and Energy Reports on one page | Accepted |
+| [0021](0021-ampere-per-feed-on-the-live-tab.md) | The Live tab shows ampere per PSU, server and rack | Accepted |
 
 Template: Context, Options, Decision, Consequences.

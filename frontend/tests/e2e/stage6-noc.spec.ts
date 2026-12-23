@@ -183,8 +183,14 @@ test('power history, rack power and the energy report with its Excel file', asyn
   // ADR-0014: the fleet power chart moved from the overview to Power & Energy.
   await page.goto('/monitoring/power')
   await page.getByLabel('Site', { exact: true }).selectOption(siteId)
+  // ADR-0021: the rack opens to its servers. This iDRAC8 reports no current: "—", never 0 A.
+  const amps = page.getByRole('table', { name: 'Current by rack' })
+  await amps.getByRole('button', { name: `Servers in Rack NOC ${run}` }).click()
+  await expect(amps).toContainText(`Reports power but no current: ${NAME}`)
+  await expect(amps).not.toContainText('0 A')
   await page.getByRole('tab', { name: '1 hour' }).click()
-  const chart = page.getByRole('img', { name: /Server power chart/ })
+  await page.getByRole('group', { name: 'Chart shows' }).getByRole('button', { name: /^Power/ }).click()
+  const chart = page.getByRole('img', { name: /^Power chart/ })
   await chart.focus()
   await page.keyboard.press('End')
   await expect(page.getByText(/212 W \(1 server reporting\)/)).toBeVisible()
@@ -216,7 +222,7 @@ test('power history, rack power and the energy report with its Excel file', asyn
 
 const screens = [
   ['overview', '/overview', 'Alert list'], ['alerts', '/monitoring/alerts', 'Alert list'],
-  ['power', '/monitoring/power', 'Power by site'], ['energy', '/monitoring/power?tab=energy', 'Energy details'], ['maintenance', '/operations/maintenance', '']
+  ['power', '/monitoring/power', 'Current by rack'], ['energy', '/monitoring/power?tab=energy', 'Energy details'], ['maintenance', '/operations/maintenance', '']
 ] as const
 
 test('mobile layouts have no horizontal overflow', async ({ browser }) => {

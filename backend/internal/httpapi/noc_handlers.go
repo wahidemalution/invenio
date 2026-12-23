@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"errors"
+	"math"
 	"net/http"
+	"regexp"
 	"time"
 
 	"github.com/google/uuid"
@@ -211,16 +213,23 @@ type powerGroupDTO struct {
 	Monitored int        `json:"monitored"`
 	Total     int        `json:"total"`
 	// Amps is the measured input current of AmpsFresh servers (ADR-0011).
-	Amps      *float64 `json:"amps"`
+	Amps *float64 `json:"amps"`
+	// AmpsA and AmpsB split Amps by supply; null when a counted server cannot be split (ADR-0021).
+	AmpsA     *float64 `json:"amps_a"`
+	AmpsB     *float64 `json:"amps_b"`
 	AmpsFresh int      `json:"amps_fresh"`
 	// OpenAlerts counts unresolved alerts of the servers in the group (ADR-0014).
 	OpenAlerts int `json:"open_alerts"`
+	unsplit    bool
 }
 
 type devicePowerDTO struct {
 	DeviceID   uuid.UUID `json:"device_id"`
+	Name       string    `json:"name"`
 	Watts      *float64  `json:"watts"`
 	Amps       *float64  `json:"amps"`
+	AmpsA      *float64  `json:"amps_a"`
+	AmpsB      *float64  `json:"amps_b"`
 	OpenAlerts int       `json:"open_alerts"`
 }
 
@@ -255,7 +264,61 @@ func (g *powerGroupDTO) add(row store.DevicePowerRowsRow, now time.Time) {
 	if a := freshValue(row.Amps, row.AmpsAt, now); a != nil {
 		g.AmpsFresh++
 		g.Amps = plus(g.Amps, *a)
+		g.split(row, *a, now)
 	}
+}
+
+// split adds one counted server to the A and B sums. The rounding allowance
+// covers the server total, which is stored with three decimals.
+func (g *powerGroupDTO) split(row store.DevicePowerRowsRow, total float64, now time.Time) {
+	a, b := supplyAmps(row, now)
+	sum := 0.0
+	for _, v := range []*float64{a, b} {
+		if v != nil {
+			sum += *v
+		}
+	}
+	if g.unsplit || math.Abs(sum-total) > 0.01 {
+		g.unsplit, g.AmpsA, g.AmpsB = true, nil, nil
+		return
+	}
+	if a != nil {
+		g.AmpsA = plus(g.AmpsA, *a)
+	}
+	if b != nil {
+		g.AmpsB = plus(g.AmpsB, *b)
+	}
+}
+
+// supplyAmps returns the fresh readings of PSU 1 (A) and PSU 2 (B).
+func supplyAmps(row store.DevicePowerRowsRow, now time.Time) (a, b *float64) {
+	for i, name := range row.SupplyNames {
+		v := freshValue(&row.SupplyAmps[i], row.SuppliesAt, now)
+		if v == nil {
+			continue
+		}
+		switch supplyFeed(name) {
+		case "A":
+			a = plus(a, *v)
+		case "B":
+			b = plus(b, *v)
+		}
+	}
+	return a, b
+}
+
+var firstNumber = regexp.MustCompile(`\d+`)
+
+// supplyFeed maps a supply to its feed by the first number in its name: PSU 1
+// is A and PSU 2 is B, a cabling convention the BMC cannot confirm (ADR-0021).
+func supplyFeed(name string) string {
+	switch firstNumber.FindString(name) {
+	case "1":
+		return "A"
+	case "2":
+		return "B"
+	}
+	return ""
 }
 
 func freshValue(v *float64, at, now time.Time) *float64 {
@@ -282,9 +345,10 @@ func (a *api) powerSummary(r *http.Request, sc auth.Scope, site, rack *uuid.UUID
 	if rack != nil {
 		out.Devices = make([]devicePowerDTO, 0, len(rows))
 		for _, row := range rows {
-			d := devicePowerDTO{DeviceID: row.DeviceID, OpenAlerts: int(row.OpenAlerts)}
+			d := devicePowerDTO{DeviceID: row.DeviceID, Name: row.DeviceName, OpenAlerts: int(row.OpenAlerts)}
 			if row.Monitored {
 				d.Watts, d.Amps = freshValue(row.Value, row.SampleAt, now), freshValue(row.Amps, row.AmpsAt, now)
+				d.AmpsA, d.AmpsB = supplyAmps(row, now)
 			}
 			out.Devices = append(out.Devices, d)
 		}

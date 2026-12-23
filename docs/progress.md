@@ -499,6 +499,12 @@ errors.
   Energy report. The site applies to both tabs, filters are kept in the address, `/monitoring/energy` redirects. API,
   calculations and the Excel file are unchanged. Results: Vitest 416/416, full browser suite 76/76, tsc and lint clean,
   clicked through on the demo, 390 to 1920 px, light and dark. No Go code changed.
+- Ampere per PSU on the Live tab (2026-12-23, ADR-0021): each rack shows PSU A, PSU B, A+B, its limit and how many servers
+  report current, and opens to its servers. One chart in the style of the energy report switches
+  between current and power; range, site, rack and device filter the whole tab. `GET /monitoring/power` gained `amps_a` and `amps_b`. The device chart starts
+  with ampere. Open: a dated A / B / A+B report with Excel, a limit shared by two racks, and the ampere source for servers
+  whose iDRAC reports none (the R630 seen so far) and for switches; reading PDUs needs the owner's decision.
+  API, 421 frontend and 76 browser tests pass.
 - Not done: an independent penetration test, and any test against a real BMC with this branch.
 
 ## Next

@@ -483,10 +483,11 @@ func (q *Queries) CountSiteDevices(ctx context.Context, arg CountSiteDevicesPara
 }
 
 const devicePowerRows = `-- name: DevicePowerRows :many
-SELECT d.id AS device_id, d.site_id, s.name AS site_name, COALESCE(rp.rack_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS rack_id, COALESCE(rk.name, '')::text AS rack_name, rk.rated_current_a AS rack_rated_current_a,
+SELECT d.id AS device_id, d.name AS device_name, d.site_id, s.name AS site_name, COALESCE(rp.rack_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS rack_id, COALESCE(rk.name, '')::text AS rack_name, rk.rated_current_a AS rack_rated_current_a,
   (e.id IS NOT NULL AND e.status = 'ready' AND e.monitoring_enabled AND e.archived_at IS NULL)::boolean AS monitored,
   lp.value, COALESCE(lp.sample_at, 'epoch'::timestamptz)::timestamptz AS sample_at,
   la.value AS amps, COALESCE(la.sample_at, 'epoch'::timestamptz)::timestamptz AS amps_at,
+  COALESCE(ps.names, '{}')::text[] AS supply_names, COALESCE(ps.amps, '{}')::double precision[] AS supply_amps, COALESCE(ps.sample_at, 'epoch'::timestamptz)::timestamptz AS supplies_at,
   (SELECT count(*) FROM alerts al WHERE al.device_id = d.id AND al.status <> 'resolved')::int AS open_alerts
 FROM devices d
 JOIN sites s ON s.id = d.site_id
@@ -506,11 +507,18 @@ LEFT JOIN LATERAL (
     AND m.sample_at > now() - interval '1 hour'
   ORDER BY m.sample_at DESC LIMIT 1
 ) la ON true
+LEFT JOIN LATERAL (
+  SELECT array_agg(m.scope ORDER BY m.scope) AS names, array_agg(m.value ORDER BY m.scope) AS amps, m.sample_at
+  FROM metric_samples m
+  WHERE m.endpoint_id = e.id AND m.metric_key = 'current_a' AND m.scope > '' AND m.quality = 'ok'
+    AND m.sample_at > now() - interval '1 hour'
+  GROUP BY m.sample_at ORDER BY m.sample_at DESC LIMIT 1
+) ps ON true
 WHERE d.archived_at IS NULL AND dt.category = 'server'
   AND ($1::uuid IS NULL OR rp.rack_id = $1)
   AND ($2::boolean OR d.site_id = ANY($3::uuid[]))
   AND ($4::uuid IS NULL OR d.site_id = $4)
-ORDER BY s.name, rk.name NULLS LAST, d.id
+ORDER BY s.name, rk.name NULLS LAST, d.name, d.id
 `
 
 type DevicePowerRowsParams struct {
@@ -522,6 +530,7 @@ type DevicePowerRowsParams struct {
 
 type DevicePowerRowsRow struct {
 	DeviceID          uuid.UUID `json:"device_id"`
+	DeviceName        string    `json:"device_name"`
 	SiteID            uuid.UUID `json:"site_id"`
 	SiteName          string    `json:"site_name"`
 	RackID            uuid.UUID `json:"rack_id"`
@@ -532,12 +541,16 @@ type DevicePowerRowsRow struct {
 	SampleAt          time.Time `json:"sample_at"`
 	Amps              *float64  `json:"amps"`
 	AmpsAt            time.Time `json:"amps_at"`
+	SupplyNames       []string  `json:"supply_names"`
+	SupplyAmps        []float64 `json:"supply_amps"`
+	SuppliesAt        time.Time `json:"supplies_at"`
 	OpenAlerts        int32     `json:"open_alerts"`
 }
 
 // Latest device-aggregate power reading of every server in scope, one per
 // device, with whether it is monitored (T36). No rack: nil uuid; no
-// reading: value NULL (sample_at is then meaningless).
+// reading: value NULL (sample_at is then meaningless). Supplies are the
+// per-PSU ampere of the latest poll only, so two polls are never mixed.
 func (q *Queries) DevicePowerRows(ctx context.Context, arg DevicePowerRowsParams) ([]DevicePowerRowsRow, error) {
 	rows, err := q.db.Query(ctx, devicePowerRows,
 		arg.RackID,
@@ -554,6 +567,7 @@ func (q *Queries) DevicePowerRows(ctx context.Context, arg DevicePowerRowsParams
 		var i DevicePowerRowsRow
 		if err := rows.Scan(
 			&i.DeviceID,
+			&i.DeviceName,
 			&i.SiteID,
 			&i.SiteName,
 			&i.RackID,
@@ -564,6 +578,9 @@ func (q *Queries) DevicePowerRows(ctx context.Context, arg DevicePowerRowsParams
 			&i.SampleAt,
 			&i.Amps,
 			&i.AmpsAt,
+			&i.SupplyNames,
+			&i.SupplyAmps,
+			&i.SuppliesAt,
 			&i.OpenAlerts,
 		); err != nil {
 			return nil, err

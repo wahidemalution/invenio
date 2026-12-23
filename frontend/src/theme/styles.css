@@ -287,6 +287,16 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
 .energy-key { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border: 2px solid var(--energy-partial); border-radius: 50%; }
 .energy-status { margin-top: 4px; }
 :is(th, td).cell-num { text-align: right; }
+/* Racks that open to their servers; a server name lines up with the rack name. */
+.rack-current-name { display: flex; align-items: center; gap: 6px; }
+.rack-current-server { background: var(--muted); }
+.rack-current-server > td:first-child { padding-left: 53px; }
+.table-note { padding: 10px 15px 0; }
+.rack-current-unread { display: grid; gap: 4px; font-size: 12px; color: var(--muted-foreground); }
+.rack-current .rack-limit { display: grid; gap: 5px; min-width: 150px; max-width: 260px; }
+.rack-current .rack-meter i.critical { background: var(--critical); }
+.rack-current .rack-meter i.normal { background: var(--chart-1); }
+.load-summary { grid-template-columns: repeat(auto-fit, minmax(96px, max-content)); }
 /* Search and order at the right of a card heading. */
 .table-tools { display: flex; gap: 8px; }
 .table-tools .field { width: 170px; min-width: 0; }
@@ -295,7 +305,6 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
 .chart-dot { fill: var(--chart-1); }
 .chart-marker { fill: var(--chart-1); stroke: var(--card); stroke-width: 2; }
 .chart-cross { stroke: var(--muted-foreground); stroke-width: 1; }
-.chart-readout { min-height: 20px; margin-top: 4px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .metric-energy { margin-top: 6px; font-size: 13px; font-weight: 600; }
 .metric-table { margin-top: 10px; font-size: 12.5px; }
 .metric-table summary { cursor: pointer; padding: 6px 0; }
@@ -654,6 +663,8 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
   .table-toolbar .field { flex: 1 1 140px; }
   .table-toolbar .field:first-child { flex: 1 1 100%; }
   .table-toolbar :is(input, .native-select, button, a) { min-height: 44px; }
+  .rack-current-name > button { min-width: 44px; min-height: 44px; }
+  .rack-current-server > td:first-child { padding-left: 65px; }
   .tabs-touch { height: auto; }
   .tabs-touch [role="tab"] { min-height: 44px; }
   /* Many pages: the numbers on one line, Previous and Next under them. */

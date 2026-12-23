@@ -9,7 +9,7 @@ export function PowerEnergyPage() {
   const [tab, show] = usePageTab('live', 'energy')
   return <>
     <div className="page-header">
-      <div><h1>Power &amp; Energy</h1><p><span>Live shows the power, current, and temperature of servers. Energy report shows the kWh they used.</span></p></div>
+      <div><h1>Power &amp; Energy</h1><p><span>Live shows the current of each rack and server, with power and temperature. Energy report shows the kWh they used.</span></p></div>
     </div>
     <Tabs value={tab} onValueChange={show}>
       <TabsList variant="line" className="tabs-line tabs-touch" aria-label="Power and energy sections">

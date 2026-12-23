@@ -121,6 +121,16 @@ export function coverageText(g: Pick<PowerGroup, 'fresh' | 'monitored' | 'total'
   return `${g.fresh} of ${servers(g.total)} reporting` + (rest > 0 ? ` · ${rest} not monitored` : '')
 }
 
+/** Smooth line through points, level at each one, so it never passes a value that was not read. */
+export function curve(points: { x: number; y: number }[], start = 'M'): string {
+  return points.map((p, i) => {
+    const at = `${p.x.toFixed(1)},${p.y.toFixed(1)}`, prev = points[i - 1]
+    if (!prev) return start + at
+    const bend = (p.x - prev.x) * 0.43
+    return `C${(prev.x + bend).toFixed(1)},${prev.y.toFixed(1)} ${(p.x - bend).toFixed(1)},${p.y.toFixed(1)} ${at}`
+  }).join('')
+}
+
 export function niceTicks(min: number, max: number, target = 4): number[] {
   // A span that is only float rounding (1.82 vs 1.8200000000000003) is flat:
   // its ticks would round to one value and give the axis no height.

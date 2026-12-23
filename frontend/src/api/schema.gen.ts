@@ -3665,6 +3665,10 @@ export interface components {
             total: number;
             /** @description Sum of fresh measured input current in ampere; null when no server reports it. Never derived from watts. */
             amps: number | null;
+            /** @description Part of amps drawn by PSU 1 (A) of each server; null when a counted server cannot be split (ADR-0021). */
+            amps_a: number | null;
+            /** @description Part of amps drawn by PSU 2 (B) of each server; null when a counted server cannot be split. */
+            amps_b: number | null;
             /** @description Servers included in amps. */
             amps_fresh: number;
             /** @description Unresolved alerts of the servers in this group. */
@@ -3683,8 +3687,14 @@ export interface components {
             devices: {
                 /** Format: uuid */
                 device_id: string;
+                name: string;
                 watts: number | null;
+                /** @description Server total; null unless every installed supply was read. */
                 amps: number | null;
+                /** @description Fresh reading of PSU 1. */
+                amps_a: number | null;
+                /** @description Fresh reading of PSU 2. */
+                amps_b: number | null;
                 open_alerts: number;
             }[] | null;
         };

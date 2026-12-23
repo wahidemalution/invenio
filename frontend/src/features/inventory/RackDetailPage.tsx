@@ -123,7 +123,7 @@ function RackPowerTab({ rack, allowed }: { rack: Rack; allowed: boolean }) {
       <p className="field-hint section-body">{powerNote(allowed, power)}{allowed && power.isSuccess ? '.' : ''} {group && `${ampsCoverage(group)}.`} Current is measured by the BMC, not calculated from watts. The current limit is entered manually, not measured.</p>
     </Section>
     {allowed && <>
-      <PowerHistory rackId={rack.id} current={group} title="Rack power history" link={false} />
+      <PowerHistory rackId={rack.id} current={group} title="Rack power history" />
       <EnergyUsage rack={rack} />
     </>}
   </div>
