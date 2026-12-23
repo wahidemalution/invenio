@@ -8,9 +8,48 @@ package store
 import (
 	"context"
 	"net/netip"
+	"time"
 
 	"github.com/google/uuid"
 )
+
+const countAuditEvents = `-- name: CountAuditEvents :one
+SELECT count(*)::int FROM audit_events
+WHERE ($1::boolean
+       OR site_id = ANY($2::uuid[])
+       OR actor_user_id = $3)
+  AND ($4::timestamptz IS NULL OR occurred_at >= $4)
+  AND ($5::timestamptz IS NULL OR occurred_at < $5)
+  AND ($6::text IS NULL OR actor_username ILIKE '%' || $6 || '%' OR action ILIKE '%' || $6 || '%'
+       OR action = ANY($7::text[]) OR host(ip) LIKE '%' || $6 || '%'
+       OR EXISTS (SELECT 1 FROM jsonb_each_text(CASE jsonb_typeof(details) WHEN 'object' THEN details ELSE '{}' END) d
+                  WHERE d.key NOT LIKE '%\_id' AND d.value ILIKE '%' || $6 || '%'))
+`
+
+type CountAuditEventsParams struct {
+	AllSites bool        `json:"all_sites"`
+	SiteIds  []uuid.UUID `json:"site_ids"`
+	SelfID   *uuid.UUID  `json:"self_id"`
+	Since    *time.Time  `json:"since"`
+	Until    *time.Time  `json:"until"`
+	Q        *string     `json:"q"`
+	QActions []string    `json:"q_actions"`
+}
+
+func (q *Queries) CountAuditEvents(ctx context.Context, arg CountAuditEventsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countAuditEvents,
+		arg.AllSites,
+		arg.SiteIds,
+		arg.SelfID,
+		arg.Since,
+		arg.Until,
+		arg.Q,
+		arg.QActions,
+	)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
 
 const insertAuditEvent = `-- name: InsertAuditEvent :exec
 INSERT INTO audit_events (actor_user_id, actor_username, action, entity_type, entity_id, site_id, result, request_id, ip, details)
@@ -52,8 +91,14 @@ WHERE ($1::boolean
        OR site_id = ANY($2::uuid[])
        OR actor_user_id = $3)
   AND id < $4
+  AND ($5::timestamptz IS NULL OR occurred_at >= $5)
+  AND ($6::timestamptz IS NULL OR occurred_at < $6)
+  AND ($7::text IS NULL OR actor_username ILIKE '%' || $7 || '%' OR action ILIKE '%' || $7 || '%'
+       OR action = ANY($8::text[]) OR host(ip) LIKE '%' || $7 || '%'
+       OR EXISTS (SELECT 1 FROM jsonb_each_text(CASE jsonb_typeof(details) WHEN 'object' THEN details ELSE '{}' END) d
+                  WHERE d.key NOT LIKE '%\_id' AND d.value ILIKE '%' || $7 || '%'))
 ORDER BY id DESC
-LIMIT $5
+LIMIT $10 OFFSET $9
 `
 
 type ListAuditEventsParams struct {
@@ -61,17 +106,28 @@ type ListAuditEventsParams struct {
 	SiteIds   []uuid.UUID `json:"site_ids"`
 	SelfID    *uuid.UUID  `json:"self_id"`
 	BeforeID  int64       `json:"before_id"`
+	Since     *time.Time  `json:"since"`
+	Until     *time.Time  `json:"until"`
+	Q         *string     `json:"q"`
+	QActions  []string    `json:"q_actions"`
+	Skip      int32       `json:"skip"`
 	PageLimit int32       `json:"page_limit"`
 }
 
 // all_sites = true: full trail. Otherwise only events for the given sites
-// plus the caller's own events.
+// plus the caller's own events. A search reads the values of details, not
+// its keys and not internal ids.
 func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams) ([]AuditEvent, error) {
 	rows, err := q.db.Query(ctx, listAuditEvents,
 		arg.AllSites,
 		arg.SiteIds,
 		arg.SelfID,
 		arg.BeforeID,
+		arg.Since,
+		arg.Until,
+		arg.Q,
+		arg.QActions,
+		arg.Skip,
 		arg.PageLimit,
 	)
 	if err != nil {

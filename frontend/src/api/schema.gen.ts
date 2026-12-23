@@ -2230,6 +2230,8 @@ export interface components {
             };
         };
         AuditPage: {
+            /** @description Rows that match every filter. */
+            total: number;
             items: components["schemas"]["AuditEvent"][];
             next_cursor: string | null;
         };
@@ -4552,7 +4554,17 @@ export interface operations {
     listAudit: {
         parameters: {
             query?: {
+                /** @description Part of the actor, action code, IP address or a value in details. */
+                q?: string;
+                /** @description With q: action codes that match as well, because the caller shows them under another name. */
+                q_action?: string[];
+                /** @description First day, in the display timezone. */
+                from?: string;
+                /** @description Last day, included. */
+                to?: string;
                 limit?: components["parameters"]["Limit"];
+                /** @description Numbered page of `limit` rows, instead of a cursor. A page after the last one is empty. */
+                page?: number;
                 /** @description Opaque value from `next_cursor` of the previous page. */
                 cursor?: components["parameters"]["Cursor"];
             };

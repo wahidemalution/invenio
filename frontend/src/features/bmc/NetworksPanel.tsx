@@ -16,7 +16,7 @@ import { Pager } from '@/components/layout/Pager'
 import { errorText } from '@/features/auth/messages'
 import { orNone, QueryState, usePermission, useSites } from '@/features/inventory/shared'
 import { NONE, PAGE_SIZE } from './bmc'
-import { useListParams, useSearchText } from './listParams'
+import { useListParams, useSearchText } from '@/lib/listParams'
 
 function CidrDialog({ siteOptions, onDone }: { siteOptions: { value: string; label: string }[]; onDone: () => void }) {
   const client = useQueryClient()

@@ -5,7 +5,7 @@ import { api } from '@/api/client'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PAGE_SIZE } from './bmc'
 import { EndpointsPanel } from './EndpointsPanel'
-import { useListParams } from './listParams'
+import { useListParams } from '@/lib/listParams'
 import { NetworksPanel } from './NetworksPanel'
 
 function Count({ n }: { n?: number }) {

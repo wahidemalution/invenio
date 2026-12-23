@@ -110,9 +110,17 @@ test('admin creates a viewer and grants a global viewer role', async () => {
 test('audit shows the login failure, the user creation and the grant', async () => {
   await page.goto('/settings/audit')
   const table = page.getByRole('table', { name: 'Audit trail' })
-  await expect(table.getByRole('cell', { name: 'User created', exact: true })).toBeVisible()
-  await expect(table.getByRole('cell', { name: 'Role granted', exact: true })).toBeVisible()
-  await expect(table.getByText('reason: invalid_credentials')).toBeVisible()
+  const search = page.getByLabel('Search events')
+  for (const name of ['User created', 'Role granted']) {
+    await search.fill(name)
+    await expect(table.getByRole('cell', { name, exact: true }).first()).toBeVisible()
+  }
+  await search.fill('invalid_cred')
+  await expect(table.getByText('reason: invalid_credentials').first()).toBeVisible()
+  await page.getByLabel('To', { exact: true }).fill('2020-01-01')
+  await expect(page.getByText('No events match your search or dates.')).toBeVisible()
+  await page.getByRole('button', { name: 'Clear filters' }).click()
+  await expect(page.getByText(/^Showing 1–/)).toBeVisible()
 })
 
 test('keyboard user reaches content via skip link; theme toggles', async () => {

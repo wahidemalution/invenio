@@ -155,7 +155,8 @@ export const api = {
   setDisabled: (id: string, disabled: boolean) => post<User>(`/api/v1/users/${encodeURIComponent(id)}/${disabled ? 'disable' : 'enable'}`),
   grantRole: (id: string, role_key: string, site_id: string | null) => post<{ id: string }>(`/api/v1/users/${encodeURIComponent(id)}/grants`, { role_key, site_id }),
   revokeRole: (id: string, grantId: string) => send<void>('DELETE', `/api/v1/users/${encodeURIComponent(id)}/grants/${encodeURIComponent(grantId)}`),
-  audit: (cursor?: string) => getJSON<Page<AuditEvent>>('/api/v1/audit' + q({ limit: '50', cursor })),
+  audit: ({ actions, ...f }: { q?: string; from?: string; to?: string; limit: string; page: string; actions: string[] }) =>
+    getJSON<S['AuditPage']>('/api/v1/audit' + q(f) + actions.map(a => '&q_action=' + enc(a)).join('')),
 
   createSite: (body: S['CreateSiteRequest']) => post<Site>('/api/v1/sites', body),
   updateSite: (id: string, body: S['UpdateSiteRequest']) => patch<Site>(`/api/v1/sites/${enc(id)}`, body),

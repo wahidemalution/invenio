@@ -12,7 +12,7 @@ import { Pager } from '@/components/layout/Pager'
 import { Status } from '@/components/status/Status'
 import { QueryState, usePermission, useSites } from '@/features/inventory/shared'
 import { connectivityOptions, connectivityView, NONE, PAGE_SIZE, statusView } from './bmc'
-import { useListParams, useSearchText } from './listParams'
+import { useListParams, useSearchText } from '@/lib/listParams'
 
 /** One page of endpoints together with the page number it answers. */
 export interface EndpointList { items: BmcEndpoint[]; total: number; registered: number; page: number }

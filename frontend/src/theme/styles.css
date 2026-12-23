@@ -478,6 +478,11 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
 /* Filter fields share one grid so every column has the same width and the
    inputs line up; toggles get their own row instead of squeezing between. */
 .filter-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items: end; gap: 10px 12px; padding: 12px 15px; border-bottom: 1px solid var(--border); }
+.audit-filters { grid-template-columns: minmax(200px, 360px) repeat(2, minmax(130px, 170px)) auto; justify-content: start; }
+@media (max-width: 1000px) {
+  .audit-filters { grid-template-columns: repeat(2, minmax(0, 170px)) auto; }
+  .audit-filters > :first-child { grid-column: 1 / -1; }
+}
 .filter-bar-plain { grid-template-columns: repeat(auto-fit, minmax(220px, 320px)); padding: 0; border-bottom: 0; }
 .filter-bar + .table-scroll + .form-actions { padding: 0 15px 14px; }
 .filter-toggles { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
@@ -583,11 +588,17 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
   /* The whole row height is the target; the row itself stays as tall as before. */
   .row-actions > *, .pager-pages > button { width: 44px; height: 44px; }
   .nav-item, .nav-heading, .account, .account-menu > * { min-height: 44px; }
+  .audit-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .audit-filters > :is(:first-child, button) { grid-column: 1 / -1; }
+  .audit-filters > button { min-height: 44px; }
   .table-toolbar .field { flex: 1 1 140px; }
   .table-toolbar .field:first-child { flex: 1 1 100%; }
   .table-toolbar :is(input, .native-select, button, a) { min-height: 44px; }
   .tabs-touch { height: auto; }
   .tabs-touch [role="tab"] { min-height: 44px; }
+  /* Many pages: the numbers on one line, Previous and Next under them. */
+  .pager-pages { flex-wrap: wrap; justify-content: center; }
+  .pager-pages:has(> :nth-child(7)) > :is(:first-child, :last-child) { order: 1; }
   .pager-pages > button[data-size="sm"] { width: auto; }
   .pager { justify-content: center; }
   .pager-gap { width: 16px; }

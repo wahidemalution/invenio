@@ -448,16 +448,40 @@ func (a *api) listAudit(w http.ResponseWriter, r *http.Request) {
 		}
 		before = n
 	}
+	since, until, ok := a.dateRange(w, r)
+	if !ok {
+		return
+	}
 	limit := pageLimit(r)
+	number, ok := pageNumber(w, r)
+	if !ok {
+		return
+	}
+	search, names := searchTerm(r), r.URL.Query()["q_action"]
+	if len(names) > 100 {
+		invalid(w, r, "q_action", "At most 100 actions.")
+		return
+	}
 	sites := append(append([]uuid.UUID{}, full.Sites...), siteScope.Sites...)
 	rows, err := a.d.Auth.Queries().ListAuditEvents(r.Context(), store.ListAuditEventsParams{
 		AllSites: full.All || siteScope.All, SiteIds: sites, SelfID: &p.UserID, BeforeID: before, PageLimit: limit + 1,
+		Skip: (number - 1) * limit, Since: since, Until: until, Q: search, QActions: names,
 	})
 	if err != nil {
 		a.internal(w, r, err)
 		return
 	}
-	out := page[auditDTO]{Items: []auditDTO{}}
+	total, err := a.d.Auth.Queries().CountAuditEvents(r.Context(), store.CountAuditEventsParams{
+		AllSites: full.All || siteScope.All, SiteIds: sites, SelfID: &p.UserID, Since: since, Until: until, Q: search, QActions: names,
+	})
+	if err != nil {
+		a.internal(w, r, err)
+		return
+	}
+	out := struct {
+		page[auditDTO]
+		Total int32 `json:"total"`
+	}{page[auditDTO]{Items: []auditDTO{}}, total}
 	for i, e := range rows {
 		if int32(i) == limit {
 			c := strconv.FormatInt(rows[i-1].ID, 10)
@@ -481,4 +505,37 @@ func (a *api) listAudit(w http.ResponseWriter, r *http.Request) {
 		out.Items = append(out.Items, d)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// dateRange reads ?from= and ?to= as whole days of the display timezone, both
+// included; until is the first instant after the last day.
+func (a *api) dateRange(w http.ResponseWriter, r *http.Request) (since, until *time.Time, ok bool) {
+	loc, err := time.LoadLocation(a.d.DisplayTimezone)
+	if err != nil {
+		loc = time.UTC
+	}
+	day := func(name string, add int) (*time.Time, bool) {
+		raw := r.URL.Query().Get(name)
+		if raw == "" {
+			return nil, true
+		}
+		d, err := time.ParseInLocation(isoDay, raw, loc)
+		if err != nil {
+			invalid(w, r, name, "Must be a date like 2026-12-31.")
+			return nil, false
+		}
+		d = d.AddDate(0, 0, add)
+		return &d, true
+	}
+	if since, ok = day("from", 0); !ok {
+		return nil, nil, false
+	}
+	if until, ok = day("to", 1); !ok {
+		return nil, nil, false
+	}
+	if since != nil && until != nil && !since.Before(*until) {
+		invalid(w, r, "to", "Must not be before from.")
+		return nil, nil, false
+	}
+	return since, until, true
 }

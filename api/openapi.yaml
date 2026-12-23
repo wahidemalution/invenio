@@ -394,7 +394,12 @@ paths:
         `audit.read` sees everything in its scope; `audit.read_site` sees
         events of granted sites. Both also see the caller's own events.
       parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: 'Part of the actor, action code, IP address or a value in details.' }
+        - { name: q_action, in: query, schema: { type: array, maxItems: 100, items: { type: string } }, description: 'With q: action codes that match as well, because the caller shows them under another name.' }
+        - { name: from, in: query, schema: { type: string, format: date }, description: 'First day, in the display timezone.' }
+        - { name: to, in: query, schema: { type: string, format: date }, description: 'Last day, included.' }
         - $ref: '#/components/parameters/Limit'
+        - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 100000, default: 1 }, description: 'Numbered page of `limit` rows, instead of a cursor. A page after the last one is empty.' }
         - $ref: '#/components/parameters/Cursor'
       responses:
         '200':
@@ -2514,8 +2519,9 @@ components:
         details: { type: object, additionalProperties: true }
     AuditPage:
       type: object
-      required: [items, next_cursor]
+      required: [items, next_cursor, total]
       properties:
+        total: { type: integer, description: Rows that match every filter. }
         items: { type: array, items: { $ref: '#/components/schemas/AuditEvent' } }
         next_cursor: { type: [string, 'null'] }
     ErrorBody:
