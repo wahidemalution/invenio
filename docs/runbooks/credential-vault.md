@@ -7,7 +7,7 @@ page. Needs `credentials.manage` for the site.
 
 ## Daily use
 
-1. **Settings → Credential Vault → Add credential**: a label such as
+1. **Integrations → Credential Vault → Add credential**: a label such as
    `DL-RW121`, the BMC address, its certificate fingerprint and login.
    No address and no password hint in the label.
 2. **Devices → Add device → BMC credential**, or **Register BMC** on an

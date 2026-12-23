@@ -1,15 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
-import { ChevronDown, ChevronRight, LogOut, Menu, Moon, Search, Sun, UserRound } from 'lucide-react'
+import { ChevronRight, ChevronsUpDown, LogOut, Menu, Moon, Search, Sun } from 'lucide-react'
 import { api, type MeResponse } from '@/api/client'
 import { can, initials, useClearSession, useSession } from '@/features/auth/session'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { useTheme } from '@/theme/useTheme'
 import mark from '@/assets/mark.svg'
 import { useLiveEvents } from './useLiveEvents'
-import { findNavItem, navigation, type NavItem } from './navigation'
+import { useNavGroups } from './useNavGroups'
+import { accountItem, findNavItem, navigation, navItems, type NavItem } from './navigation'
 
 function visible(me: MeResponse | null | undefined) {
   return (item: NavItem) => !item.anyPermission || item.anyPermission.some(p => can(me, p))
@@ -24,14 +26,28 @@ function Brand() {
 function SidebarLinks({ onNavigate }: { onNavigate?: () => void }) {
   const { data: me } = useSession()
   const show = visible(me)
-  return <nav aria-label="Main navigation" className="nav">
-    {navigation.map(group => ({ ...group, items: group.items.filter(i => !i.hidden && show(i)) })).filter(g => g.items.length > 0).map(group => <section className="nav-group" key={group.label}>
-      {group.label !== 'Workspace' && <h2>{group.label}</h2>}
-      {group.items.map(({ label, to, icon: Icon }) =>
-        <Button asChild variant="ghost" key={to} className="nav-item">
-          <NavLink to={to} onClick={onNavigate}><Icon />{label}</NavLink>
-        </Button>)}
-    </section>)}
+  const { pathname } = useLocation()
+  const current = findNavItem(pathname)
+  const { isOpen, toggle } = useNavGroups(navigation.find(g => current && g.items.includes(current))?.id, current?.to)
+  const id = useId()
+  const nav = useRef<HTMLElement>(null)
+  // On a short screen the current page can be below the fold of the menu.
+  useEffect(() => { nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest' }) }, [current?.to])
+  return <nav aria-label="Main navigation" className="nav" ref={nav}>
+    {navigation.map(group => ({ group, items: group.items.filter(i => !i.hidden && show(i)) })).filter(g => g.items.length > 0).map(({ group, items }) => {
+      const open = isOpen(group)
+      const listId = `${id}-${group.id}`
+      return <div className="nav-group" key={group.id}>
+        {group.label && <h2><button type="button" className="nav-heading" aria-expanded={open} aria-controls={listId} onClick={() => toggle(group)}>
+          {group.label}<ChevronRight aria-hidden="true" /></button></h2>}
+        <ul id={listId} hidden={!!group.label && !open}>
+          {items.map(({ label, to, icon: Icon }) => <li key={to}>
+            <Button asChild variant="ghost" className="nav-item">
+              <NavLink to={to} onClick={onNavigate}><Icon />{label}</NavLink>
+            </Button></li>)}
+        </ul>
+      </div>
+    })}
   </nav>
 }
 
@@ -39,12 +55,9 @@ function SidebarAccount({ onNavigate }: { onNavigate?: () => void }) {
   const { data: me } = useSession()
   const clear = useClearSession()
   const navigate = useNavigate()
-  const [open, setOpen] = useState(false)
-  const [busy, setBusy] = useState(false)
   if (!me) return null
 
   async function logout() {
-    setBusy(true)
     onNavigate?.()
     // Leave the guarded workspace first. If the session query refetched
     // while the guard was still mounted, it would redirect with ?next=.
@@ -55,26 +68,31 @@ function SidebarAccount({ onNavigate }: { onNavigate?: () => void }) {
     clear()
   }
 
-  return <div className="sidebar-account" onKeyDown={e => { if (e.key === 'Escape') setOpen(false) }}>
-    {open && <div className="account-menu" id="account-menu">
-      <Button variant="ghost" asChild className="account-link"><Link to="/settings/account" onClick={() => { setOpen(false); onNavigate?.() }}><UserRound />My Account</Link></Button>
-      <Button variant="ghost" className="account-link" onClick={() => void logout()} disabled={busy}><LogOut />{busy ? 'Signing out…' : 'Sign out'}</Button>
-    </div>}
-    <Button variant="ghost" className="account" aria-expanded={open} aria-controls="account-menu" onClick={() => setOpen(!open)}>
-      <span className="avatar" aria-hidden="true">{initials(me.user.display_name)}</span>
-      <span><strong>{me.user.display_name}</strong><small>{me.user.username}</small></span><ChevronDown />
-    </Button>
+  const Icon = accountItem.icon
+  return <div className="sidebar-account">
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" className="account">
+          <span className="avatar" aria-hidden="true">{initials(me.user.display_name)}</span>
+          <span className="account-name"><strong>{me.user.display_name}</strong><small>{me.user.username}</small></span><ChevronsUpDown aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="start" className="account-menu">
+        <DropdownMenuItem asChild><Link to={accountItem.to} onClick={onNavigate}><Icon />{accountItem.label}</Link></DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void logout()}><LogOut />Sign out</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   </div>
 }
 
 function SearchDialog({ onClose }: { onClose: () => void }) {
   const { data: me } = useSession()
   const show = visible(me)
-  const navItems = navigation.flatMap(g => g.items).filter(i => !i.hidden && show(i))
+  const menus = navItems.filter(i => !i.hidden && show(i))
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
   // M0 searches menus only; racks and devices join the index in M2.
-  const matches = navItems.filter(item => item.label.toLowerCase().includes(needle) || item.to.includes(needle)).slice(0, 8)
+  const matches = menus.filter(item => item.label.toLowerCase().includes(needle) || item.to.includes(needle)).slice(0, 8)
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay overlay-search" aria-describedby={undefined}>
       <DialogHeader><DialogTitle>Search workspace</DialogTitle></DialogHeader>

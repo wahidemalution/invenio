@@ -66,7 +66,7 @@ function CredentialTable({ rows }: { rows: VaultCredential[] }) {
   {open && <CredentialActionDialog c={open.c} action={open.action} onClose={() => setOpen(null)} />}</>
 }
 
-/** Settings → Credential Vault: BMC credentials by label (ADR-0018). No password is ever sent to this page. */
+/** Integrations → Credential Vault: BMC credentials by label (ADR-0018). No password is ever sent to this page. */
 export function VaultPage() {
   const perm = usePermission()
   const sites = useSites()

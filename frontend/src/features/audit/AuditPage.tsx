@@ -78,7 +78,7 @@ export function AuditPage() {
 
   return <>
     <div className="page-header">
-      <div><h1>Audit</h1><p><span>Sign-ins, account changes, and denied access. Records cannot be modified or deleted by the application.</span></p></div>
+      <div><h1>Audit Log</h1><p><span>Sign-ins, account changes, and denied access. Records cannot be modified or deleted by the application.</span></p></div>
       <Button variant="outline" onClick={() => void audit.refetch()} disabled={audit.isFetching}>Refresh</Button>
     </div>
     <Section title="Recent events">{body}</Section>

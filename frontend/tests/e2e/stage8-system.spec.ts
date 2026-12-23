@@ -26,7 +26,9 @@ const open = async (p: Page) => {
 }
 
 test('shows the first backup, free disk space and running processes', async () => {
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'System' }).click()
+  const nav = page.getByRole('navigation', { name: 'Main navigation' })
+  await nav.getByRole('button', { name: 'Administration' }).click()
+  await nav.getByRole('link', { name: 'System' }).click()
   await open(page)
   const sum = page.getByRole('group', { name: 'System summary' })
   await expect(sum).toContainText('Healthy')

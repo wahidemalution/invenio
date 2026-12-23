@@ -19,7 +19,7 @@ never returned by the API, not even to `security_admin`.
 
 ## 1. Approve the management network
 
-Settings → **BMC Connections** → **Tambah jaringan**. Enter the BMC
+Integrations → **BMC Connections** → **Tambah jaringan**. Enter the BMC
 network (for example `10.20.30.0/24`) and the HTTPS port (default 443).
 
 - IPv4 networks must be `/8` or narrower; IPv6 `/32` or narrower.
@@ -111,7 +111,7 @@ Other reasons: `unknown_authority` (CA does not match), `hostname_mismatch`
 
 ## 7. Bulk import from CSV
 
-Settings → **BMC Connections** → **Impor BMC dari CSV**.
+Integrations → **BMC Connections** → **Impor BMC dari CSV**.
 
 ```csv
 asset_tag,site_code,rack_code,hostname,bmc_ip,bmc_port,username,password,pin_sha256

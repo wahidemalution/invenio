@@ -92,7 +92,7 @@ function CidrTable({ items, manageable }: { items: ManagementCidr[]; manageable:
   </>
 }
 
-/** Settings → BMC Connections: approved management networks and every BMC endpoint. */
+/** Integrations → BMC Connections: approved management networks and every BMC endpoint. */
 export function ManagementCidrsPage() {
   const perm = usePermission()
   const sites = useSites()

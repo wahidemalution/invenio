@@ -82,7 +82,7 @@ function ChannelRow({ c, tz, canTest }: { c: SystemStatus['channels'][number]; t
   </TableRow>
 }
 
-/** Settings → System: the platform's own health (ADR-0013). */
+/** Administration → System: the platform's own health (ADR-0013). */
 export function SystemPage() {
   const tz = useDisplayTimezone()
   const perm = usePermission()

@@ -48,33 +48,100 @@ const meta = { api_version: 'v1', app_version: 'test', environment: 'test', disp
 
 beforeEach(() => {
   vi.unstubAllGlobals()
+  sessionStorage.clear()
   vi.stubGlobal('matchMedia', () => ({ matches: false }))
 })
 
 describe('app shell', () => {
-  it('redirects / to overview and renders every navigation entry', async () => {
-    mockFetch({ '/health/ready': { status: 200, body: ready }, '/api/v1/meta': { status: 200, body: meta } })
+  const nav = () => screen.findByRole('navigation', { name: 'Main navigation' })
+  const labels = (el: HTMLElement) => within(el).getAllByRole('link').map(a => a.textContent)
+  const group = (el: HTMLElement, name: string) => within(el).getByRole('button', { name })
+  const quiet = { '/health/ready': { status: 200, body: ready }, '/api/v1/meta': { status: 200, body: meta } }
+
+  it('redirects / to overview; daily groups open, configuration groups closed (ADR-0019)', async () => {
+    mockFetch(quiet)
     const router = renderAt('/')
     expect(await screen.findByRole('heading', { level: 1, name: 'Infrastructure overview' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/overview')
-    const nav = screen.getByRole('navigation', { name: 'Main navigation' })
-    for (const item of navItems.filter(i => !i.hidden)) {
-      expect(within(nav).getByRole('link', { name: item.label })).toHaveAttribute('href', item.to)
-    }
+    const el = await nav()
+    expect(within(el).getAllByRole('button').map(b => [b.textContent, b.getAttribute('aria-expanded')])).toEqual([
+      ['Infrastructure', 'true'], ['Monitoring', 'true'], ['Integrations', 'false'], ['Administration', 'false']
+    ])
+    expect(labels(el)).toEqual(['Overview', 'Sites & Rooms', 'Racks', 'Devices', 'IP Networks', 'Device Types',
+      'Alerts', 'Health', 'Power & Thermal', 'Energy Reports', 'Event Log'])
   })
 
-  it('shows only the screens the owner uses, in order (ADR-0014, monitoring restored)', async () => {
-    mockFetch({ '/health/ready': { status: 200, body: ready }, '/api/v1/meta': { status: 200, body: meta } })
+  it('lists every screen once, in order, with its own route', async () => {
+    mockFetch(quiet)
     renderAt('/overview')
-    const nav = await screen.findByRole('navigation', { name: 'Main navigation' })
-    expect(within(nav).getAllByRole('link').map(a => a.textContent)).toEqual([
-      'Overview', 'Racks', 'Devices', 'IP Networks', 'Alerts', 'Health', 'Power & Thermal',
-      'Energy Reports', 'Event Log', 'Sites & Rooms', 'Device Types',
-      'My Account', 'Users', 'Audit', 'BMC Connections', 'Credential Vault', 'System'
-    ])
-    for (const label of ['Connections', 'IP Addresses', 'VLANs & VRFs', 'Maintenance Windows']) {
-      expect(within(nav).queryByRole('link', { name: label })).not.toBeInTheDocument()
+    const el = await nav()
+    await userEvent.click(group(el, 'Integrations'))
+    await userEvent.click(group(el, 'Administration'))
+    expect(labels(el)).toEqual(['Overview', 'Sites & Rooms', 'Racks', 'Devices', 'IP Networks', 'Device Types',
+      'Alerts', 'Health', 'Power & Thermal', 'Energy Reports', 'Event Log',
+      'BMC Connections', 'Credential Vault', 'Users', 'Audit Log', 'System'])
+    for (const item of navItems.filter(i => !i.hidden && i.to !== '/settings/account')) {
+      expect(within(el).getByRole('link', { name: item.label })).toHaveAttribute('href', item.to)
     }
+    expect(within(el).getByRole('link', { name: 'Audit Log' })).toHaveAttribute('href', '/settings/audit')
+  })
+
+  it('opens the group of the current page, also on a detail page, and marks its parent', async () => {
+    mockFetch(quiet)
+    renderAt('/settings/vault/7d1f0c9a-0000-4000-8000-000000000001')
+    const el = await nav()
+    expect(group(el, 'Integrations')).toHaveAttribute('aria-expanded', 'true')
+    expect(within(el).getByRole('link', { name: 'Credential Vault' })).toHaveAttribute('aria-current', 'page')
+    expect(within(el).getByRole('link', { name: 'Overview' })).not.toHaveAttribute('aria-current')
+    expect(group(el, 'Administration')).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('opens a closed group when search leads into it', async () => {
+    mockFetch(quiet)
+    renderAt('/overview')
+    const el = await nav()
+    await userEvent.keyboard('{Control>}k{/Control}')
+    const dialog = within(await screen.findByRole('dialog'))
+    await userEvent.type(dialog.getByRole('searchbox'), 'system')
+    await userEvent.click(dialog.getByRole('link', { name: /System/ }))
+    expect(await within(el).findByRole('link', { name: 'System' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('keeps opened and closed groups for the session, per user', async () => {
+    mockFetch(quiet)
+    renderAt('/overview')
+    await userEvent.click(group(await nav(), 'Monitoring'))
+    await userEvent.click(group(await nav(), 'Integrations'))
+    cleanup()
+    renderAt('/overview')
+    expect(group(await nav(), 'Monitoring')).toHaveAttribute('aria-expanded', 'false')
+    expect(group(await nav(), 'Integrations')).toHaveAttribute('aria-expanded', 'true')
+    cleanup()
+    const other = meBody()
+    mockFetch({ ...quiet, '/api/v1/auth/me': { status: 200, body: { ...other, user: { ...other.user, id: 'u2' } } } })
+    renderAt('/overview')
+    expect(group(await nav(), 'Monitoring')).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('survives a broken stored preference', async () => {
+    sessionStorage.setItem('invenio.nav.v1.u1', '{"monitoring":"x"')
+    mockFetch(quiet)
+    renderAt('/overview')
+    expect(group(await nav(), 'Monitoring')).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('has My Account in the account menu, reachable by keyboard', async () => {
+    mockFetch(quiet)
+    const router = renderAt('/overview')
+    const user = userEvent.setup()
+    ;(await screen.findByRole('button', { name: /Admin Satu/ })).focus()
+    await user.keyboard('{Enter}')
+    expect((await screen.findAllByRole('menuitem')).map(i => i.textContent)).toEqual(['My Account', 'Sign out'])
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('button', { name: /Admin Satu/ })).toHaveFocus()
+    await user.keyboard('{Enter}')
+    await user.click(await screen.findByRole('menuitem', { name: 'My Account' }))
+    expect(router.state.location.pathname).toBe('/settings/account')
   })
 
   it('keeps hidden screens reachable by URL with their title', async () => {
@@ -223,9 +290,12 @@ describe('authentication', () => {
     renderAt('/settings/users')
     expect(await screen.findByRole('heading', { name: 'Access denied' })).toBeInTheDocument()
     const nav = screen.getByRole('navigation', { name: 'Main navigation' })
-    expect(within(nav).queryByRole('link', { name: 'Users' })).not.toBeInTheDocument()
-    expect(within(nav).queryByRole('link', { name: 'Audit' })).not.toBeInTheDocument()
-    expect(within(nav).getByRole('link', { name: 'My Account' })).toBeInTheDocument()
+    expect(within(nav).queryByRole('button', { name: 'Administration' })).not.toBeInTheDocument()
+    await userEvent.click(within(nav).getByRole('button', { name: 'Integrations' }))
+    expect(within(nav).getByRole('link', { name: 'BMC Connections' })).toBeInTheDocument()
+    expect(within(nav).queryByRole('link', { name: 'Credential Vault' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Admin Satu/ }))
+    expect(await screen.findByRole('menuitem', { name: 'My Account' })).toBeInTheDocument()
   })
 
   it('logs out with the CSRF token and returns to /login', async () => {
@@ -238,7 +308,7 @@ describe('authentication', () => {
     const router = renderAt('/overview')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: /Admin Satu/ }))
-    await user.click(screen.getByRole('button', { name: 'Sign out' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }))
     expect(await screen.findByRole('heading', { name: 'Sign in to your workspace' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/login')
     const call = fetchMock.mock.calls.find(([url, init]) => url === '/api/v1/auth/logout' && init?.method === 'POST')

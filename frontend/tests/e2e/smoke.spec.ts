@@ -148,7 +148,7 @@ test('logout ends the session server-side', async () => {
   await page.goto('/overview')
   await page.getByRole('button', { name: /Admin E2E/ }).click()
   const loggedOut = page.waitForResponse(r => r.url().endsWith('/api/v1/auth/logout') && r.request().method() === 'POST')
-  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.getByRole('menuitem', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login$/)
   // The app leaves the workspace before the logout request returns; wait for it
   // so the next navigation really has no session.
@@ -164,9 +164,11 @@ test('viewer sees only what the role allows', async ({ browser }) => {
   await changePassword(v, VIEWER_TEMP, VIEWER_PW)
   await expect(v.getByRole('heading', { level: 1, name: 'Infrastructure overview' })).toBeVisible()
   const nav = v.getByRole('navigation', { name: 'Main navigation' })
-  await expect(nav.getByRole('link', { name: 'My Account' })).toBeVisible()
-  await expect(nav.getByRole('link', { name: 'Users' })).toHaveCount(0)
-  await expect(nav.getByRole('link', { name: 'Audit' })).toHaveCount(0)
+  await expect(nav.getByRole('button', { name: 'Infrastructure' })).toBeVisible()
+  await expect(nav.getByRole('button', { name: 'Administration' })).toHaveCount(0)
+  await v.getByRole('button', { name: /e2e\.viewer/ }).click()
+  await v.getByRole('menuitem', { name: 'My Account' }).click()
+  await expect(v.getByRole('heading', { level: 1, name: 'My Account' })).toBeVisible()
   await v.goto('/settings/users')
   await expect(v.getByRole('heading', { name: 'Access denied' })).toBeVisible()
   const api = await v.request.get('/api/v1/users')

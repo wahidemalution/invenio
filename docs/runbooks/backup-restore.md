@@ -60,7 +60,7 @@ stops anything.
 2. `scripts/restore.sh dcim-....dump.age backup_identity.txt`, then
    `scripts/restore.sh --vault vault-....dump.age backup_identity.txt`.
    Use two files of the same day: a credential that is in one and not in the
-   other shows up as a difference on **Settings → Credential Vault**.
+   other shows up as a difference on **Integrations → Credential Vault**.
    It prints the SHA-256 of the file. A backup is encrypted but not signed, so
    compare it with a value you kept elsewhere. If `FILE.sha256` lies beside the
    file and differs, the script refuses.
