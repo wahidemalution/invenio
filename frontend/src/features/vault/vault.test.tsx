@@ -76,6 +76,40 @@ describe('credential vault page', () => {
     expect(within(row('DL-RW121')).getByRole('link', { name: 'DL-RW121' })).toHaveAttribute('href', `/settings/vault/${credential().id}`)
   })
 
+  it('has icon actions per row that fit its status', async () => {
+    const c = credential()
+    const gone = credential({ id: '7d1f0c9a-0000-4000-8000-000000000004', label: 'DL-RW099', status: 'retired' })
+    stub({ [VAULT]: status(), [LIST]: list(c, used, gone), [SITES]: sites, [`PATCH ${one(used)}`]: { ...used, label: 'DL-RW500' }, [`POST ${one(c)}/retire`]: { ...c, status: 'retired' } })
+    renderAt('/settings/vault')
+    const user = userEvent.setup()
+    const actions = async (label: string) => within(await screen.findByRole('group', { name: `Actions for ${label}` }))
+    expect((await actions('DL-RW121')).getByRole('link', { name: 'View DL-RW121' })).toHaveAttribute('href', `/settings/vault/${c.id}`)
+    // In use: the password changes on the device, and it cannot be retired here.
+    expect((await actions('DL-RW122')).getByRole('link', { name: 'Change password of DL-RW122 on its device' })).toHaveAttribute('href', '/infrastructure/devices/d1?tab=bmc')
+    expect((await actions('DL-RW122')).queryByRole('button', { name: /Retire/ })).not.toBeInTheDocument()
+    expect((await actions('DL-RW099')).queryByRole('button')).not.toBeInTheDocument()
+    expect((await actions('DL-RW099')).getAllByRole('link')).toHaveLength(1)
+
+    await user.click((await actions('DL-RW122')).getByRole('button', { name: 'Rename DL-RW122' }))
+    const rename = within(await screen.findByRole('dialog', { name: 'Rename DL-RW122' }))
+    await user.clear(rename.getByLabelText('Label'))
+    await user.type(rename.getByLabelText('Label'), 'DL-RW500')
+    await user.click(rename.getByRole('button', { name: 'Save label' }))
+    await waitFor(() => expect(calls.find(x => x.method === 'PATCH')?.body).toEqual({ row_version: used.row_version, label: 'DL-RW500' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await user.click((await actions('DL-RW121')).getByRole('button', { name: 'Replace password or address of DL-RW121' }))
+    expect(await screen.findByRole('dialog', { name: 'Replace password or address of DL-RW121' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Replace password or address of DL-RW121' })).toHaveFocus())
+
+    await user.click((await actions('DL-RW121')).getByRole('button', { name: 'Retire DL-RW121' }))
+    expect(calls.some(x => x.path.endsWith('/retire'))).toBe(false)
+    await user.click(within(await screen.findByRole('dialog', { name: 'Retire DL-RW121' })).getByRole('button', { name: 'Retire credential' }))
+    await waitFor(() => expect(calls.find(x => x.path.endsWith('/retire'))?.body).toEqual({ row_version: 4 }))
+  })
+
   it('filters by status on the server', async () => {
     stub({ [VAULT]: status(), [LIST]: list(credential()), [SITES]: sites })
     renderAt('/settings/vault')

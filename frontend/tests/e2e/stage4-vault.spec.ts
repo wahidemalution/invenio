@@ -98,6 +98,8 @@ test('add a device with it: the collector logs in and the credential is taken', 
 test('a second device cannot use it', async () => {
   await page.goto('/settings/vault')
   await expect(row()).toContainText(/In use.*vault-srv-/)
+  await expect(row().getByRole('link', { name: `View ${LABEL}` })).toBeVisible()
+  await expect(row().getByRole('button', { name: `Retire ${LABEL}` })).toHaveCount(0)
   await page.screenshot({ path: `${SHOTS}/vault-list.png`, fullPage: true })
   const second = await request('POST', '/devices', { site_id: siteId, type_id: typeId, name: `vault-two-${run.toLowerCase()}`, bmc_credential_id: credentialId })
   expect(second.status()).toBe(409)

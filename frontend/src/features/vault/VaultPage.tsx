@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { api, type VaultCredential, type VaultStatus } from '@/api/client'
@@ -12,6 +12,7 @@ import { Status } from '@/components/status/Status'
 import { errorText } from '@/features/auth/messages'
 import { NONE, orNone, QueryState, usePermission, useSites } from '@/features/inventory/shared'
 import { formatTime, useDisplayTimezone } from '@/lib/time'
+import { CredentialActionDialog, RowActions, type CredentialAction } from './CredentialActions'
 import { CredentialDialog } from './CredentialDialog'
 import { ageText } from '@/features/system/system'
 import { certificateLeft, certificateView, credentialAddress, credentialStatus, loginResult, vaultBackupView } from './vault'
@@ -36,9 +37,13 @@ function Summary({ s, counts, now }: { s: VaultStatus; counts?: Record<VaultCred
 }
 
 function CredentialTable({ rows }: { rows: VaultCredential[] }) {
-  return <Table aria-label="Stored credentials">
+  const [open, setOpen] = useState<{ c: VaultCredential; action: CredentialAction } | null>(null)
+  // These popups have no Radix trigger, so the keyboard focus is put back here.
+  const opener = useRef<HTMLElement | null>(null)
+  useEffect(() => { if (!open) opener.current?.focus() }, [open])
+  return <><Table aria-label="Stored credentials">
     <TableHeader><TableRow>
-      <TableHead>Label</TableHead><TableHead>Status</TableHead><TableHead>Device</TableHead><TableHead>BMC address</TableHead><TableHead>Username</TableHead><TableHead>Last login</TableHead><TableHead>Site</TableHead>
+      <TableHead>Label</TableHead><TableHead>Status</TableHead><TableHead>Device</TableHead><TableHead>BMC address</TableHead><TableHead>Username</TableHead><TableHead>Last login</TableHead><TableHead>Site</TableHead><TableHead>Actions</TableHead>
     </TableRow></TableHeader>
     <TableBody>{rows.map(c => {
       const st = credentialStatus[c.status]
@@ -52,9 +57,11 @@ function CredentialTable({ rows }: { rows: VaultCredential[] }) {
         <TableCell className="mono">{c.username}</TableCell>
         <TableCell>{last ? <Status tone={last.tone}>{last.label}</Status> : NONE}</TableCell>
         <TableCell>{c.site_code}</TableCell>
+        <TableCell><RowActions c={c} onAction={action => { opener.current = document.activeElement as HTMLElement | null; setOpen({ c, action }) }} /></TableCell>
       </TableRow>
     })}</TableBody>
   </Table>
+  {open && <CredentialActionDialog c={open.c} action={open.action} onClose={() => setOpen(null)} />}</>
 }
 
 /** Settings → Credential Vault: BMC credentials by label (ADR-0018). No password is ever sent to this page. */

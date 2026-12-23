@@ -416,6 +416,7 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
 .row-link { display: grid; gap: 1px; }
 .row-link strong { font-weight: 620; }
 .row-link small { font-size: 11px; color: var(--muted-foreground); }
+.row-actions { display: flex; gap: 2px; margin: -4px 0 -4px -8px; }
 .row-link:hover strong { text-decoration: underline; text-underline-offset: 3px; }
 .load-more { display: flex; justify-content: center; padding: 12px; border-top: 1px solid var(--border); }
 .grant-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; }
@@ -551,6 +552,7 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
   .page-header .form-actions > :is(a, button), .filter-bar :is(input:not([type="checkbox"]), .native-select), .split-editor :is(input:not([type="checkbox"]), .native-select), .overlay :is(input:not([type="checkbox"]), .form-actions > button), .split-editor-foot button { min-height: 44px; }
   .split-editor-head button { width: 44px; height: 44px; }
   /* The whole row height is the target; the row itself stays as tall as before. */
+  .row-actions > * { width: 44px; height: 44px; }
   td > .row-link { min-height: 44px; align-content: center; margin-block: -8px; }
 }
 .template-error { grid-column: 1 / -1; }
