@@ -1,5 +1,5 @@
 import {
-  Activity, Bell, Box, Building2, Cable, ChartColumn, HeartPulse, KeyRound, Layers3, LayoutDashboard, Network, PanelsTopLeft,
+  Activity, Bell, Box, Building2, Cable, HeartPulse, KeyRound, Layers3, LayoutDashboard, Network, PanelsTopLeft,
   ScrollText, Server, Settings, ShieldCheck, UserRound, Users, Waypoints, Wrench, Zap, type LucideIcon
 } from 'lucide-react'
 
@@ -14,6 +14,8 @@ export interface NavItem {
   summary: string
   /** Shown only to users holding any of these permissions (server enforces too). */
   anyPermission?: string[]
+  /** Other words the menu search finds this item by. */
+  keywords?: string
   /** Kept routed and titled, but not listed in the menu or search (ADR-0014). */
   hidden?: boolean
 }
@@ -46,8 +48,7 @@ export const navigation: NavGroup[] = [
   { id: 'monitoring', label: 'Monitoring', open: true, items: [
     { label: 'Alerts', to: '/monitoring/alerts', icon: Bell, milestone: 'M6', summary: 'Alert queue, acknowledgments, and resolution history.' },
     { label: 'Health', to: '/monitoring/health', icon: HeartPulse, milestone: 'M5', summary: 'Redfish component health, separate from data freshness.' },
-    { label: 'Power & Thermal', to: '/monitoring/power', icon: Zap, milestone: 'M6', summary: 'Power and temperature history with data coverage; gaps are not filled.' },
-    { label: 'Energy Reports', to: '/monitoring/energy', icon: ChartColumn, milestone: 'M6', summary: 'Daily, weekly, monthly, and yearly energy usage by rack.' },
+    { label: 'Power & Energy', to: '/monitoring/power', icon: Zap, milestone: 'M6', summary: 'Live power, current, and temperature, and the energy report by day, week, month, or year.', keywords: 'power & thermal temperature energy reports kwh' },
     { label: 'Event Log', to: '/monitoring/events', icon: ScrollText, milestone: 'M5', summary: 'Hardware event logs from BMCs.' },
     { label: 'Maintenance Windows', to: '/operations/maintenance', icon: Wrench, milestone: 'M6', summary: 'Maintenance windows and notification suppression.', hidden: true }
   ] },

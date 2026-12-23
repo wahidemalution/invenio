@@ -26,5 +26,6 @@ here **before** it is implemented.
 | [0017](0017-device-status-hostname-site.md) | Device status from installation and hostname; site change; device history | Accepted (deviation) |
 | [0018](0018-credential-vault.md) | Credential vault for BMC passwords | Accepted (deviation) |
 | [0019](0019-sidebar-by-workflow.md) | Sidebar grouped by work, account pages in the account menu | Accepted (deviation) |
+| [0020](0020-power-and-energy-on-one-page.md) | Power & Thermal and Energy Reports on one page | Accepted |
 
 Template: Context, Options, Decision, Consequences.

@@ -22,6 +22,25 @@ export function useListParams(prefix = '') {
   return { get, page, set, goTo }
 }
 
+/** Which of two page tabs is open, kept in the address as ?tab=<other>; the first tab has no parameter. */
+export function usePageTab<F extends string, O extends string>(first: F, other: O) {
+  const [params, setParams] = useSearchParams()
+  const tab = params.get('tab') === other ? other : first
+  // One click reports the tab twice (press, then focus); only the first may add a step to the history.
+  const shown = useRef<string>(tab)
+  useEffect(() => { shown.current = tab }, [tab])
+  const show = (v: string) => {
+    if (v === shown.current) return
+    shown.current = v
+    setParams(prev => {
+      const next = new URLSearchParams(prev)
+      if (v === other) next.set('tab', v); else next.delete('tab')
+      return next
+    })
+  }
+  return [tab, show] as const
+}
+
 /** Text of a search box that is applied 300 ms after the last key. */
 export function useSearchText(applied: string, apply: (v: string) => void) {
   const [text, setText] = useState(applied)

@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { api, type PowerGroup } from '@/api/client'
@@ -7,6 +6,7 @@ import { Section } from '@/components/layout/Section'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { fetchAll, QueryState, usePermission, useSites } from '@/features/inventory/shared'
 import { MONITOR_REFRESH_MS } from '@/features/monitoring/monitoring'
+import { useListParams } from '@/lib/listParams'
 import { MetricHistory } from './MetricHistory'
 import { PowerHistory } from './PowerHistory'
 import { ampsCoverage, ampsText, coverageText, wattsText } from './power'
@@ -23,24 +23,22 @@ export function PowerTable({ label, head, rows, link }: { label: string; head: s
   </Table></div>
 }
 
-/** Monitoring → Power & Thermal. Totals only add fresh readings; the rest shows up as missing coverage. */
-export function PowerPage() {
+/** Power & Energy → Live. Totals only add fresh readings; the rest shows up as missing coverage. */
+export function LivePanel() {
   const perm = usePermission()
   const sites = useSites()
-  const [site, setSite] = useState('')
-  const [device, setDevice] = useState('')
+  const { get, set } = useListParams()
+  const site = get('site'), device = get('device')
   const power = useQuery({ queryKey: ['power', site], queryFn: () => api.monitoringPower({ site_id: site || undefined }), refetchInterval: MONITOR_REFRESH_MS })
   const devices = useQuery({ queryKey: ['monitoring-health', 'options', site], queryFn: () => fetchAll(c => api.monitoringHealth({ site_id: site || undefined }, c)) })
   const siteOptions = (sites.data ?? []).filter(s => perm.can('monitoring.read', s.id)).map(s => ({ value: s.id, label: `${s.code} · ${s.name}` }))
   const p = power.data
   return <>
-    <div className="page-header">
-      <div><h1>Power &amp; Thermal</h1><p><span>Total fresh BMC readings. Servers without readings reduce coverage; they are not counted as 0 W.</span></p></div>
-    </div>
+    <p className="panel-hint">Total fresh BMC readings. Servers without readings reduce coverage; they are not counted as 0 W.</p>
     <div className="stack">
       <div className="filter-bar filter-bar-plain">
-        {siteOptions.length > 1 && <SelectField label="Site" value={site} onChange={e => { setSite(e.target.value); setDevice('') }} options={siteOptions} placeholder="All sites" />}
-        <SelectField label="Device" value={device} onChange={e => setDevice(e.target.value)} placeholder="Select a device to view its history"
+        {siteOptions.length > 1 && <SelectField label="Site" value={site} onChange={e => set({ site: e.target.value, device: '', rack: '' })} options={siteOptions} placeholder="All sites" />}
+        <SelectField label="Device" value={device} onChange={e => set({ device: e.target.value })} placeholder="Select a device to view its history"
           options={(devices.data ?? []).map(d => ({ value: d.device_id, label: d.device_name }))} />
       </div>
       {device && <MetricHistory key={device} deviceId={device} title={`${devices.data?.find(d => d.device_id === device)?.device_name ?? 'Device'} history`} />}

@@ -180,7 +180,7 @@ test('power history, rack power and the energy report with its Excel file', asyn
   await expect.poll(async () => (await call<{ buckets: unknown[] }>('GET', `/monitoring/power/history?range=1h&rack_id=${rackId}`)).buckets.length, { timeout: 1_320_000, intervals: [5_000] }).toBeGreaterThan(0)
   await expect.poll(async () => (await call<{ rows: { kwh: number | null }[] }>('GET', `/reports/energy?group=rack&period=day&rack_id=${rackId}`)).rows.at(-1)?.kwh ?? 0, { timeout: 1_320_000, intervals: [5_000] }).toBeGreaterThan(0)
 
-  // ADR-0014: the fleet power chart moved from the overview to Power & Thermal.
+  // ADR-0014: the fleet power chart moved from the overview to Power & Energy.
   await page.goto('/monitoring/power')
   await page.getByLabel('Site', { exact: true }).selectOption(siteId)
   await page.getByRole('tab', { name: '1 hour' }).click()
@@ -195,7 +195,9 @@ test('power history, rack power and the energy report with its Excel file', asyn
   await expect(page.getByRole('table', { name: 'Energy details' })).toContainText('1 of 1')
   await page.screenshot({ path: `${SHOTS}/m6-rack-power.png`, fullPage: true })
 
+  // ADR-0020: the old address opens the report tab.
   await page.goto('/monitoring/energy')
+  await expect(page).toHaveURL(/\/monitoring\/power\?tab=energy$/)
   await page.getByLabel('Site').selectOption(siteId)
   for (const name of ['Weekly', 'Monthly', 'Yearly', 'Daily']) {
     await page.getByRole('tab', { name }).click()
@@ -214,7 +216,7 @@ test('power history, rack power and the energy report with its Excel file', asyn
 
 const screens = [
   ['overview', '/overview', 'Alert list'], ['alerts', '/monitoring/alerts', 'Alert list'],
-  ['power', '/monitoring/power', 'Power by site'], ['energy', '/monitoring/energy', 'Energy details'], ['maintenance', '/operations/maintenance', '']
+  ['power', '/monitoring/power', 'Power by site'], ['energy', '/monitoring/power?tab=energy', 'Energy details'], ['maintenance', '/operations/maintenance', '']
 ] as const
 
 test('mobile layouts have no horizontal overflow', async ({ browser }) => {

@@ -92,7 +92,7 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
   // M0 searches menus only; racks and devices join the index in M2.
-  const matches = menus.filter(item => item.label.toLowerCase().includes(needle) || item.to.includes(needle)).slice(0, 8)
+  const matches = menus.filter(item => item.label.toLowerCase().includes(needle) || item.to.includes(needle) || item.keywords?.includes(needle)).slice(0, 8)
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay overlay-search" aria-describedby={undefined}>
       <DialogHeader><DialogTitle>Search workspace</DialogTitle></DialogHeader>

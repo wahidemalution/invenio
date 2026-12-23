@@ -28,7 +28,8 @@ function renderAt(path: string, handlers: Record<string, unknown>) {
     return new Response(JSON.stringify(typeof h === 'function' ? (h as (u: string) => unknown)(input) : h), { status: 200 })
   }))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<QueryClientProvider client={client}><RouterProvider router={createMemoryRouter(routes, { initialEntries: [path] })} /></QueryClientProvider>)
+  const router = createMemoryRouter(routes, { initialEntries: [path] })
+  return { ...render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>), router }
 }
 beforeEach(() => { vi.unstubAllGlobals(); cleanup() })
 
@@ -194,6 +195,47 @@ describe('energy report page', () => {
   })
 })
 
+describe('power and energy page (ADR-0020)', () => {
+  const report = { group: 'rack', period: 'day', from: '2026-12-01', to: '2026-12-02', rows: [row()] }
+  const handlers = { '/api/v1/reports/energy': report, '/api/v1/racks': page(), '/api/v1/monitoring/power': power, '/api/v1/monitoring/power/history': history, '/api/v1/monitoring/health': page() }
+  const at = (r: { state: { location: { pathname: string; search: string } } }) => r.state.location.pathname + r.state.location.search
+
+  it('opens the old address on the report tab with its filters', async () => {
+    const { router } = renderAt('/monitoring/energy?site=s1', handlers)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Power & Energy' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Energy report' })).toHaveAttribute('aria-selected', 'true')
+    expect(at(router)).toBe('/monitoring/power?site=s1&tab=energy')
+    await waitFor(() => expect(calls.some(c => c.includes('/reports/energy') && c.includes('site_id=s1'))).toBe(true))
+  })
+  it('keeps the site on both tabs and the report filters on the way back', async () => {
+    renderAt('/monitoring/power', handlers)
+    await userEvent.selectOptions(await screen.findByLabelText('Site'), 's1')
+    expect(calls.some(c => c.includes('/reports/energy'))).toBe(false)
+    await userEvent.click(screen.getByRole('tab', { name: 'Energy report' }))
+    expect(await screen.findByRole('table', { name: 'Energy details' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Site')).toHaveValue('s1')
+    await userEvent.click(screen.getByRole('tab', { name: 'Monthly' }))
+    await userEvent.click(screen.getByRole('tab', { name: 'Live' }))
+    expect(await screen.findByRole('table', { name: 'Power by site' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Site')).toHaveValue('s1')
+    await userEvent.click(screen.getByRole('tab', { name: 'Energy report' }))
+    expect(await screen.findByRole('tab', { name: 'Monthly' })).toHaveAttribute('aria-selected', 'true')
+  })
+  it('reset clears the report filters and stays on the tab', async () => {
+    const { router } = renderAt('/monitoring/power?tab=energy&site=s1&period=year&group=nonsense', handlers)
+    expect(await screen.findByLabelText('Group by')).toHaveValue('rack')
+    await userEvent.click(screen.getByRole('button', { name: 'Reset filters' }))
+    expect(at(router)).toBe('/monitoring/power?tab=energy')
+  })
+  it('one click on a tab is one step back', async () => {
+    const { router } = renderAt('/monitoring/power', handlers)
+    await userEvent.click(await screen.findByRole('tab', { name: 'Energy report' }))
+    await router.navigate(-1)
+    await waitFor(() => expect(at(router)).toBe('/monitoring/power'))
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Live' })).toHaveAttribute('aria-selected', 'true'))
+  })
+})
+
 describe('overview power history', () => {
   const handlers = {
     '/api/v1/overview': { alerts: { critical: 0, warning: 0, acknowledged: 0, suppressed: 0, evaluated_at: '2026-12-12T03:00:00Z', evaluation_late: false }, power: power.total, health: { ok: 1, warning: 0, critical: 0, unknown: 0, stale: 0 } },
@@ -201,7 +243,7 @@ describe('overview power history', () => {
     '/api/v1/monitoring/events': page({ id: 'e1', device_id: 'd1', device_name: 'srv-01', severity: 'warning', message: 'Fan lambat', occurred_at: '2026-12-12T02:00:00Z', received_at: '2026-12-12T02:00:00Z', message_id: null }),
     '/health/ready': { status: 'ready', database: 'ok', schema_version: 14, expected_schema_version: 14 }
   }
-  // ADR-0014: the chart left the overview; the Power & Thermal page still draws it.
+  // ADR-0014: the chart left the overview; the Live tab of Power & Energy still draws it.
   it('draws the chart, keeps gaps open and marks buckets with fewer servers', async () => {
     const { container } = renderAt('/monitoring/power', handlers)
     const chart = await screen.findByRole('img', { name: /Server power chart/ })

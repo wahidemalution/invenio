@@ -29,7 +29,7 @@ export function PowerHistory({ siteId, rackId, current, title = 'Server power', 
   const most = Math.max(0, ...(data?.buckets ?? []).map(b => b.servers))
   const partial = data?.buckets.some(b => b.servers < most) ?? false
   return <Section title={title} detail="Sum of BMC readings across servers. Gaps indicate missing data." className="power-section"
-    {...(link ? { to: '/monitoring/energy', action: 'Energy Reports' } : {})}>
+    {...(link ? { to: `/monitoring/power?tab=energy${siteId ? `&site=${siteId}` : ''}`, action: 'Energy report' } : {})}>
     <CardContent className="power-content">
       <div className="power-toolbar">
         <div><strong>{wattsText(current?.watts)}</strong><span>Latest reading</span></div>

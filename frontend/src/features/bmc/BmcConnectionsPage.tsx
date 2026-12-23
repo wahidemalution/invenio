@@ -1,11 +1,9 @@
-import { useEffect, useRef } from 'react'
-import { useSearchParams } from 'react-router'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { api } from '@/api/client'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PAGE_SIZE } from './bmc'
 import { EndpointsPanel } from './EndpointsPanel'
-import { useListParams } from '@/lib/listParams'
+import { useListParams, usePageTab } from '@/lib/listParams'
 import { NetworksPanel } from './NetworksPanel'
 
 function Count({ n }: { n?: number }) {
@@ -14,8 +12,7 @@ function Count({ n }: { n?: number }) {
 
 /** Integrations → BMC Connections: every BMC endpoint, and the networks the collector may use. */
 export function BmcConnectionsPage() {
-  const [params, setParams] = useSearchParams()
-  const tab = params.get('tab') === 'networks' ? 'networks' : 'endpoints'
+  const [tab, show] = usePageTab('endpoints', 'networks')
   const { get, page } = useListParams()
   const filters = { q: get('q') || undefined, site_id: get('site') || undefined, connectivity: get('connectivity') || undefined, limit: String(PAGE_SIZE), page: String(page) }
   const endpoints = useQuery({
@@ -25,18 +22,6 @@ export function BmcConnectionsPage() {
     placeholderData: keepPreviousData
   })
   const networks = useQuery({ queryKey: ['management-cidrs'], queryFn: () => api.managementCidrs() })
-  // One click reports the tab twice (press, then focus); only the first may add a step to the history.
-  const shown = useRef(tab)
-  useEffect(() => { shown.current = tab }, [tab])
-  const show = (v: string) => {
-    if (v === shown.current) return
-    shown.current = v === 'networks' ? 'networks' : 'endpoints'
-    setParams(prev => {
-      const next = new URLSearchParams(prev)
-      if (v === 'networks') next.set('tab', v); else next.delete('tab')
-      return next
-    })
-  }
 
   return <>
     <div className="page-header">

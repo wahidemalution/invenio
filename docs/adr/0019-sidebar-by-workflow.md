@@ -1,6 +1,6 @@
 # ADR-0019: Sidebar grouped by work, account pages in the account menu
 
-- Status: Accepted (deviation from the mockup's menu; replaces the menu order of ADR-0014)
+- Status: Accepted (deviation from the mockup's menu; replaces the menu order of ADR-0014; Power & Thermal and Energy Reports became one item in ADR-0020)
 - Date: 2026-12-23
 
 ## Context

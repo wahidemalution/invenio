@@ -37,7 +37,7 @@ export function AmpsHistory({ siteId }: { siteId?: string }) {
   const most = Math.max(0, ...(data?.buckets ?? []).map(b => b.servers))
   const partial = data?.buckets.some(b => b.servers < most) ?? false
   return <Section title="Current over time" detail="Total input current reported by BMCs. Gaps indicate missing data." className="power-section"
-    to="/monitoring/power" action="Power & Thermal">
+    to="/monitoring/power" action="Power & Energy">
     <CardContent className="power-content">
       <div className="power-toolbar">
         <SelectField label="Rack in chart" value={rackId} onChange={e => setRackId(e.target.value)} options={rackOptions} placeholder="All racks" />

@@ -68,7 +68,7 @@ describe('app shell', () => {
       ['Infrastructure', 'true'], ['Monitoring', 'true'], ['Integrations', 'false'], ['Administration', 'false']
     ])
     expect(labels(el)).toEqual(['Overview', 'Sites & Rooms', 'Racks', 'Devices', 'IP Networks', 'Device Types',
-      'Alerts', 'Health', 'Power & Thermal', 'Energy Reports', 'Event Log'])
+      'Alerts', 'Health', 'Power & Energy', 'Event Log'])
   })
 
   it('lists every screen once, in order, with its own route', async () => {
@@ -78,7 +78,7 @@ describe('app shell', () => {
     await userEvent.click(group(el, 'Integrations'))
     await userEvent.click(group(el, 'Administration'))
     expect(labels(el)).toEqual(['Overview', 'Sites & Rooms', 'Racks', 'Devices', 'IP Networks', 'Device Types',
-      'Alerts', 'Health', 'Power & Thermal', 'Energy Reports', 'Event Log',
+      'Alerts', 'Health', 'Power & Energy', 'Event Log',
       'BMC Connections', 'Credential Vault', 'Users', 'Audit Log', 'System'])
     for (const item of navItems.filter(i => !i.hidden && i.to !== '/settings/account')) {
       expect(within(el).getByRole('link', { name: item.label })).toHaveAttribute('href', item.to)
@@ -105,6 +105,16 @@ describe('app shell', () => {
     await userEvent.type(dialog.getByRole('searchbox'), 'system')
     await userEvent.click(dialog.getByRole('link', { name: /System/ }))
     expect(await within(el).findByRole('link', { name: 'System' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it.each(['thermal', 'Energy Reports'])('finds Power & Energy by its old name %s', async old => {
+    mockFetch(quiet)
+    renderAt('/overview')
+    await nav()
+    await userEvent.keyboard('{Control>}k{/Control}')
+    const dialog = within(await screen.findByRole('dialog'))
+    await userEvent.type(dialog.getByRole('searchbox'), old)
+    expect(dialog.getByRole('link', { name: /Power & Energy/ })).toHaveAttribute('href', '/monitoring/power')
   })
 
   it('keeps opened and closed groups for the session, per user', async () => {
