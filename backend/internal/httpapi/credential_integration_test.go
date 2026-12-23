@@ -200,6 +200,21 @@ func TestCredentialListPagesAndFilters(t *testing.T) {
 	if rows = items(t, admin.do("GET", "/bmc/credentials?q=_1&status=available", nil)); len(rows) != 1 {
 		t.Fatalf("search takes _ literally: %v", rows)
 	}
+	// Numbered pages: the total follows every filter, the counts do not.
+	r = admin.do("GET", "/bmc/credentials?limit=2&page=2", nil)
+	if rows = items(t, r); len(rows) != 1 || rows[0]["label"] != "c_1" || r.body["total"].(float64) != 3 || r.body["next_cursor"] != nil {
+		t.Fatalf("numbered page 2 %s", r.raw)
+	}
+	r = admin.do("GET", "/bmc/credentials?limit=2&page=1&q=-1", nil)
+	if rows = items(t, r); len(rows) != 2 || r.body["total"].(float64) != 2 {
+		t.Fatalf("total of a search %s", r.raw)
+	}
+	if r = admin.do("GET", "/bmc/credentials?limit=2&page=9", nil); r.status != 200 || len(items(t, r)) != 0 || r.body["total"].(float64) != 3 {
+		t.Fatalf("page after the last %s", r.raw)
+	}
+	for _, bad := range []string{"0", "-1", "x", "100001"} {
+		expect(t, admin.do("GET", "/bmc/credentials?page="+bad, nil), 422, "validation_failed")
+	}
 	expect(t, admin.do("GET", "/bmc/credentials?status=lost", nil), 422, "validation_failed")
 }
 

@@ -50,7 +50,15 @@ WHERE (sqlc.arg(all_sites)::boolean OR c.site_id = ANY(sqlc.arg(site_ids)::uuid[
     OR d.serial_number ILIKE '%' || sqlc.narg(q) || '%' OR host(c.host) LIKE sqlc.narg(q) || '%')
   AND (lower(c.label), c.secret_id) > (sqlc.arg(after_key)::text, sqlc.arg(after_id)::uuid)
 ORDER BY lower(c.label), c.secret_id
-LIMIT sqlc.arg(page_limit);
+LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(skip);
+
+-- name: CountListedBmcCredentials :one
+SELECT count(*)::int FROM bmc_credentials c LEFT JOIN devices d ON d.id = c.device_id
+WHERE (sqlc.arg(all_sites)::boolean OR c.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
+  AND (sqlc.narg(site_id)::uuid IS NULL OR c.site_id = sqlc.narg(site_id))
+  AND (sqlc.narg(status)::text IS NULL OR c.status = sqlc.narg(status))
+  AND (sqlc.narg(q)::text IS NULL OR c.label ILIKE '%' || sqlc.narg(q) || '%' OR d.name ILIKE '%' || sqlc.narg(q) || '%'
+    OR d.serial_number ILIKE '%' || sqlc.narg(q) || '%' OR host(c.host) LIKE sqlc.narg(q) || '%');
 
 -- name: CountBmcCredentials :many
 SELECT status, count(*)::int AS n FROM bmc_credentials c

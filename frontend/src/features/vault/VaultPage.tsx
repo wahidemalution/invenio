@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router'
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { api, type VaultCredential, type VaultStatus } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { SelectField } from '@/components/form/Controls'
 import { Field } from '@/components/form/Field'
+import { Pager } from '@/components/layout/Pager'
 import { Section } from '@/components/layout/Section'
 import { Status } from '@/components/status/Status'
 import { errorText } from '@/features/auth/messages'
@@ -18,6 +19,7 @@ import { ageText } from '@/features/system/system'
 import { certificateLeft, certificateView, credentialAddress, credentialStatus, loginResult, vaultBackupView } from './vault'
 
 const REFRESH_MS = 30_000
+const PAGE_SIZE = 20
 
 function Summary({ s, counts, now }: { s: VaultStatus; counts?: Record<VaultCredential['status'], number>; now: number }) {
   const tz = useDisplayTimezone()
@@ -43,7 +45,7 @@ function CredentialTable({ rows }: { rows: VaultCredential[] }) {
   useEffect(() => { if (!open) opener.current?.focus() }, [open])
   return <><Table aria-label="Stored credentials">
     <TableHeader><TableRow>
-      <TableHead>Label</TableHead><TableHead>Status</TableHead><TableHead>Device</TableHead><TableHead>BMC address</TableHead><TableHead>Username</TableHead><TableHead>Last login</TableHead><TableHead>Site</TableHead><TableHead>Actions</TableHead>
+      <TableHead>Label</TableHead><TableHead>Status</TableHead><TableHead>Device</TableHead><TableHead>BMC address</TableHead><TableHead>Username</TableHead><TableHead>Last login</TableHead><TableHead>Site</TableHead><TableHead className="actions-cell">Actions</TableHead>
     </TableRow></TableHeader>
     <TableBody>{rows.map(c => {
       const st = credentialStatus[c.status]
@@ -57,7 +59,7 @@ function CredentialTable({ rows }: { rows: VaultCredential[] }) {
         <TableCell className="mono">{c.username}</TableCell>
         <TableCell>{last ? <Status tone={last.tone}>{last.label}</Status> : NONE}</TableCell>
         <TableCell>{c.site_code}</TableCell>
-        <TableCell><RowActions c={c} onAction={action => { opener.current = document.activeElement as HTMLElement | null; setOpen({ c, action }) }} /></TableCell>
+        <TableCell className="actions-cell"><RowActions c={c} onAction={action => { opener.current = document.activeElement as HTMLElement | null; setOpen({ c, action }) }} /></TableCell>
       </TableRow>
     })}</TableBody>
   </Table>
@@ -68,20 +70,39 @@ function CredentialTable({ rows }: { rows: VaultCredential[] }) {
 export function VaultPage() {
   const perm = usePermission()
   const sites = useSites()
-  const [search, setSearch] = useState('')
-  const [q, setQ] = useState('')
-  const [f, setF] = useState<{ site_id?: string; status?: string }>({})
+  // Filters and page live in the address, so Back from a credential returns here.
+  const [params, setParams] = useSearchParams()
+  const q = params.get('q') ?? ''
+  const f = { site_id: params.get('site') || undefined, status: params.get('status') || undefined }
+  const page = /^[1-9]\d{0,4}$/.test(params.get('page') ?? '') ? Number(params.get('page')) : 1
+  const [search, setSearch] = useState(q)
   const [adding, setAdding] = useState(false)
-  useEffect(() => { const t = setTimeout(() => setQ(search.trim()), 300); return () => clearTimeout(t) }, [search])
+  const top = useRef<HTMLDivElement>(null)
+  const setFilter = useCallback((key: 'q' | 'site' | 'status', value: string) => setParams(prev => {
+    const next = new URLSearchParams(prev)
+    if (value) next.set(key, value); else next.delete(key)
+    next.delete('page')
+    return next
+  }, { replace: true }), [setParams])
+  const goTo = useCallback((n: number, replace = false) => setParams(prev => {
+    const next = new URLSearchParams(prev)
+    if (n > 1) next.set('page', String(n)); else next.delete('page')
+    return next
+  }, { replace }), [setParams])
+  useEffect(() => {
+    if (search.trim() === q) return
+    const t = setTimeout(() => setFilter('q', search.trim()), 300)
+    return () => clearTimeout(t)
+  }, [search, q, setFilter])
   const status = useQuery({ queryKey: ['vault-status'], queryFn: () => api.vaultStatus(), refetchInterval: REFRESH_MS })
-  const filters = { ...f, q: q || undefined }
-  const list = useInfiniteQuery({
-    queryKey: ['credentials', filters],
-    queryFn: ({ pageParam }) => api.vaultCredentials(filters, pageParam),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: last => last.next_cursor ?? undefined
-  })
-  const rows = list.data?.pages.flatMap(p => p.items) ?? []
+  const filters = { ...f, q: q || undefined, limit: String(PAGE_SIZE), page: String(page) }
+  const list = useQuery({ queryKey: ['credentials', filters], queryFn: () => api.vaultCredentials(filters), placeholderData: keepPreviousData })
+  const rows = list.data?.items ?? []
+  const total = list.data?.total ?? 0
+  const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  // The last row of the last page was removed, or the address is old.
+  const beyond = !!list.data && !list.isPlaceholderData && page > lastPage
+  useEffect(() => { if (beyond) goTo(lastPage, true) }, [beyond, lastPage, goTo])
   const mine = (sites.data ?? []).filter(s => perm.can('credentials.manage', s.id))
   const filtered = !!(q || f.site_id || f.status)
 
@@ -92,21 +113,20 @@ export function VaultPage() {
     </div>
     {status.isError && <p className="form-error" role="alert">{errorText(status.error)}</p>}
     {status.data && !status.data.available && <p className="form-error" role="alert">The credential vault does not answer. Running BMC sessions continue, new logins wait, and nothing can be added or changed here until it is back.</p>}
-    {status.data && <Summary s={status.data} counts={list.data?.pages[0]?.counts} now={status.dataUpdatedAt} />}
-    <Section title="Stored credentials">
+    {status.data && <Summary s={status.data} counts={list.data?.counts} now={status.dataUpdatedAt} />}
+    <div ref={top} className="scroll-anchor"><Section title="Stored credentials">
       <form className="filter-bar" role="search" aria-label="Search and filter credentials" onSubmit={e => e.preventDefault()}>
         <Field label="Search credentials" placeholder="Label, device, serial number, or address" type="search" value={search} onChange={e => setSearch(e.target.value)} maxLength={100} />
-        <SelectField label="Site" value={f.site_id ?? ''} onChange={e => setF({ ...f, site_id: e.target.value || undefined })} placeholder="All sites" options={mine.map(s => ({ value: s.id, label: s.code }))} />
-        <SelectField label="Status" value={f.status ?? ''} onChange={e => setF({ ...f, status: e.target.value || undefined })} placeholder="All statuses"
+        <SelectField label="Site" value={f.site_id ?? ''} onChange={e => setFilter('site', e.target.value)} placeholder="All sites" options={mine.map(s => ({ value: s.id, label: s.code }))} />
+        <SelectField label="Status" value={f.status ?? ''} onChange={e => setFilter('status', e.target.value)} placeholder="All statuses"
           options={Object.entries(credentialStatus).map(([value, v]) => ({ value, label: v.label }))} />
       </form>
-      <QueryState query={list} what="credentials" isEmpty={rows.length === 0}
+      <QueryState query={list} what="credentials" isEmpty={rows.length === 0 && !beyond}
         emptyText={filtered ? 'No credentials match your search or filters.' : 'No stored credentials yet. Add one here, or register a BMC from a device page.'}>
         <CredentialTable rows={rows} />
-        {list.hasNextPage && <div className="load-more"><Button variant="outline" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage}>
-          {list.isFetchingNextPage ? 'Loading…' : 'Load more credentials'}</Button></div>}
+        <Pager label="Pages of stored credentials" page={Math.min(page, lastPage)} size={PAGE_SIZE} total={total} onPage={n => { goTo(n); top.current?.scrollIntoView?.({ block: 'start' }) }} />
       </QueryState>
-    </Section>
+    </Section></div>
     {adding && <CredentialDialog siteOptions={mine.map(s => ({ value: s.id, label: `${s.code} · ${s.name}` }))} onClose={() => setAdding(false)} />}
   </>
 }

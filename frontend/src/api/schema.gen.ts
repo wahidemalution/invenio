@@ -3153,6 +3153,8 @@ export interface components {
         VaultCredentialPage: {
             items: components["schemas"]["VaultCredential"][];
             next_cursor: string | null;
+            /** @description Rows that match every filter. */
+            total: number;
             /** @description Per status, for the chosen site; other filters do not change them. */
             counts: {
                 available: number;
@@ -6276,6 +6278,8 @@ export interface operations {
                 /** @description Part of the label, device name, serial number or address. */
                 q?: string;
                 limit?: components["parameters"]["Limit"];
+                /** @description Numbered page of `limit` rows, instead of a cursor. A page after the last one is empty. */
+                page?: number;
                 /** @description Opaque value from `next_cursor` of the previous page. */
                 cursor?: components["parameters"]["Cursor"];
             };

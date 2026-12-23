@@ -60,15 +60,12 @@ export function CredentialPage() {
       <div><h1>{c.label}</h1><p><span><Link className="device-link" to="/settings/vault">Credential Vault</Link> · {c.site_code}</span></p></div>
       {c.status !== 'retired' && <div className="form-actions">
         {c.device_id && c.device_name && <Button asChild variant="outline"><Link to={`/infrastructure/devices/${c.device_id}`}>Open {c.device_name}</Link></Button>}
-        <Button variant="outline" onClick={() => setDialog('rename')}>Rename</Button>
-        {c.status === 'available' && <>
-          <Button variant="outline" onClick={() => setDialog('replace')}>Replace password or address</Button>
-          <Button variant="outline" className="danger-text" onClick={() => setDialog('retire')}>Retire</Button>
-        </>}
+        <Button variant="outline" onClick={() => setDialog('edit')}>Edit</Button>
+        {c.status === 'available' && <Button variant="outline" className="danger-text" onClick={() => setDialog('retire')}>Retire</Button>}
       </div>}
     </div>
     <div className="stack">
-      <Section title="Credential" detail={c.status === 'in_use' ? 'To change the password or remove it, use the BMC tab of the device.' : undefined} aside={<Status tone={st.tone}>{st.label}</Status>}>
+      <Section title="Credential" detail={c.status === 'in_use' ? 'To remove it, remove the BMC from the device.' : undefined} aside={<Status tone={st.tone}>{st.label}</Status>}>
         <div className="section-body">
           <Facts label="Credential details">
             <Fact label="Device">{c.device_name ?? NONE}<small className="block muted">Serial {c.device_serial ?? NONE}</small></Fact>

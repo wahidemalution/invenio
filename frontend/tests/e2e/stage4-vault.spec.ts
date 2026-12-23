@@ -99,13 +99,35 @@ test('a second device cannot use it', async () => {
   await page.goto('/settings/vault')
   await expect(row()).toContainText(/In use.*vault-srv-/)
   await expect(row().getByRole('link', { name: `View ${LABEL}` })).toBeVisible()
-  await expect(row().getByRole('button', { name: `Retire ${LABEL}` })).toHaveCount(0)
+  await row().getByRole('button', { name: `Retire ${LABEL}` }).click()
+  await expect(page.getByRole('dialog', { name: `${LABEL} is in use` }).getByRole('button', { name: 'Retire credential' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
   await page.screenshot({ path: `${SHOTS}/vault-list.png`, fullPage: true })
   const second = await request('POST', '/devices', { site_id: siteId, type_id: typeId, name: `vault-two-${run.toLowerCase()}`, bmc_credential_id: credentialId })
   expect(second.status()).toBe(409)
   expect(await second.text()).toContain('credential_in_use')
   const devices = await call<{ items: unknown[] }>('GET', `/devices?site_id=${siteId}`)
   expect(devices.items, 'the refused device is not left behind').toHaveLength(1)
+})
+
+test('edit one in use from the list: wrong password is seen, the right one repairs it', async () => {
+  const save = async (password: string) => {
+    await page.goto('/settings/vault')
+    await row().getByRole('button', { name: `Edit ${LABEL}` }).click()
+    const dialog = page.getByRole('dialog', { name: `Edit ${LABEL}` })
+    await expect(dialog.getByLabel('BMC IP address')).toHaveValue('192.0.2.12')
+    await dialog.getByLabel('BMC password').fill(password)
+    await expect(dialog.getByRole('region', { name: 'Preview' })).toContainText('Saving tests the connection again.')
+    if (password === PASSWORD) await page.screenshot({ path: `${SHOTS}/vault-edit.png` })
+    await dialog.getByRole('button', { name: 'Save changes' }).click()
+    await expect(dialog).toBeHidden()
+    await page.goto(`/infrastructure/devices/${deviceId}?tab=bmc`)
+  }
+  const facts = page.getByRole('list', { name: 'BMC details' })
+  await save('FAKE_PASSWORD_wrong')
+  await expect(facts.getByText('Authentication failed')).toBeVisible({ timeout: 20_000 })
+  await save(PASSWORD)
+  await expect(facts.getByText('Reachable')).toBeVisible({ timeout: 20_000 })
 })
 
 test('no answer of the API carries the password', async () => {

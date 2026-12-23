@@ -14,8 +14,10 @@ page. Needs `credentials.manage` for the site.
    existing device: choose the label. The collector tests the login at once.
 
 One credential works for one device. After its first login it never moves to
-another. To change the password: **BMC tab → Rotate credentials**. Removing the
-BMC erases the password for good.
+another. The pencil in the list edits label, address, certificate and login in one
+form. A new label needs no password; anything else does. Changing one that is in
+use tests the connection again and turns monitoring of that device off until you
+turn it on. Removing the BMC erases the password for good.
 
 The credential's own page shows who asked for the password and when.
 

@@ -1488,6 +1488,7 @@ paths:
         - { name: status, in: query, schema: { $ref: '#/components/schemas/VaultCredentialStatus' } }
         - { name: q, in: query, schema: { type: string, maxLength: 100 }, description: 'Part of the label, device name, serial number or address.' }
         - { $ref: '#/components/parameters/Limit' }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 100000, default: 1 }, description: 'Numbered page of `limit` rows, instead of a cursor. A page after the last one is empty.' }
         - { $ref: '#/components/parameters/Cursor' }
       responses:
         '200':
@@ -3412,10 +3413,11 @@ components:
         updated_at: { type: string, format: date-time }
     VaultCredentialPage:
       type: object
-      required: [items, next_cursor, counts]
+      required: [items, next_cursor, total, counts]
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/VaultCredential' } }
         next_cursor: { type: [string, 'null'] }
+        total: { type: integer, description: Rows that match every filter. }
         counts:
           type: object
           description: Per status, for the chosen site; other filters do not change them.

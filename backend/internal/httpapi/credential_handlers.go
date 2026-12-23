@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -453,6 +454,14 @@ func (a *api) listCredentials(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit := pageLimit(r)
+	number := 1
+	if raw := r.URL.Query().Get("page"); raw != "" {
+		var err error
+		if number, err = strconv.Atoi(raw); err != nil || number < 1 || number > 100_000 {
+			invalid(w, r, "page", "Page must be 1 to 100000.")
+			return
+		}
+	}
 	q := a.d.Auth.Queries()
 	var search *string
 	if s := strings.TrimSpace(r.URL.Query().Get("q")); s != "" {
@@ -460,7 +469,7 @@ func (a *api) listCredentials(w http.ResponseWriter, r *http.Request) {
 		search = &s
 	}
 	rows, err := q.ListBmcCredentials(r.Context(), store.ListBmcCredentialsParams{AllSites: sc.All, SiteIds: nonNil(sc.Sites), SiteID: siteID,
-		Status: ptrIf(status), Q: search, AfterKey: key, AfterID: after, PageLimit: limit + 1})
+		Status: ptrIf(status), Q: search, AfterKey: key, AfterID: after, PageLimit: limit + 1, Skip: int32(number-1) * limit})
 	if err != nil {
 		a.internal(w, r, err)
 		return
@@ -470,10 +479,17 @@ func (a *api) listCredentials(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, r, err)
 		return
 	}
+	total, err := q.CountListedBmcCredentials(r.Context(), store.CountListedBmcCredentialsParams{AllSites: sc.All, SiteIds: nonNil(sc.Sites), SiteID: siteID,
+		Status: ptrIf(status), Q: search})
+	if err != nil {
+		a.internal(w, r, err)
+		return
+	}
 	out := struct {
 		page[credentialDTO]
+		Total  int32            `json:"total"`
 		Counts map[string]int32 `json:"counts"`
-	}{page[credentialDTO]{Items: []credentialDTO{}}, map[string]int32{vault.StatusAvailable: 0, vault.StatusInUse: 0, vault.StatusRetired: 0}}
+	}{page[credentialDTO]{Items: []credentialDTO{}}, total, map[string]int32{vault.StatusAvailable: 0, vault.StatusInUse: 0, vault.StatusRetired: 0}}
 	for _, c := range counts {
 		out.Counts[c.Status] = c.N
 	}

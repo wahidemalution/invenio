@@ -53,7 +53,7 @@ const credential = (over: Partial<VaultCredential> = {}): VaultCredential => ({
 })
 const used = credential({ id: '7d1f0c9a-0000-4000-8000-000000000002', label: 'DL-RW122', status: 'in_use', device_id: 'd1', device_name: 'srv-01', device_serial: 'SYNTH-0001', last_result: 'ok', last_validated_at: '2026-12-21T00:00:00Z' })
 const noSerial = credential({ id: '7d1f0c9a-0000-4000-8000-000000000003', label: 'DL-RW123', status: 'in_use', device_id: 'd2', device_name: 'srv-02' })
-const list = (...items: VaultCredential[]) => ({ items, next_cursor: null, counts: { available: 1, in_use: 2, retired: 0 } })
+const list = (...items: VaultCredential[]) => ({ items, next_cursor: null, total: items.length, counts: { available: 1, in_use: 2, retired: 0 } })
 const status = (over: Partial<VaultStatus> = {}): VaultStatus => ({
   available: true, checked_at: '2026-12-23T00:00:00Z', differences: 0, refused_last_hour: 0, cert_expires_at: '2027-12-20T00:00:00Z', last_backup_at: '2026-12-23T00:00:00Z', backup_failed: false, ...over
 })
@@ -76,38 +76,118 @@ describe('credential vault page', () => {
     expect(within(row('DL-RW121')).getByRole('link', { name: 'DL-RW121' })).toHaveAttribute('href', `/settings/vault/${credential().id}`)
   })
 
-  it('has icon actions per row that fit its status', async () => {
+  const actions = async (label: string) => within(await screen.findByRole('group', { name: `Actions for ${label}` }))
+  const endpoint = { id: 'e1', device_id: 'd1', row_version: 9 } as unknown as BmcEndpoint
+  const editOf = async (label: string) => {
+    await userEvent.click((await actions(label)).getByRole('button', { name: `Edit ${label}` }))
+    return within(await screen.findByRole('dialog', { name: `Edit ${label}` }))
+  }
+  const retype = async (el: HTMLElement, text: string) => { await userEvent.clear(el); await userEvent.type(el, text) }
+  const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+  it('has the same three icon actions on every row', async () => {
     const c = credential()
     const gone = credential({ id: '7d1f0c9a-0000-4000-8000-000000000004', label: 'DL-RW099', status: 'retired' })
-    stub({ [VAULT]: status(), [LIST]: list(c, used, gone), [SITES]: sites, [`PATCH ${one(used)}`]: { ...used, label: 'DL-RW500' }, [`POST ${one(c)}/retire`]: { ...c, status: 'retired' } })
+    stub({ [VAULT]: status(), [LIST]: list(c, used, gone), [SITES]: sites, [`POST ${one(c)}/retire`]: { ...c, status: 'retired' } })
     renderAt('/settings/vault')
-    const user = userEvent.setup()
-    const actions = async (label: string) => within(await screen.findByRole('group', { name: `Actions for ${label}` }))
-    expect((await actions('DL-RW121')).getByRole('link', { name: 'View DL-RW121' })).toHaveAttribute('href', `/settings/vault/${c.id}`)
-    // In use: the password changes on the device, and it cannot be retired here.
-    expect((await actions('DL-RW122')).getByRole('link', { name: 'Change password of DL-RW122 on its device' })).toHaveAttribute('href', '/infrastructure/devices/d1?tab=bmc')
-    expect((await actions('DL-RW122')).queryByRole('button', { name: /Retire/ })).not.toBeInTheDocument()
-    expect((await actions('DL-RW099')).queryByRole('button')).not.toBeInTheDocument()
-    expect((await actions('DL-RW099')).getAllByRole('link')).toHaveLength(1)
+    for (const l of ['DL-RW121', 'DL-RW122', 'DL-RW099']) {
+      expect((await actions(l)).getByRole('link', { name: `View ${l}` })).toBeInTheDocument()
+      expect((await actions(l)).getAllByRole('button')).toHaveLength(2)
+    }
+    for (const b of (await actions('DL-RW099')).getAllByRole('button')) expect(b).toBeDisabled()
 
-    await user.click((await actions('DL-RW122')).getByRole('button', { name: 'Rename DL-RW122' }))
-    const rename = within(await screen.findByRole('dialog', { name: 'Rename DL-RW122' }))
-    await user.clear(rename.getByLabelText('Label'))
-    await user.type(rename.getByLabelText('Label'), 'DL-RW500')
-    await user.click(rename.getByRole('button', { name: 'Save label' }))
-    await waitFor(() => expect(calls.find(x => x.method === 'PATCH')?.body).toEqual({ row_version: used.row_version, label: 'DL-RW500' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    // In use: explains where to remove it instead of doing nothing.
+    await userEvent.click((await actions('DL-RW122')).getByRole('button', { name: 'Retire DL-RW122' }))
+    const inUse = within(await screen.findByRole('dialog', { name: 'DL-RW122 is in use' }))
+    expect(inUse.getByRole('link', { name: 'Open BMC of srv-01' })).toHaveAttribute('href', '/infrastructure/devices/d1?tab=bmc')
+    expect(inUse.queryByRole('button', { name: 'Retire credential' })).not.toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    await closed()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Retire DL-RW122' })).toHaveFocus())
 
-    await user.click((await actions('DL-RW121')).getByRole('button', { name: 'Replace password or address of DL-RW121' }))
-    expect(await screen.findByRole('dialog', { name: 'Replace password or address of DL-RW121' })).toBeInTheDocument()
-    await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Replace password or address of DL-RW121' })).toHaveFocus())
-
-    await user.click((await actions('DL-RW121')).getByRole('button', { name: 'Retire DL-RW121' }))
+    await userEvent.click((await actions('DL-RW121')).getByRole('button', { name: 'Retire DL-RW121' }))
     expect(calls.some(x => x.path.endsWith('/retire'))).toBe(false)
-    await user.click(within(await screen.findByRole('dialog', { name: 'Retire DL-RW121' })).getByRole('button', { name: 'Retire credential' }))
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Retire DL-RW121' })).getByRole('button', { name: 'Retire credential' }))
     await waitFor(() => expect(calls.find(x => x.path.endsWith('/retire'))?.body).toEqual({ row_version: 4 }))
+  })
+
+  it('edits everything in one form, filled with what is stored; a new label alone needs no password', async () => {
+    stub({ [VAULT]: status(), [LIST]: list(used), [SITES]: sites, 'GET /api/v1/devices/d1/bmc': endpoint, [`PATCH ${one(used)}`]: { ...used, label: 'DL-RW500', row_version: 5 } })
+    renderAt('/settings/vault')
+    const d = await editOf('DL-RW122')
+    expect(d.getByLabelText('Label')).toHaveValue('DL-RW122')
+    expect(d.getByLabelText('Site')).toBeDisabled()
+    expect(d.getByLabelText('BMC IP address')).toHaveValue('192.0.2.21')
+    expect(d.getByLabelText('SHA-256 fingerprint')).toHaveValue(PIN)
+    expect(d.getByLabelText('BMC username')).toHaveValue('dcim-monitor')
+    expect(d.getByLabelText('BMC password')).toHaveValue('')
+    expect(d.getByLabelText('BMC password')).toHaveAccessibleDescription(/Leave blank to keep the current password/)
+    await retype(d.getByLabelText('Label'), 'DL-RW500')
+    await userEvent.click(d.getByRole('button', { name: 'Save changes' }))
+    await closed()
+    expect(calls.filter(c => c.method !== 'GET').map(c => [c.method, c.path, c.body])).toEqual([['PATCH', one(used), { row_version: 4, label: 'DL-RW500' }]])
+  })
+
+  it('a new address needs the password; one in use is changed through its device and says what happens', async () => {
+    stub({ [VAULT]: status(), [LIST]: list(used), [SITES]: sites, 'GET /api/v1/devices/d1/bmc': endpoint, 'PATCH /api/v1/bmc/endpoints/e1': endpoint })
+    renderAt('/settings/vault')
+    const d = await editOf('DL-RW122')
+    await retype(d.getByLabelText('BMC IP address'), '192.0.2.40')
+    expect(d.getByRole('region', { name: 'Preview' })).toHaveTextContent(/Monitoring of srv-01 is turned off/)
+    expect(d.getByLabelText('BMC password')).not.toHaveAccessibleDescription(/Leave blank/)
+    await userEvent.click(d.getByRole('button', { name: 'Save changes' }))
+    expect(d.getByLabelText('BMC password')).toHaveAccessibleDescription(/Enter the password to change the address, certificate or username/)
+    expect(calls.some(c => c.method !== 'GET')).toBe(false)
+    await userEvent.type(d.getByLabelText('BMC password'), PASSWORD)
+    await userEvent.click(d.getByRole('button', { name: 'Save changes' }))
+    await closed()
+    expect(calls.filter(c => c.method !== 'GET').map(c => [c.method, c.path, c.body])).toEqual([['PATCH', '/api/v1/bmc/endpoints/e1',
+      { row_version: 9, host: '192.0.2.40', port: 443, tls: { mode: 'pin', pin_sha256: PIN }, credential: { username: 'dcim-monitor', password: PASSWORD } }]])
+  })
+
+  it('label and password together: says so when only the label was saved, and does not send it twice', async () => {
+    const c = credential()
+    let refused = true
+    stub({ [VAULT]: status(), [LIST]: list(c), [SITES]: sites, [`PATCH ${one(c)}`]: { ...c, label: 'DL-RW777', row_version: 5 }, [`PUT ${one(c)}/secret`]: () => refused ? refuse(503, 'vault_unavailable') : { ...c, row_version: 6 } })
+    renderAt('/settings/vault')
+    const d = await editOf('DL-RW121')
+    await userEvent.click(d.getByRole('button', { name: 'Save changes' }))
+    expect(d.getByRole('alert')).toHaveTextContent('Nothing has changed yet.')
+    await retype(d.getByLabelText('Label'), 'DL-RW777')
+    await userEvent.type(d.getByLabelText('BMC password'), PASSWORD)
+    await userEvent.click(d.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(d.getByRole('alert')).toHaveTextContent(/The new label was saved, the rest was not/))
+    refused = false
+    await userEvent.type(d.getByLabelText('BMC password'), PASSWORD)
+    await userEvent.click(d.getByRole('button', { name: 'Save changes' }))
+    await closed()
+    expect(calls.filter(x => x.method === 'PATCH')).toHaveLength(1)
+    expect(calls.filter(x => x.method === 'PUT').at(-1)?.body).toMatchObject({ row_version: 5, credential: { username: 'dcim-monitor', password: PASSWORD } })
+  })
+
+  it('shows 20 per page with page numbers, and keeps the page in the address', async () => {
+    const pageOf = (url: string) => Number(new URL(url, 'http://x').searchParams.get('page'))
+    stub({ [VAULT]: status(), [SITES]: sites, [LIST]: (url: string) => ({ ...list(credential({ label: `ROW-${pageOf(url)}` })), total: 45 }) })
+    renderAt('/settings/vault?page=2')
+    expect(await screen.findByText('ROW-2')).toBeInTheDocument()
+    expect(calls.find(c => c.path === '/api/v1/bmc/credentials')?.url).toMatch(/limit=20/)
+    const nav = within(screen.getByRole('navigation', { name: 'Pages of stored credentials' }))
+    expect(nav.getByText('21 to 40 of 45')).toBeInTheDocument()
+    expect(nav.getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-current', 'page')
+    await userEvent.click(nav.getByRole('button', { name: 'Page 3' }))
+    expect(await screen.findByText('ROW-3')).toBeInTheDocument()
+    expect(nav.getByText('41 to 45 of 45')).toBeInTheDocument()
+    expect(nav.getByRole('button', { name: 'Next page' })).toBeDisabled()
+    // Another filter starts at the first page again.
+    await userEvent.selectOptions(screen.getByLabelText('Status'), 'available')
+    expect(await screen.findByText('ROW-1')).toBeInTheDocument()
+  })
+
+  it('goes back to the last page when the page in the address no longer exists', async () => {
+    stub({ [VAULT]: status(), [SITES]: sites, [LIST]: (url: string) => url.includes('page=9') ? { ...list(), total: 21 } : { ...list(credential({ label: 'LAST' })), total: 21 } })
+    renderAt('/settings/vault?page=9')
+    expect(await screen.findByText('LAST')).toBeInTheDocument()
+    expect(calls.at(-1)?.url ?? '').toMatch(/page=2/)
   })
 
   it('filters by status on the server', async () => {
@@ -205,21 +285,20 @@ describe('one credential', () => {
     const log = await screen.findByRole('table', { name: 'Vault log' })
     expect(within(log).getByText('Password released for a connection test')).toBeInTheDocument()
     expect(within(log).getByText('Refused: hourly limit reached')).toBeInTheDocument()
-    // In use: rotated or removed on the device, never here.
+    // In use: removed on the device, never here.
     expect(screen.queryByRole('button', { name: 'Retire' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Replace password or address' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Open srv-01' })).toHaveAttribute('href', '/infrastructure/devices/d1')
   })
 
-  it('renames, and asks before it retires', async () => {
+  it('edits, and asks before it retires', async () => {
     const c = credential()
     stub({ [`GET ${one(c)}`]: c, [`GET ${one(c)}/access`]: { items: [], next_cursor: null }, [`PATCH ${one(c)}`]: { ...c, label: 'DL-RW200' }, [`POST ${one(c)}/retire`]: { ...c, status: 'retired' } })
     renderAt(`/settings/vault/${c.id}`)
-    await userEvent.click(await screen.findByRole('button', { name: 'Rename' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
     const dialog = within(await screen.findByRole('dialog'))
     await userEvent.clear(dialog.getByLabelText('Label'))
     await userEvent.type(dialog.getByLabelText('Label'), 'DL-RW200')
-    await userEvent.click(dialog.getByRole('button', { name: 'Save label' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(calls.find(x => x.method === 'PATCH')?.body).toEqual({ row_version: 4, label: 'DL-RW200' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await userEvent.click(screen.getByRole('button', { name: 'Retire' }))

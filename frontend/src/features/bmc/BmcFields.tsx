@@ -74,10 +74,10 @@ export function TlsFields({ value, onChange, errors }: TargetProps) {
   </>
 }
 
-export function LoginFields({ value, onChange, errors, autoFocus }: { value: LoginValues; onChange: (v: LoginValues) => void; errors: FieldErrors; autoFocus?: boolean }) {
+export function LoginFields({ value, onChange, errors, autoFocus, passwordHint = 'A password for this BMC only. Do not use a shared password.' }: { value: LoginValues; onChange: (v: LoginValues) => void; errors: FieldErrors; autoFocus?: boolean; passwordHint?: string }) {
   return <>
     <Field label="BMC username" value={value.username} onChange={e => onChange({ ...value, username: e.target.value })} error={errors.username} autoComplete="off" spellCheck={false} autoFocus={autoFocus} />
     <Field label="BMC password" type="password" value={value.password} onChange={e => onChange({ ...value, password: e.target.value })} error={errors.password} autoComplete="new-password"
-      hint="A password for this BMC only. Do not use a shared password." />
+      hint={passwordHint} />
   </>
 }

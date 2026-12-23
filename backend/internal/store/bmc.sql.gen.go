@@ -262,6 +262,36 @@ func (q *Queries) CountDeviceBmcEndpoints(ctx context.Context, deviceID uuid.UUI
 	return column_1, err
 }
 
+const countListedBmcCredentials = `-- name: CountListedBmcCredentials :one
+SELECT count(*)::int FROM bmc_credentials c LEFT JOIN devices d ON d.id = c.device_id
+WHERE ($1::boolean OR c.site_id = ANY($2::uuid[]))
+  AND ($3::uuid IS NULL OR c.site_id = $3)
+  AND ($4::text IS NULL OR c.status = $4)
+  AND ($5::text IS NULL OR c.label ILIKE '%' || $5 || '%' OR d.name ILIKE '%' || $5 || '%'
+    OR d.serial_number ILIKE '%' || $5 || '%' OR host(c.host) LIKE $5 || '%')
+`
+
+type CountListedBmcCredentialsParams struct {
+	AllSites bool        `json:"all_sites"`
+	SiteIds  []uuid.UUID `json:"site_ids"`
+	SiteID   *uuid.UUID  `json:"site_id"`
+	Status   *string     `json:"status"`
+	Q        *string     `json:"q"`
+}
+
+func (q *Queries) CountListedBmcCredentials(ctx context.Context, arg CountListedBmcCredentialsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countListedBmcCredentials,
+		arg.AllSites,
+		arg.SiteIds,
+		arg.SiteID,
+		arg.Status,
+		arg.Q,
+	)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createBmcImportBatch = `-- name: CreateBmcImportBatch :one
 
 INSERT INTO bmc_import_batches (site_id, tls_mode, tls_ca_pem, created_by, expires_at)
@@ -1002,7 +1032,7 @@ WHERE ($1::boolean OR c.site_id = ANY($2::uuid[]))
     OR d.serial_number ILIKE '%' || $5 || '%' OR host(c.host) LIKE $5 || '%')
   AND (lower(c.label), c.secret_id) > ($6::text, $7::uuid)
 ORDER BY lower(c.label), c.secret_id
-LIMIT $8
+LIMIT $9 OFFSET $8
 `
 
 type ListBmcCredentialsParams struct {
@@ -1013,6 +1043,7 @@ type ListBmcCredentialsParams struct {
 	Q         *string     `json:"q"`
 	AfterKey  string      `json:"after_key"`
 	AfterID   uuid.UUID   `json:"after_id"`
+	Skip      int32       `json:"skip"`
 	PageLimit int32       `json:"page_limit"`
 }
 
@@ -1053,6 +1084,7 @@ func (q *Queries) ListBmcCredentials(ctx context.Context, arg ListBmcCredentials
 		arg.Q,
 		arg.AfterKey,
 		arg.AfterID,
+		arg.Skip,
 		arg.PageLimit,
 	)
 	if err != nil {
