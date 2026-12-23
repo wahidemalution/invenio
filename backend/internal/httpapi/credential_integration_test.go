@@ -218,6 +218,38 @@ func TestCredentialListPagesAndFilters(t *testing.T) {
 	expect(t, admin.do("GET", "/bmc/credentials?status=lost", nil), 422, "validation_failed")
 }
 
+// Decision 3: the site follows the address, never beyond the caller's sites.
+func TestCredentialSiteFollowsItsAddress(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	a, b := e.bmcLab(admin, "NETA"), e.lab(admin, "NETB")
+	// Both sites approve the same network.
+	expect(t, admin.do("POST", "/bmc/management-cidrs", map[string]any{"site_id": b.site, "cidr": "192.0.2.0/24"}), 201, "")
+	store := func(c *client, label, host string) resp {
+		body := credBody("", label, host, "FAKE_PASSWORD_1")
+		delete(body, "site_id")
+		return c.do("POST", "/bmc/credentials", body)
+	}
+	expect(t, store(admin, "BOTH", "192.0.2.61"), 409, "address_in_two_sites")
+	expect(t, store(admin, "NONE", "198.51.100.9"), 422, "no_approved_network")
+	expect(t, store(admin, "LOOP", "127.0.0.1"), 422, "forbidden_address")
+	expect(t, admin.do("POST", "/bmc/management-cidrs", map[string]any{"site_id": b.site, "cidr": "192.0.2.64/26"}), 201, "")
+	r := store(admin, "NARROW", "192.0.2.70")
+	expect(t, r, 201, "")
+	if str(t, r, "site_id") != b.site {
+		t.Fatalf("the narrowest network decides: %s", r.raw)
+	}
+	// Someone who manages site A only never lands in B, nor learns of it.
+	onlyA := e.mkUser(admin, "sec.neta", "security_admin", &a.site)
+	r = store(onlyA, "MINE", "192.0.2.71")
+	expect(t, r, 201, "")
+	if str(t, r, "site_id") != a.site {
+		t.Fatalf("site outside the caller's scope: %s", r.raw)
+	}
+	inv := e.mkUser(admin, "inv.neta", "inventory_admin", &a.site)
+	expect(t, store(inv, "NO", "192.0.2.72"), 403, "forbidden")
+}
+
 // Decision 7: nothing is stored anywhere while the vault is down.
 func TestVaultDownChangesNothing(t *testing.T) {
 	e := setup(t)

@@ -43,6 +43,8 @@ const byCode: Record<string, string> = {
   device_site_locked: 'The device cannot change site yet.',
   device_type_taken: 'This manufacturer already has a device type with the same model.',
   out_of_scope: 'The address and port are outside the approved management networks for this site.',
+  no_approved_network: 'No approved management network contains this address and port. Add the network on the BMC Connections page first.',
+  address_in_two_sites: 'Two sites approve the same network for this address. Add the BMC from its device page instead.',
   forbidden_address: 'This address class (loopback, link-local, multicast, and similar addresses) is never allowed for BMC traffic.',
   cidr_too_broad: 'The network is too broad. Use at least /8 for IPv4 or /32 for IPv6.',
   cidr_exists: 'This network and port are already approved for this site.',

@@ -46,7 +46,7 @@ function RetireDialog({ c, onClose }: { c: VaultCredential; onClose: () => void 
 /** The popup of one action, the same in the list and on the credential's page. */
 export function CredentialActionDialog({ c, action, onClose }: { c: VaultCredential; action: CredentialAction; onClose: () => void }) {
   return action === 'retire' ? <RetireDialog c={c} onClose={onClose} />
-    : <CredentialDialog credential={c} siteOptions={[{ value: c.site_id, label: c.site_code }]} onClose={onClose} />
+    : <CredentialDialog credential={c} onClose={onClose} />
 }
 
 /** The same three icons on every row, so the column stays even. */

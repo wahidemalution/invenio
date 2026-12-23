@@ -3429,10 +3429,10 @@ components:
     CreateVaultCredentialRequest:
       type: object
       additionalProperties: false
-      required: [site_id, host, tls, credential]
+      required: [host, tls, credential]
       properties:
-        site_id: { type: string, format: uuid }
-        host: { type: string, description: IP literal inside an approved management CIDR of the site. }
+        site_id: { type: string, format: uuid, description: 'Normally left out: the site whose approved network contains the address, the narrowest first. 422 `no_approved_network`, 409 `address_in_two_sites`.' }
+        host: { type: string, description: IP literal inside an approved management CIDR. }
         port: { type: integer, minimum: 1, maximum: 65535, default: 443 }
         tls: { $ref: '#/components/schemas/BmcTlsInput' }
         credential: { $ref: '#/components/schemas/BmcCredentialInput' }

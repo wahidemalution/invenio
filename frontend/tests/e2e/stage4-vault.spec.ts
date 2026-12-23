@@ -43,6 +43,8 @@ test.beforeAll(async ({ browser }) => {
   for (const e of existing.items.filter(e => e.host === '192.0.2.12')) await call('DELETE', `/bmc/endpoints/${e.id}?row_version=${e.row_version}`)
   siteId = (await call<{ id: string }>('POST', '/sites', { code: SITE, name: `Vault ${run}`, timezone: 'Asia/Jakarta' })).id
   await call('POST', '/bmc/management-cidrs', { site_id: siteId, cidr: '192.0.2.0/24', description: 'Synthetic BMC network' })
+  // The narrowest network decides the site of a new credential; other specs approve the same /24.
+  await call('POST', '/bmc/management-cidrs', { site_id: siteId, cidr: '192.0.2.12/32', description: 'Synthetic BMC' })
   typeId = (await call<{ id: string }>('POST', '/device-types', { manufacturer: `Synth ${run}`, model: `V-${run}`, category: 'server', height_u: 1 })).id
 })
 test.afterAll(async () => {
@@ -58,7 +60,7 @@ test('store a labelled credential', async () => {
   await page.getByRole('button', { name: 'Add credential' }).click()
   const dialog = page.getByRole('dialog', { name: 'Add credential' })
   await dialog.getByLabel('Label').fill(LABEL)
-  await dialog.getByLabel('Site').selectOption(siteId)
+  await expect(dialog.getByLabel('Site')).toHaveCount(0)
   await dialog.getByLabel('BMC IP address').fill('192.0.2.12')
   await dialog.getByLabel('SHA-256 fingerprint').fill(PIN!)
   await dialog.getByLabel('BMC username').fill('dcim-monitor')
@@ -67,6 +69,7 @@ test('store a labelled credential', async () => {
   await dialog.getByRole('button', { name: 'Store credential' }).click()
   await expect(dialog).toBeHidden()
   await expect(row()).toContainText('Available')
+  await expect(row()).toContainText(SITE)
 })
 
 test('add a device with it: the collector logs in and the credential is taken', async () => {

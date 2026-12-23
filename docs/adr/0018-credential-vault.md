@@ -67,6 +67,13 @@ the vault connection never carries it in plaintext from the API.
   pin), username and password. The ID is never derived from the password.
 - The label is unique ignoring case among credentials that are not retired. The form warns against putting an address
   or password hint in it.
+- Nobody chooses the site (owner's request, 2026-12-23; a site belongs to a
+  device). The server takes it from the address: the site whose approved
+  network contains it, the narrowest network first, among the sites where the
+  caller holds `credentials.manage`. It stays stored, because it decides who
+  may see and use the credential. An address in no approved network, or in
+  equally narrow networks of two sites, is refused; the second case is
+  registered from the device, whose site is known.
 - Host, port, TLS trust and username are authenticated with the ciphertext
   (binding format `v2`). Changing any of them needs the password again,
   including TLS trust, which ADR-0013 allowed without it.

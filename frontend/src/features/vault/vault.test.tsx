@@ -116,7 +116,7 @@ describe('credential vault page', () => {
     renderAt('/settings/vault')
     const d = await editOf('DL-RW122')
     expect(d.getByLabelText('Label')).toHaveValue('DL-RW122')
-    expect(d.getByLabelText('Site')).toBeDisabled()
+    expect(d.queryByLabelText('Site')).toBeNull()
     expect(d.getByLabelText('BMC IP address')).toHaveValue('192.0.2.21')
     expect(d.getByLabelText('SHA-256 fingerprint')).toHaveValue(PIN)
     expect(d.getByLabelText('BMC username')).toHaveValue('dcim-monitor')
@@ -233,7 +233,7 @@ describe('credential vault page', () => {
     expect(dialog.getByLabelText('Label')).toHaveAccessibleDescription(/Enter a label/)
     expect(calls.some(c => c.method === 'POST')).toBe(false)
     await user.type(dialog.getByLabelText('Label'), 'DL-RW121')
-    await user.selectOptions(dialog.getByLabelText('Site'), 's1')
+    expect(dialog.queryByLabelText('Site')).toBeNull()
     await user.type(dialog.getByLabelText('BMC IP address'), '192.0.2.21')
     await user.click(dialog.getByLabelText('SHA-256 fingerprint'))
     await user.paste(PIN)
@@ -243,7 +243,7 @@ describe('credential vault page', () => {
     await user.click(dialog.getByRole('button', { name: 'Store credential' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(calls.find(c => c.method === 'POST')?.body).toEqual({
-      site_id: 's1', host: '192.0.2.21', port: 443, tls: { mode: 'pin', pin_sha256: PIN }, credential: { label: 'DL-RW121', username: 'dcim-monitor', password: PASSWORD }
+      host: '192.0.2.21', port: 443, tls: { mode: 'pin', pin_sha256: PIN }, credential: { label: 'DL-RW121', username: 'dcim-monitor', password: PASSWORD }
     })
     expect(JSON.stringify(window.localStorage) + JSON.stringify(window.sessionStorage)).not.toContain('FAKE_PASSWORD')
     expect(document.body.innerHTML).not.toContain(PASSWORD)
@@ -257,7 +257,6 @@ describe('credential vault page', () => {
     await user.click(screen.getByRole('button', { name: 'Add credential' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'Add credential' }))
     await user.type(dialog.getByLabelText('Label'), 'DL-RW121')
-    await user.selectOptions(dialog.getByLabelText('Site'), 's1')
     await user.type(dialog.getByLabelText('BMC IP address'), '192.0.2.21')
     await user.click(dialog.getByLabelText('SHA-256 fingerprint'))
     await user.paste(PIN)

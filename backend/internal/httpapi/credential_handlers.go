@@ -17,6 +17,7 @@ import (
 
 	"invenio/backend/internal/auth"
 	"invenio/backend/internal/bmc"
+	"invenio/backend/internal/redfish"
 	"invenio/backend/internal/store"
 	"invenio/backend/internal/vault"
 )
@@ -521,13 +522,22 @@ func (a *api) createCredential(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	site, err := uuid.Parse(req.SiteID)
-	if err != nil {
-		invalid(w, r, "site_id", "Choose a site.")
+	_, p := authFrom(r.Context())
+	sc := p.ScopeFor(auth.PermCredentialsManage)
+	if sc.Empty() {
+		a.deny(w, r, auth.PermCredentialsManage, nil)
 		return
 	}
-	if !a.needCredManage(w, r, site) {
-		return
+	var site uuid.UUID // unset: it follows from the address
+	if req.SiteID != "" {
+		var err error
+		if site, err = uuid.Parse(req.SiteID); err != nil {
+			invalid(w, r, "site_id", "Unknown site.")
+			return
+		}
+		if !a.needCredManage(w, r, site) {
+			return
+		}
 	}
 	if req.Credential == nil || req.Credential.Label == nil {
 		invalid(w, r, "credential.label", "Enter a label for this credential.")
@@ -539,10 +549,15 @@ func (a *api) createCredential(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer clear(in.password)
-	_, p := authFrom(r.Context())
 	var out store.CredentialViewRow
-	err = a.inVaultTx(r, func(q *store.Queries, u *vaultUndo) error {
+	err := a.inVaultTx(r, func(q *store.Queries, u *vaultUndo) error {
 		ctx := r.Context()
+		if site == uuid.Nil {
+			var err error
+			if site, err = siteOfAddress(r, q, sc, in.target.host, in.target.port); err != nil {
+				return err
+			}
+		}
 		if _, err := q.GetSite(ctx, site); err != nil {
 			return err
 		}
@@ -569,6 +584,39 @@ func (a *api) createCredential(w http.ResponseWriter, r *http.Request) {
 		return a.vaultErr(err)
 	})
 	a.finishBMC(w, r, err, http.StatusCreated, func() any { return toCredentialDTO(out) })
+}
+
+// siteOfAddress finds the site whose approved network contains an address,
+// the narrowest network first, among the sites in sc (ADR-0018, decision 3).
+func siteOfAddress(r *http.Request, q *store.Queries, sc auth.Scope, host netip.Addr, port int32) (uuid.UUID, error) {
+	rows, err := q.ListManagementCidrs(r.Context(), store.ListManagementCidrsParams{AllSites: sc.All, SiteIds: nonNil(sc.Sites)})
+	if err != nil {
+		return uuid.Nil, err
+	}
+	target := netip.AddrPortFrom(host, uint16(port))
+	if errors.Is(redfish.ValidateTarget(target, redfish.StaticScope([]netip.Prefix{netip.PrefixFrom(host, host.BitLen())}, uint16(port))), redfish.ErrForbiddenAddress) {
+		return uuid.Nil, invalidErr("forbidden_address", "This address class is never allowed for BMC traffic.", map[string]any{"field": "host"})
+	}
+	var site uuid.UUID
+	bits, tie := -1, false
+	for _, c := range rows {
+		if redfish.ValidateTarget(target, redfish.StaticScope([]netip.Prefix{c.Cidr}, uint16(c.Port))) != nil {
+			continue
+		}
+		switch b := c.Cidr.Bits(); {
+		case b > bits:
+			site, bits, tie = c.SiteID, b, false
+		case b == bits && c.SiteID != site:
+			tie = true
+		}
+	}
+	if bits < 0 {
+		return uuid.Nil, invalidErr("no_approved_network", "No approved management network contains this address and port.", map[string]any{"field": "host"})
+	}
+	if tie {
+		return uuid.Nil, conflictErr("address_in_two_sites", "Two sites approve the same network for this address. Register the BMC from its device instead.", map[string]any{"field": "host"})
+	}
+	return site, nil
 }
 
 // changeCredential locks a credential, checks the caller's version, and runs

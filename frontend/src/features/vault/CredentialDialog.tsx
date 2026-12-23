@@ -2,7 +2,6 @@ import { useId, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type VaultCredential } from '@/api/client'
 import { EditorNotice, EditorPreview, EditorSection, PreviewCard, SplitEditor } from '@/components/editor/SplitEditor'
-import { SelectField } from '@/components/form/Controls'
 import { Field, FormError } from '@/components/form/Field'
 import { Fact, Facts } from '@/components/layout/Facts'
 import { Status } from '@/components/status/Status'
@@ -20,17 +19,16 @@ import { credentialStatus } from './vault'
  * The password is in this component's state only, never in the preview or the
  * dirty snapshot, and is cleared when the request is sent.
  */
-export function CredentialDialog({ credential, siteOptions, onClose }: { credential?: VaultCredential; siteOptions: { value: string; label: string }[]; onClose: () => void }) {
+export function CredentialDialog({ credential, onClose }: { credential?: VaultCredential; onClose: () => void }) {
   const client = useQueryClient()
   const formId = useId()
   const [initial] = useState(() => ({
-    label: credential?.label ?? '', site: credential?.site_id ?? (siteOptions.length === 1 ? siteOptions[0]!.value : ''), username: credential?.username ?? '',
+    label: credential?.label ?? '', username: credential?.username ?? '',
     target: { ...emptyTarget, host: credential?.host ?? '', port: String(credential?.port ?? 443), tlsMode: credential?.tls?.mode ?? 'pin', pin: credential?.tls?.pin_sha256 ?? '', serverName: credential?.tls?.server_name ?? '' }
   }))
   // Moves on when the label was saved and the rest was refused.
   const [saved, setSaved] = useState({ label: initial.label, version: credential?.row_version ?? 0 })
   const [label, setLabel] = useState(initial.label)
-  const [site, setSite] = useState(initial.site)
   const [target, setTarget] = useState(initial.target)
   const [login, setLogin] = useState({ username: initial.username, password: '' })
   const [errors, setErrors] = useState<FieldErrors>({})
@@ -50,7 +48,7 @@ export function CredentialDialog({ credential, siteOptions, onClose }: { credent
     mutationFn: async (v: { password: string; rename: boolean; secret: boolean }) => {
       const address = { host: target.host.trim(), port: Number(target.port) }
       const secret = { username: login.username.trim(), password: v.password }
-      if (!credential) return api.createVaultCredential({ site_id: site, ...address, tls: tlsBody(target), credential: { label: label.trim(), ...secret } })
+      if (!credential) return api.createVaultCredential({ ...address, tls: tlsBody(target), credential: { label: label.trim(), ...secret } })
       let version = saved.version
       if (v.rename) {
         const renamed = await api.renameVaultCredential(credential.id, { row_version: version, label: label.trim() })
@@ -78,7 +76,7 @@ export function CredentialDialog({ credential, siteOptions, onClose }: { credent
     const secret = !credential || secretChanged
     const loginBad = secret ? loginErrors(login) : {}
     if (credential && loginBad.password) loginBad.password = 'Enter the password to change the address, certificate or username.'
-    const fe = { ...labelError(label), ...(site ? {} : { site: 'Select a site.' }), ...(secret ? targetErrors(target, sendTls) : {}), ...loginBad }
+    const fe = { ...labelError(label), ...(secret ? targetErrors(target, sendTls) : {}), ...loginBad }
     setErrors(fe)
     setError('')
     if (Object.keys(fe).length) return
@@ -89,8 +87,7 @@ export function CredentialDialog({ credential, siteOptions, onClose }: { credent
     save.mutate({ password, rename: !!credential && labelChanged, secret })
   }
   // Whether the password field has text, never the text itself.
-  const dirty = labelChanged || site !== initial.site || secretChanged
-  const siteLabel = siteOptions.find(o => o.value === site)?.label
+  const dirty = labelChanged || secretChanged
   const st = credentialStatus[credential?.status ?? 'available']
   return <SplitEditor
     title={credential ? `Edit ${credential.label}` : 'Add credential'}
@@ -101,7 +98,7 @@ export function CredentialDialog({ credential, siteOptions, onClose }: { credent
     preview={<EditorPreview>
       <PreviewCard title={label.trim() || <span className="preview-empty">No label yet</span>} subtitle="BMC credential" status={<Status tone={st.tone}>{st.label}</Status>}>
         <Facts label="Credential preview">
-          <Fact label="Site">{siteLabel ?? NONE}</Fact>
+          {credential && <Fact label="Site">{credential.site_code}</Fact>}
           <Fact label="BMC address">{addressText(target) ?? NONE}</Fact>
           {credential?.device_name && <Fact label="Device">{credential.device_name}<small className="block muted">Serial {credential.device_serial ?? NONE}</small></Fact>}
           <Fact label="TLS trust" wide>{tlsWords[target.tlsMode]}</Fact>
@@ -116,8 +113,6 @@ export function CredentialDialog({ credential, siteOptions, onClose }: { credent
     <form id={formId} onSubmit={submit} noValidate>
       <EditorSection title="Identity">
         <Field label="Label" value={label} onChange={e => setLabel(e.target.value)} error={errors.label} hint={labelHint} placeholder="e.g. DL-RW121" spellCheck={false} autoComplete="off" autoFocus />
-        <SelectField label="Site" value={site} onChange={e => setSite(e.target.value)} options={siteOptions} placeholder="Select site" error={errors.site} disabled={!!credential}
-          hint={credential ? 'Cannot be changed after storing.' : 'Only devices at this site can use it.'} />
       </EditorSection>
       <EditorSection title="BMC address"><AddressFields value={target} onChange={setTarget} errors={errors} /></EditorSection>
       <EditorSection title="Certificate" description={credential?.tls?.mode === 'ca' && !inUse ? 'The stored CA certificate is not shown. Paste it again when you change the address or login.' : undefined}>

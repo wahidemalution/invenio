@@ -3163,9 +3163,12 @@ export interface components {
             };
         };
         CreateVaultCredentialRequest: {
-            /** Format: uuid */
-            site_id: string;
-            /** @description IP literal inside an approved management CIDR of the site. */
+            /**
+             * Format: uuid
+             * @description Normally left out: the site whose approved network contains the address, the narrowest first. 422 `no_approved_network`, 409 `address_in_two_sites`.
+             */
+            site_id?: string;
+            /** @description IP literal inside an approved management CIDR. */
             host: string;
             /** @default 443 */
             port: number;

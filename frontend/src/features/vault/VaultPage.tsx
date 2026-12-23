@@ -127,6 +127,6 @@ export function VaultPage() {
         <Pager label="Pages of stored credentials" page={Math.min(page, lastPage)} size={PAGE_SIZE} total={total} onPage={n => { goTo(n); top.current?.scrollIntoView?.({ block: 'start' }) }} />
       </QueryState>
     </Section></div>
-    {adding && <CredentialDialog siteOptions={mine.map(s => ({ value: s.id, label: `${s.code} · ${s.name}` }))} onClose={() => setAdding(false)} />}
+    {adding && <CredentialDialog onClose={() => setAdding(false)} />}
   </>
 }
