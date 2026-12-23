@@ -24,5 +24,6 @@ here **before** it is implemented.
 | [0015](0015-english-ui.md) | English user interface (supersedes ADR-0002's UI language) | Accepted (deviation) |
 | [0016](0016-split-editor.md) | Split editor (preview left, form right) for create/edit | Accepted |
 | [0017](0017-device-status-hostname-site.md) | Device status from installation and hostname; site change; device history | Accepted (deviation) |
+| [0018](0018-credential-vault.md) | Credential vault for BMC passwords | Accepted (deviation) |
 
 Template: Context, Options, Decision, Consequences.
