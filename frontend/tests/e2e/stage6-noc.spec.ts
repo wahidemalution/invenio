@@ -201,6 +201,10 @@ test('power history, rack power and the energy report with its Excel file', asyn
     await page.getByRole('tab', { name }).click()
     await expect(page.getByRole('table', { name: 'Energy details' })).toContainText(`N${run}`)
   }
+  await expect(page.getByRole('img', { name: /Reported energy per period in kWh/ })).toBeVisible()
+  await page.getByRole('button', { name: /^Time coverage/ }).click()
+  await expect(page.getByRole('img', { name: /Time coverage per period in %/ })).toBeVisible()
+  await expect(page.getByText(/^Showing 1–\d+ of \d+ records?$/)).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/m6-energy.png`, fullPage: true })
   const download = page.waitForEvent('download')
   await page.getByRole('link', { name: 'Download Excel' }).click()

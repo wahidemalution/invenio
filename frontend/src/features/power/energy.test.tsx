@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import type { EnergyRow } from '@/api/client'
 import { routes } from '@/app/router'
-import { finishedAverage, periodText, totalsByGroup, totalsByPeriod } from './energy'
+import { fillPeriods, finishedAverage, periodText, totalsByGroup, totalsByPeriod } from './energy'
 
 let calls: string[] = []
 const permissions = ['inventory.read', 'monitoring.read'].map(permission => ({ permission, all_sites: true, site_ids: [] }))
@@ -65,6 +65,21 @@ describe('finished average', () => {
   })
 })
 
+describe('periods without records', () => {
+  const starts = (period: 'day' | 'week' | 'month' | 'year', from: string, to: string) => fillPeriods(period, from, to, []).map(p => p.period_start)
+  it('covers the whole range on calendar boundaries', () => {
+    expect(starts('day', '2028-02-28', '2028-03-01')).toEqual(['2028-02-28', '2028-02-29', '2028-03-01'])
+    expect(starts('week', '2026-12-21', '2027-01-10')).toEqual(['2026-12-21', '2026-12-28', '2027-01-04'])
+    expect(starts('month', '2026-11-01', '2027-01-31')).toEqual(['2026-11-01', '2026-12-01', '2027-01-01'])
+    expect(starts('year', '2025-01-01', '2026-12-31')).toEqual(['2025-01-01', '2026-01-01'])
+    expect(fillPeriods('month', '2028-02-01', '2028-02-29', [])[0]!.period_end).toBe('2028-02-29')
+  })
+  it('keeps the read periods and never fills in a 0', () => {
+    const filled = fillPeriods('day', '2026-11-30', '2026-12-02', totalsByPeriod([row()]))
+    expect(filled.map(p => [p.period_start, p.kwh, p.expected])).toEqual([['2026-11-30', null, 0], ['2026-12-01', 12.5, 86400], ['2026-12-02', null, 0]])
+  })
+})
+
 describe('energy report page', () => {
   const report = (url: string) => {
     const q = new URLSearchParams(url.split('?')[1])
@@ -107,6 +122,70 @@ describe('energy report page', () => {
     await userEvent.selectOptions(screen.getByLabelText('Group by'), 'site')
     expect(screen.getByLabelText('Rack')).toHaveValue('')
     expect(calls.some(c => c.includes('group=site') && c.includes('rack_id'))).toBe(false)
+  })
+
+  const days = (...rows: EnergyRow[]) => ({ ...handlers, '/api/v1/reports/energy': { group: 'rack', period: 'day', from: '2026-12-01', to: '2026-12-05', rows } })
+  const day = (n: number, over: Partial<EnergyRow> = {}) => row({ period_start: `2026-12-0${n}`, period_end: `2026-12-0${n}`, coverage: 1, covered_seconds: 86400, ...over })
+  it('draws a line that breaks at days without readings and marks partial and lone days', async () => {
+    const { container } = renderAt('/monitoring/energy', days(day(1), day(2, { covered_seconds: 81993 }), day(3, { kwh: null, covered_seconds: 0 }), day(5, { kwh: 0, in_progress: true })))
+    const chart = await screen.findByRole('img', { name: /Reported energy per period in kWh/ })
+    // Two connected days; the lone 5 December is a point, not a line.
+    expect(container.querySelectorAll('[data-segment]')).toHaveLength(1)
+    expect(container.querySelectorAll('.energy-dot-partial')).toHaveLength(1)
+    expect(container.querySelectorAll('.energy-dot')).toHaveLength(2)
+    chart.focus()
+    await userEvent.keyboard('{Home}{ArrowRight}')
+    expect(screen.getByRole('status', { name: 'Chart value' })).toHaveTextContent('2 Dec 2026 · Reported energy 12.5 kWh · Time coverage 94% · Partial coverage')
+    await userEvent.keyboard('{ArrowRight}{ArrowRight}')
+    expect(screen.getByRole('status', { name: 'Chart value' })).toHaveTextContent('4 Dec 2026 · Reported energy — · Time coverage — · No readings')
+    await userEvent.keyboard('{End}')
+    expect(screen.getByRole('status', { name: 'Chart value' })).toHaveTextContent('5 Dec 2026 · Reported energy 0 kWh · Time coverage 100% · In progress')
+  })
+  it('switches the chart between energy and coverage without asking again', async () => {
+    renderAt('/monitoring/energy', days(day(1), day(2)))
+    const energy = await screen.findByRole('button', { name: 'Reported energy 25 kWh' }), coverage = screen.getByRole('button', { name: 'Time coverage 100%' })
+    expect(energy).toHaveAttribute('aria-pressed', 'true')
+    const asked = calls.length
+    await userEvent.click(coverage)
+    expect(coverage).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('img', { name: /Time coverage per period in %/ })).toHaveTextContent('100%')
+    expect(calls).toHaveLength(asked)
+  })
+  it('says so when nothing was read in the range', async () => {
+    renderAt('/monitoring/energy', days(day(1, { kwh: null, covered_seconds: 0, coverage: 0 })))
+    expect(await screen.findByText('No energy readings in this range.')).toBeInTheDocument()
+    expect(screen.queryByRole('img')).not.toBeInTheDocument()
+  })
+  it('pages, searches and sorts both tables apart from each other', async () => {
+    const racks = Array.from({ length: 16 }, (_, i) => String(i + 1).padStart(2, '0'))
+    renderAt('/monitoring/energy', days(...racks.flatMap((n, i) => [1, 2].map(d => day(d, { id: `r${n}`, name: `R${n}`, room_code: i < 8 ? 'DH1' : 'DH2', kwh: i + 1, peak_w: 100 - i })))))
+    const names = (t: string) => within(screen.getByRole('table', { name: t })).getAllByRole('row').slice(1).map(r => within(r).getByRole('link').textContent)
+    await screen.findByText('Showing 1–15 of 16 racks')
+    expect(screen.getByText('Showing 1–15 of 32 records')).toBeInTheDocument()
+    expect(names('Total by rack')[0]).toBe('R16')
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Pages of details' })).getByRole('button', { name: 'Page 3' }))
+    expect(screen.getByText('Showing 31–32 of 32 records')).toBeInTheDocument()
+    expect(screen.getByText('Showing 1–15 of 16 racks')).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Sort totals'), 'peak')
+    expect(names('Total by rack')[0]).toBe('R01')
+    await userEvent.type(screen.getByLabelText('Search totals'), 'dh2')
+    expect(screen.getByText('Showing 1–8 of 8 racks')).toBeInTheDocument()
+    expect(screen.getByText('Showing 31–32 of 32 records')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Search details'), 'zzz')
+    expect(screen.getByText('No records match your search.')).toBeInTheDocument()
+    // Neither search touches the report itself.
+    expect(screen.getByRole('button', { name: 'Reported energy 272 kWh' })).toBeInTheDocument()
+  })
+  it('resets every report filter at once', async () => {
+    renderAt('/monitoring/energy', handlers)
+    await screen.findByRole('table', { name: 'Energy details' })
+    expect(screen.queryByRole('button', { name: 'Reset filters' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: 'Monthly' }))
+    await userEvent.selectOptions(screen.getByLabelText('Site'), 's1')
+    await userEvent.click(screen.getByRole('button', { name: 'Reset filters' }))
+    expect(screen.getByRole('tab', { name: 'Daily' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByLabelText('Site')).toHaveValue('')
+    expect(screen.queryByRole('button', { name: 'Reset filters' })).not.toBeInTheDocument()
   })
 
   it('explains an empty ledger', async () => {

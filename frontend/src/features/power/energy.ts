@@ -83,6 +83,22 @@ export function totalsByPeriod(rows: EnergyRow[]): PeriodTotal[] {
   return [...out.values()].sort((a, b) => a.period_start.localeCompare(b.period_start))
 }
 
+/** Every period of the range, so the axis shows the time without records too. Those periods stay unknown, never 0. */
+export function fillPeriods(period: EnergyPeriod, from: string, to: string, read: PeriodTotal[]): PeriodTotal[] {
+  const known = new Map(read.map(p => [p.period_start, p]))
+  const iso = (d: Date) => d.toISOString().slice(0, 10)
+  const out: PeriodTotal[] = []
+  for (let d = date(from); iso(d) <= to;) {
+    const next = new Date(d)
+    if (period === 'year') next.setUTCFullYear(d.getUTCFullYear() + 1)
+    else if (period === 'month') next.setUTCMonth(d.getUTCMonth() + 1)
+    else next.setUTCDate(d.getUTCDate() + (period === 'week' ? 7 : 1))
+    out.push(known.get(iso(d)) ?? { ...empty(), period_start: iso(d), period_end: iso(new Date(next.getTime() - 86_400_000)), in_progress: false })
+    d = next
+  }
+  return out
+}
+
 export type GroupTotal = Total & Pick<EnergyRow, 'id' | 'name' | 'site_id' | 'site_code' | 'room_code' | 'peak_w' | 'peak_at'>
 /** Highest use first. Servers outside any rack stay apart per site. */
 export function totalsByGroup(rows: EnergyRow[]): GroupTotal[] {
