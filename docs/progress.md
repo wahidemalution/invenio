@@ -524,6 +524,8 @@ errors.
   A failed refresh keeps the last values and says so; a failed Excel download is shown. No API or Go change. The API gives no
   sample time for the latest total, so the page shows when it last asked.
   An independent code review found 7 defects, all fixed.
+  Results 2026-12-28: Vitest 448/448, no known vulnerabilities, browser suite 76/76 for the page itself. The rack header of the
+  ampere tables (limit above A+B, name centred, full width) came after that run; it was clicked through on the demo at six sizes.
 - Not done: an independent penetration test, and any test against a real BMC with this branch.
 
 ## Next

@@ -295,7 +295,16 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
 .report-matrix .matrix-period { width: 145px; position: sticky; left: 0; z-index: 1; background: var(--card); text-align: left; font-weight: 500; }
 .report-matrix .matrix-total { font-weight: 650; background: color-mix(in srgb, var(--muted) 55%, var(--card)); }
 .report-matrix .matrix-lead > :is(th, td) { background: var(--muted); }
+.matrix-parts table { width: 100%; table-layout: fixed; }
+.matrix-parts :is(th, td):not(.matrix-period, .matrix-name) { padding-inline: 3px; text-align: center; }
+.matrix-parts thead .matrix-total { background: var(--muted); }
+.matrix-parts .matrix-period { white-space: normal; padding-right: 6px; }
+.matrix-parts .matrix-name { height: 50px; padding: 8px 7px; text-align: center; }
+.matrix-parts .matrix-name > :is(a, span) { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; font-size: 12px; font-weight: 600; }
+.matrix-parts .matrix-limit { height: 50px; padding-block: 6px; white-space: normal; line-height: 1.3; font-size: 11px; font-weight: 400; color: var(--muted-foreground); }
+.matrix-limit strong { display: block; white-space: nowrap; font-size: 12px; font-weight: 600; color: var(--foreground); }
 .matrix-alert { display: inline-grid; justify-items: end; line-height: 1.25; padding: 3px 6px; margin-right: -6px; border-radius: 4px; }
+.matrix-parts .matrix-alert { margin-right: 0; padding-inline: 4px; justify-items: center; }
 .matrix-alert small { font-size: 11px; font-weight: 600; }
 .matrix-alert.warning, .matrix-key.warning { background: color-mix(in srgb, var(--warning) 20%, var(--card)); }
 .matrix-alert.critical, .matrix-key.critical { background: color-mix(in srgb, var(--critical) 17%, var(--card)); }

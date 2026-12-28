@@ -93,7 +93,7 @@ function CurrentMatrix({ report, rows, value, label, scope, inventory }: { repor
   for (const r of rows) if ((top.get(r.id)?.[value].total ?? -1) < r[value].total) top.set(r.id, r)
   const columns: MatrixColumn[] = [...top.values()].sort((a, b) => natural(a.name, b.name) || natural(a.room_code, b.room_code)).map(r => ({
     id: r.id, name: r.name, to: inventory ? `/infrastructure/${report.group === 'rack' ? 'racks' : 'devices'}/${r.id}` : undefined,
-    note: report.group === 'device' ? undefined : r.limit_a === null ? 'No limit set' : `Limit ${ampsText(r.limit_a)}` }))
+    limit: report.group === 'device' ? undefined : r.limit_a === null ? null : ampsText(r.limit_a) }))
   const periodRows: MatrixRow[] = [...new Map(rows.map(r => [r.period_start, r])).values()].sort((a, b) => b.period_start.localeCompare(a.period_start))
     .map(r => ({ start: r.period_start, text: periodText(report.period, r), in_progress: r.in_progress }))
   const show = (r: CurrentRow | undefined, part: number) => {

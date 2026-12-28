@@ -26,6 +26,11 @@ at once.
   four figures about the report itself; a notice when a period is running or
   days are missing; one foldable table per site, or the same records as rows.
   Sites with a rack at or over its limit are open, otherwise the first one.
+- **Rack header of the ampere tables** (owner's handoff, Option C, which
+  replaced Option B): the rack name is centred over A and B (owner), the limit stands above A+B,
+  and values are centred. Racks share the full width of the panel; a column is
+  at least 48 px, so two-digit ampere and the alert fit and seven racks fit at
+  1440 px. The kWh tables are unchanged.
 - **Statuses**: below 80%, near the limit (from 80%), at or over the limit (from
   100%), no limit set, no reading. The unrounded value decides, and the shown
   percentage never crosses 80% or 100% by rounding.

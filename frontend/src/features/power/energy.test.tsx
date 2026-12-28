@@ -217,7 +217,7 @@ describe('current report (ADR-0022)', () => {
   it('opens first and shows dates down, racks across with A, B, A+B and the limit, per site', async () => {
     renderAt('/monitoring/power?tab=energy', handlers)
     const t = await screen.findByRole('table', { name: 'Current report, TVI' })
-    expect(within(t).getAllByRole('columnheader').map(h => h.textContent)).toEqual(['Period', 'Rak4-RWLimit 20 A', 'Rak17-RWNo limit set', 'A', 'B', 'A+B', 'A', 'B', 'A+B'])
+    expect(within(t).getAllByRole('columnheader').map(h => h.textContent)).toEqual(['Period', 'Rak4-RW', 'Limit 20 A', 'Rak17-RW', 'No limit set', 'A', 'B', 'A+B', 'A', 'B', 'A+B'])
     expect(within(t).getAllByRole('rowheader').map(h => h.textContent)).toEqual(['Highest shown', '3 Dec 2026In progress', '1 Dec 2026'])
     expect(line(t, '1 Dec 2026')).toEqual(['9.10', '9.50', '18.6093%', '—', '—', '17.00'])
     expect(line(t, /3 Dec 2026/)).toEqual(['10.00', '10.40', '20.40102%', '—', '—', '—'])
@@ -269,6 +269,25 @@ describe('current report (ADR-0022)', () => {
     await userEvent.click(screen.getByRole('tab', { name: 'Average' }))
     expect(fact('Racks at or over limit')).toHaveTextContent('0')
     vi.useRealTimers()
+  })
+  it('fills the panel on every site and scrolls only when the racks need more room', async () => {
+    renderAt('/monitoring/power?tab=energy', handlers)
+    await screen.findByRole('table', { name: 'Current report, TVI' })
+    await userEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+    // jsdom has no layout: the table keeps the full width of the panel, with a least width per rack.
+    expect(screen.getByRole('table', { name: 'Current report, DTP' })).toHaveStyle({ minWidth: `${145 + 3 * 48}px` })
+    expect(screen.getByRole('table', { name: 'Current report, TVI' })).toHaveStyle({ minWidth: `${145 + 6 * 48}px` })
+    expect(screen.getByRole('table', { name: 'Current report, DTP' }).style.width).toBe('')
+    expect(screen.getAllByRole('link', { name: 'Rak4-RW' })[0]).toHaveAttribute('href', '/infrastructure/racks/k4')
+  })
+  it('puts the limit above A+B and names the rack for every total', async () => {
+    renderAt('/monitoring/power?tab=energy', handlers)
+    const t = await screen.findByRole('table', { name: 'Current report, TVI' })
+    expect(within(t).getByRole('columnheader', { name: 'Rak4-RW' })).toHaveAttribute('colspan', '2')
+    expect(within(t).getByRole('columnheader', { name: 'Limit 20 A' })).toHaveAttribute('colspan', '1')
+    const total = within(within(t).getByRole('rowheader', { name: '1 Dec 2026' }).closest('tr')!).getAllByRole('cell')[2]!
+    expect(total).toHaveTextContent('18.60')
+    expect(total.getAttribute('headers')!.split(' ').map(id => document.getElementById(id)?.textContent)).toEqual(['1 Dec 2026', 'Rak4-RW', 'Limit 20 A', 'A+B'])
   })
   it('does not call racks without a limit safe, nor their unread neighbours read', async () => {
     renderAt('/monitoring/power?tab=energy', { ...handlers, '/api/v1/reports/current': { group: 'rack', period: 'day', from: '2026-12-01', to: '2026-12-03', rows: rows.map(r => ({ ...r, limit_a: null })) } })
