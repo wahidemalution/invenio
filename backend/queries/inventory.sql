@@ -260,7 +260,25 @@ WHERE (sqlc.arg(all_sites)::boolean OR d.site_id = ANY(sqlc.arg(site_ids)::uuid[
        OR d.hostname ILIKE '%' || sqlc.narg(search)::text || '%')
   AND (lower(d.name), d.id) > (sqlc.arg(after_key)::text, sqlc.arg(after_id)::uuid)
 ORDER BY lower(d.name), d.id
-LIMIT sqlc.arg(page_limit);
+LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(skip);
+
+-- The filters of ListDevices, without its position.
+-- name: CountDevices :one
+SELECT count(*)::int FROM devices d
+JOIN device_types t ON t.id = d.type_id
+LEFT JOIN rack_placements p ON p.device_id = d.id
+WHERE (sqlc.arg(all_sites)::boolean OR d.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
+  AND (sqlc.narg(site_id)::uuid IS NULL OR d.site_id = sqlc.narg(site_id)::uuid)
+  AND (sqlc.narg(category)::text IS NULL OR t.category = sqlc.narg(category)::text)
+  AND (sqlc.narg(lifecycle)::text IS NULL OR d.lifecycle = sqlc.narg(lifecycle)::text)
+  AND (sqlc.narg(rack_id)::uuid IS NULL OR p.rack_id = sqlc.narg(rack_id)::uuid)
+  AND (NOT sqlc.arg(unplaced_only)::boolean OR p.id IS NULL)
+  AND (sqlc.arg(include_archived)::boolean OR d.archived_at IS NULL)
+  AND (sqlc.narg(search)::text IS NULL
+       OR d.name ILIKE '%' || sqlc.narg(search)::text || '%'
+       OR d.asset_tag ILIKE '%' || sqlc.narg(search)::text || '%'
+       OR d.serial_number ILIKE '%' || sqlc.narg(search)::text || '%'
+       OR d.hostname ILIKE '%' || sqlc.narg(search)::text || '%');
 
 -- name: FindDeviceForImport :many
 -- Candidates by the identities an import row can carry. The caller decides

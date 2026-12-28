@@ -310,6 +310,20 @@ func TestDeviceCRUDValidationAndPagination(t *testing.T) {
 	if len(got) != 2 || got[0]["name"] != "page-03" || p2.body["next_cursor"] != nil {
 		t.Fatalf("page 2 %s", p2.raw)
 	}
+	if num(p1, "total") != 5 || num(p2, "total") != 5 {
+		t.Fatalf("total must count every match, not the page: %s %s", p1.raw, p2.raw)
+	}
+	n2 := admin.do("GET", "/devices?limit=3&q=page-&page=2", nil)
+	if got := items(t, n2); len(got) != 2 || got[0]["name"] != "page-03" || num(n2, "total") != 5 {
+		t.Fatalf("numbered page 2 %s", n2.raw)
+	}
+	if past := admin.do("GET", "/devices?limit=3&q=page-&page=9", nil); len(items(t, past)) != 0 || num(past, "total") != 5 {
+		t.Fatalf("page after the last %s", past.raw)
+	}
+	if one := admin.do("GET", "/devices?q=page-&category=switch", nil); num(one, "total") != 0 {
+		t.Fatalf("total ignores a filter %s", one.raw)
+	}
+	expect(t, admin.do("GET", "/devices?page=0", nil), 422, "validation_failed")
 	expect(t, admin.do("GET", "/devices?cursor=garbage", nil), 422, "validation_failed")
 	if n := len(items(t, admin.do("GET", "/devices?q=%25", nil))); n != 0 {
 		t.Fatalf("LIKE wildcards in q must be literal, got %d rows", n)

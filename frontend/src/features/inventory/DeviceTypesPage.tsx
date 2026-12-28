@@ -5,17 +5,18 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { EditorNotice, EditorPreview, EditorSection, PreviewCard, SplitEditor } from '@/components/editor/SplitEditor'
 import { changed } from '@/components/editor/changed'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Card } from '@/components/ui/card'
+import { TableBody, TableCell, TableRow } from '@/components/ui/table'
 import { SelectField, TextAreaField } from '@/components/form/Controls'
 import { Field, FormError } from '@/components/form/Field'
 import { Fact, Facts } from '@/components/layout/Facts'
-import { Section } from '@/components/layout/Section'
 import { errorText } from '@/features/auth/messages'
 import { categoryLabel } from './elevation'
 import { formatSpeed } from './cables'
 import { HardwareSchematic } from './previews'
 import { interfaceKinds, validateDeviceType, wholeNumber, type DeviceTypeFormValues, type FieldErrors } from './forms'
-import { NONE, QueryState, useDeviceTypes, usePermission } from './shared'
+import { countText, ListPage, ListTable, ListToolbar } from './ListPage'
+import { NONE, useDeviceTypes, usePermission } from './shared'
 
 const kindLabel: Record<string, string> = {
   rj45: 'RJ45', sfp: 'SFP', sfp_plus: 'SFP+', sfp28: 'SFP28', qsfp_plus: 'QSFP+', qsfp28: 'QSFP28', bmc: 'BMC', console: 'Console', other: 'Other'
@@ -157,34 +158,44 @@ export function DeviceTypesPage() {
   const perm = usePermission()
   const types = useDeviceTypes()
   const [dialog, setDialog] = useState<{ edit?: string } | null>(null)
+  const [search, setSearch] = useState('')
+  const [category, setCategory] = useState('')
+  const [manufacturer, setManufacturer] = useState('')
   const writable = perm.global('inventory.write')
-  const rows = types.data ?? []
-  return <>
+  const all = types.data ?? []
+  const text = search.trim().toLowerCase()
+  const rows = all.filter(t => (!category || t.category === category) && (!manufacturer || t.manufacturer_id === manufacturer) && (!text || `${t.manufacturer_name} ${t.model}`.toLowerCase().includes(text)))
+  const manufacturers = [...new Map(all.map(t => [t.manufacturer_id, t.manufacturer_name]))].map(([value, label]) => ({ value, label }))
+  const filtered = !!(text || category || manufacturer)
+  const clear = () => { setSearch(''); setCategory(''); setManufacturer('') }
+  const columns = [{ label: 'Model' }, { label: 'Manufacturer' }, { label: 'Category' }, { label: 'Height' }, { label: 'Depth' }, { label: 'Devices', className: 'cell-num' }, { label: 'Templates', className: 'cell-num' },
+    ...(writable ? [{ label: 'Actions', className: 'cell-action' }] : [])]
+  return <ListPage dialogOpen={dialog !== null}>
     <div className="page-header">
-      <div><h1>Device Types</h1><p><span>Manufacturer, model, rack unit height, depth, and interface templates.</span></p></div>
+      <div><h1>Device Types</h1><p>Manage hardware models and interface templates.</p></div>
       {writable && <Button onClick={() => setDialog({})}>Add device type</Button>}
     </div>
-    <Section title="All device types">
-      <QueryState query={types} what="device types" isEmpty={!rows.length} emptyText="No device types yet.">
-        <Table aria-label="Device types">
-          <TableHeader><TableRow>
-            <TableHead>Manufacturer</TableHead><TableHead>Model</TableHead><TableHead>Category</TableHead><TableHead>Height</TableHead><TableHead>Depth</TableHead>
-            <TableHead>Devices</TableHead><TableHead>Templates</TableHead>{writable && <TableHead className="cell-action">Actions</TableHead>}
-          </TableRow></TableHeader>
-          <TableBody>{rows.map(t => <TableRow key={t.id}>
-            <TableCell>{t.manufacturer_name}</TableCell>
-            <TableCell><strong>{t.model}</strong></TableCell>
-            <TableCell>{categoryLabel[t.category] ?? t.category}</TableCell>
-            <TableCell>{t.height_u === 0 ? '0U' : `${t.height_u} U`}</TableCell>
-            <TableCell>{t.depth === 'full' ? 'Full' : 'Half'}</TableCell>
-            <TableCell>{t.device_count}</TableCell>
-            <TableCell>{t.template_count}</TableCell>
-            {writable && <TableCell className="cell-action"><Button size="sm" variant="ghost" aria-label={`Edit type ${t.manufacturer_name} ${t.model}`} onClick={() => setDialog({ edit: t.id })}>Edit</Button></TableCell>}
-          </TableRow>)}</TableBody>
-        </Table>
-      </QueryState>
-    </Section>
+    <Card className="section">
+      <ListToolbar label="Search and filter device types" filtered={filtered} onClear={clear} count={types.isSuccess ? countText(rows.length, all.length, 'device type', 'device types') : ''}>
+        <Field label="Search manufacturer or model" placeholder="Search manufacturer or model" type="search" value={search} onChange={e => setSearch(e.target.value)} maxLength={100} />
+        <SelectField label="Category" value={category} onChange={e => setCategory(e.target.value)} placeholder="All categories" options={Object.entries(categoryLabel).map(([value, label]) => ({ value, label }))} />
+        <SelectField label="Manufacturer" value={manufacturer} onChange={e => setManufacturer(e.target.value)} placeholder="All manufacturers" options={manufacturers} />
+      </ListToolbar>
+      <ListTable label="Device types" what="device types" className="types-table" columns={columns} query={types} isEmpty={!rows.length} filtered={filtered} onClear={clear}
+        emptyText="No device types yet." noMatchText="No device types match your filters.">
+        <TableBody>{rows.map(t => <TableRow key={t.id}>
+          <TableCell className="wrap"><div className="identity"><strong>{t.model}</strong></div></TableCell>
+          <TableCell>{t.manufacturer_name}</TableCell>
+          <TableCell>{categoryLabel[t.category] ?? t.category}</TableCell>
+          <TableCell>{t.height_u} U</TableCell>
+          <TableCell>{t.depth === 'full' ? 'Full' : 'Half'}</TableCell>
+          <TableCell className="cell-num">{t.device_count}</TableCell>
+          <TableCell className="cell-num">{t.template_count}</TableCell>
+          {writable && <TableCell className="cell-action"><Button size="sm" variant="ghost" aria-label={`Edit type ${t.manufacturer_name} ${t.model}`} onClick={() => setDialog({ edit: t.id })}>Edit</Button></TableCell>}
+        </TableRow>)}</TableBody>
+      </ListTable>
+    </Card>
     {dialog && !dialog.edit && <TypeDialog onClose={() => setDialog(null)} />}
     {dialog?.edit && <EditLoader id={dialog.edit} onClose={() => setDialog(null)} />}
-  </>
+  </ListPage>
 }

@@ -36,7 +36,7 @@ function mockApi(permissions: ReturnType<typeof perms>, handlers: Record<string,
 }
 
 const at = '2026-12-11T03:00:00Z'
-const page = (items: unknown[], next_cursor: string | null = null) => ({ items, next_cursor })
+const page = (items: unknown[], next_cursor: string | null = null) => ({ items, next_cursor, total: items.length })
 const placed = { rack_id: 'r1', rack_code: 'A01', rack_name: 'Row A', room_code: 'R1', start_u: 5, height_u: 2, face: 'full' }
 const make = (over: Record<string, unknown> = {}) => ({
   id: 'd1', name: 'srv-01', hostname: null, site_id: 's1', site_code: 'DCI', type_id: 't1', asset_tag: null, serial_number: null, serial_verified: false,
@@ -71,15 +71,101 @@ describe('devices list', () => {
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={router} /></QueryClientProvider>)
     const table = await screen.findByRole('table', { name: 'Devices' })
     const headers = within(table).getAllByRole('columnheader').map(h => h.textContent)
-    expect(headers.slice(0, 2)).toEqual(['Name', 'Hostname'])
+    expect(headers.slice(0, 2)).toEqual(['Device', 'Hostname'])
     const rows = within(table).getAllByRole('row').slice(1)
     expect(within(rows[0]!).getAllByRole('cell')[1]).toHaveTextContent('vm-tvi-01.example.net')
     expect(within(rows[0]!).getByText('Active')).toBeInTheDocument()
-    expect(within(rows[1]!).getAllByRole('cell')[1]).toHaveTextContent(/^—$/)
+    expect(within(rows[1]!).getAllByRole('cell')[1]).toHaveTextContent('—No hostname')
     expect(within(rows[1]!).getByText('Threshold')).toBeInTheDocument()
     expect(screen.getByLabelText('Search devices')).toHaveAttribute('placeholder', expect.stringContaining('hostname'))
     const options = [...(screen.getByLabelText('Status') as HTMLSelectElement).options].map(o => o.value)
     expect(options).toEqual(['', 'planned', 'threshold', 'active', 'offline', 'decommissioned'])
+    expect(screen.getByText('Showing 1–2 of 2 devices')).toBeInTheDocument()
+  })
+  it('shows numbered pages of 20 and starts at page 1 again after a filter', async () => {
+    mockApi(operator, { '/api/v1/sites': sites, '/api/v1/device-types': page([]) })
+    const base = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), 'https://x.test')
+      if (url.pathname !== '/api/v1/devices') return base(input, init)
+      const total = url.searchParams.get('category') ? 21 : 45, size = Number(url.searchParams.get('limit')), n = Number(url.searchParams.get('page'))
+      const items = Array.from({ length: total }, (_, i) => make({ id: `d${i + 1}`, name: `srv-${i + 1}` })).slice((n - 1) * size, n * size)
+      return new Response(JSON.stringify({ items, next_cursor: null, total }), { status: 200 })
+    })
+    const router = createMemoryRouter(routes, { initialEntries: ['/infrastructure/devices'] })
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={router} /></QueryClientProvider>)
+    expect(await screen.findByText('Showing 1–20 of 45 devices')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Load more devices' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Page 3' }))
+    expect(await screen.findByText('Showing 41–45 of 45 devices')).toBeInTheDocument()
+    expect(router.state.location.search).toBe('?page=3')
+    expect(screen.getByText('srv-41')).toBeInTheDocument()
+    expect(within(screen.getByRole('table', { name: 'Devices' })).getAllByRole('row')).toHaveLength(6)
+    await userEvent.selectOptions(screen.getByLabelText('Category'), 'server')
+    expect(await screen.findByText('Showing 1–20 of 21 devices')).toBeInTheDocument()
+    expect(router.state.location.search).toBe('?category=server')
+  })
+  it('goes to the last page when the address names a page that no longer exists', async () => {
+    mockApi(operator, { '/api/v1/sites': sites, '/api/v1/device-types': page([]) })
+    const base = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), 'https://x.test')
+      if (url.pathname !== '/api/v1/devices') return base(input, init)
+      return new Response(JSON.stringify({ items: url.searchParams.get('page') === '2' ? [make({})] : [], next_cursor: null, total: 21 }), { status: 200 })
+    })
+    const router = createMemoryRouter(routes, { initialEntries: ['/infrastructure/devices?page=7'] })
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={router} /></QueryClientProvider>)
+    expect(await screen.findByText('Showing 21–21 of 21 devices')).toBeInTheDocument()
+    expect(router.state.location.search).toBe('?page=2')
+  })
+  it('shows loading, not an earlier empty result, while the next filter is asked', async () => {
+    mockApi(operator, { '/api/v1/devices': page([make({})]), '/api/v1/sites': sites, '/api/v1/device-types': page([]) })
+    const base = vi.mocked(fetch).getMockImplementation()!
+    let release = () => {}
+    let asked = 0
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.includes('/devices?') && url.includes('unplaced=true')) return new Response(JSON.stringify(page([])), { status: 200 })
+      if (url.includes('/devices?') && ++asked > 1) await new Promise<void>(r => { release = r })
+      return base(input, init)
+    })
+    const router = createMemoryRouter(routes, { initialEntries: ['/infrastructure/devices'] })
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={router} /></QueryClientProvider>)
+    await screen.findByText('Showing 1–1 of 1 device')
+    await userEvent.click(screen.getByLabelText('Not installed in a rack'))
+    await screen.findByText('No devices match your search or filters.')
+    expect(screen.getByText('0 devices')).toHaveAttribute('role', 'status')
+    await userEvent.selectOptions(screen.getByLabelText('Category'), 'server')
+    await userEvent.click(screen.getByLabelText('Not installed in a rack'))
+    expect(screen.queryByText(/^No devices/)).not.toBeInTheDocument()
+    expect(screen.getByText('Loading devices…')).toBeInTheDocument()
+    release()
+    expect(await screen.findByText('Showing 1–1 of 1 device')).toBeInTheDocument()
+  })
+  it('moves the focus to the search when the filters are cleared from the empty message', async () => {
+    mockApi(operator, { '/api/v1/devices': page([]), '/api/v1/sites': sites, '/api/v1/device-types': page([]) })
+    const router = createMemoryRouter(routes, { initialEntries: ['/infrastructure/devices'] })
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={router} /></QueryClientProvider>)
+    await screen.findByText('No devices yet.')
+    await userEvent.selectOptions(screen.getByLabelText('Category'), 'server')
+    await screen.findByText('No devices match your search or filters.')
+    await userEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[1]!)
+    expect(screen.getByLabelText('Search devices')).toHaveFocus()
+  })
+  it('clears every filter at once', async () => {
+    mockApi(operator, { '/api/v1/devices': page([]), '/api/v1/sites': sites, '/api/v1/device-types': page([]) })
+    const router = createMemoryRouter(routes, { initialEntries: ['/infrastructure/devices'] })
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={router} /></QueryClientProvider>)
+    expect(await screen.findByText('No devices yet.')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Search devices'), 'zzz')
+    await userEvent.selectOptions(screen.getByLabelText('Category'), 'server')
+    await userEvent.click(screen.getByLabelText('Show archived'))
+    expect(await screen.findByText('No devices match your search or filters.')).toBeInTheDocument()
+    await userEvent.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]!)
+    expect(screen.getByLabelText('Search devices')).toHaveValue('')
+    expect(screen.getByLabelText('Category')).toHaveValue('')
+    expect(screen.getByLabelText('Show archived')).not.toBeChecked()
+    expect(await screen.findByText('No devices yet.')).toBeInTheDocument()
   })
 })
 

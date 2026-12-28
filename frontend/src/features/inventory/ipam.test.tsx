@@ -66,13 +66,27 @@ describe('prefixes page', () => {
     mockApi(write, { ...data, '/api/v1/ipam/prefixes': page([
       pfx('a', '10.0.0.0/8', null, { child_count: 1 }), pfx('b', '10.1.0.0/16', 'a'), pfx('c', '10.2.0.0/16', null, { status: 'reserved' })]) })
     renderAt('/ipam/prefixes')
-    const table = await screen.findByRole('table', { name: 'Prefixes in VRF Global' })
+    const table = await screen.findByRole('rowgroup', { name: 'VRF: Global' })
     const depth = (text: string) => within(table).getByText(text).closest('.tree-cell')?.getAttribute('data-depth')
     expect(depth('10.0.0.0/8')).toBe('0')
     expect(depth('10.1.0.0/16')).toBe('1')
     expect(within(table).queryByRole('button', { name: 'Allocate an address from 10.0.0.0/8' })).not.toBeInTheDocument()
     expect(within(table).getByRole('button', { name: 'Allocate an address from 10.1.0.0/16' })).toBeInTheDocument()
     expect(within(table).queryByRole('button', { name: 'Allocate an address from 10.2.0.0/16' })).not.toBeInTheDocument()
+  })
+  it('keeps one header over all VRFs and puts edit and delete in a menu', async () => {
+    mockApi(write, { ...data, '/api/v1/ipam/prefixes': page([pfx('a', '10.0.0.0/24', null, { address_count: 36 }), pfx('b', '10.0.0.0/24', null, { vrf_id: 'v2', vrf_name: 'Lab' })]) })
+    renderAt('/ipam/prefixes')
+    const global = await screen.findByRole('rowgroup', { name: 'VRF: Global' })
+    expect(screen.getByRole('rowgroup', { name: 'VRF: Lab' })).toBeInTheDocument()
+    expect(screen.getAllByRole('columnheader', { name: 'Prefix' })).toHaveLength(1)
+    expect(screen.queryByRole('columnheader', { name: 'VRF' })).not.toBeInTheDocument()
+    expect(within(global).getByText('1 prefix')).toBeInTheDocument()
+    expect(within(global).getByText('36')).toBeInTheDocument()
+    await userEvent.click(within(global).getByRole('button', { name: 'Actions for 10.0.0.0/24' }))
+    expect(screen.getAllByRole('menuitem').map(i => i.textContent)).toEqual(['Edit', 'Delete'])
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    expect(await screen.findByRole('dialog', { name: /Delete prefix 10\.0\.0\.0\/24/ })).toBeInTheDocument()
   })
   it('loads utilization only for the row the user opens', async () => {
     mockApi(read, { ...data, '/api/v1/ipam/prefixes': page([pfx('a', '10.0.0.0/24', null)]),
@@ -86,12 +100,14 @@ describe('prefixes page', () => {
   it('hides every write control for a read-only user', async () => {
     mockApi(read, { ...data, '/api/v1/ipam/prefixes': page([pfx('a', '10.0.0.0/24', null)]) })
     renderAt('/ipam/prefixes')
-    await screen.findByRole('table', { name: 'Prefixes in VRF Global' })
-    for (const name of [/Add prefix/, /Edit prefix/, /Delete prefix/, /Allocate/]) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+    await screen.findByRole('rowgroup', { name: 'VRF: Global' })
+    for (const name of [/Add prefix/, /Actions for/, /Allocate/]) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
   })
   it('shows empty and error states', async () => {
     mockApi(read, { ...data, '/api/v1/ipam/prefixes': page([]) })
     renderAt('/ipam/prefixes')
+    expect(await screen.findByText('No prefixes yet.')).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('IP family'), '6')
     expect(await screen.findByText('No prefixes match your filters.')).toBeInTheDocument()
   })
   it('shows an error with retry', async () => {
@@ -173,8 +189,8 @@ describe('IP Networks (ADR-0014)', () => {
     mockApi(read, { ...data, '/api/v1/ipam/prefixes': page([pfx('a', '192.168.30.0/24', null, { role: 'ipmi' })]) })
     renderAt('/ipam/prefixes')
     expect(await screen.findByRole('heading', { level: 1, name: 'IP Networks' })).toBeInTheDocument()
-    const table = await screen.findByRole('table', { name: 'Prefixes in VRF Global' })
-    expect(within(table).getByRole('columnheader', { name: 'Type' })).toBeInTheDocument()
+    const table = await screen.findByRole('rowgroup', { name: 'VRF: Global' })
+    expect(screen.getByRole('columnheader', { name: 'Type' })).toBeInTheDocument()
     expect(within(table).getByText('IPMI')).toBeInTheDocument()
   })
   it('saves the network type chosen in the form', async () => {

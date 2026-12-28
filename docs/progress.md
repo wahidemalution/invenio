@@ -526,6 +526,14 @@ errors.
   An independent code review found 7 defects, all fixed.
   Results 2026-12-28: Vitest 448/448, no known vulnerabilities, browser suite 76/76 for the page itself. The rack header of the
   ampere tables (limit above A+B, name centred, full width) came after that run; it was clicked through on the demo at six sizes.
+- Infrastructure lists (2026-12-28, ADR-0024): Sites & Rooms, Racks, Devices, IP Networks and Device Types share one layout with a
+  filter row, a count and one table. Rooms open under their site, racks show an occupancy bar and current against the limit,
+  prefixes keep Edit and Delete in a menu. Font sizes are unchanged. Devices has numbered pages of 20: `GET /api/v1/devices` takes
+  `page` and returns `total`. Results 2026-12-28: Go unit tests pass, 218 Go integration tests, Vitest 464/464, no known
+  vulnerabilities, browser suite 76/76.
+- Demo data (2026-12-28): all 23 racks follow the layout of one of the owner's rack sheets (3 switches, 15 servers, patch panel and
+  cable management as reservations, one removed server), with invented names, labels, serials and addresses. One server per rack
+  has a mock BMC, so the ampere of a rack is that of one server.
 - Not done: an independent penetration test, and any test against a real BMC with this branch.
 
 ## Next

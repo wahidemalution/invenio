@@ -40,8 +40,6 @@ test.beforeAll(async ({ browser }) => {
 
 test.afterAll(async () => { await page.close() })
 
-const section = (p: Page, heading: string): Locator => p.locator('.section', { has: p.getByRole('heading', { level: 2, name: heading }) })
-
 /** Selects an option by visible text (string or pattern) through its value, since label matching is exact. */
 async function pick(select: Locator, text: string | RegExp) {
   const value = await select.locator('option', { hasText: text }).first().getAttribute('value')
@@ -84,15 +82,13 @@ test('create site, room, device type and rack', async () => {
   await siteDialog.getByLabel('Site name').fill(SITE_NAME)
   await siteDialog.getByRole('button', { name: 'Create site' }).click()
   await expect(siteDialog).toBeHidden()
-  const card = section(page, `${SITE} · ${SITE_NAME}`)
-  await expect(card).toBeVisible()
-
-  await card.getByRole('button', { name: 'Add room' }).click()
+  await page.getByRole('button', { name: `Add room to ${SITE}` }).click()
   const roomDialog = page.getByRole('dialog', { name: `Add room to ${SITE}` })
   await roomDialog.getByLabel('Room code').fill(ROOM)
   await roomDialog.getByLabel('Room name').fill('Ruang server utama')
   await roomDialog.getByRole('button', { name: 'Create room' }).click()
-  await expect(card.getByRole('table', { name: `Rooms at ${SITE}` }).getByText('Ruang server utama')).toBeVisible()
+  // The rooms of the site open by themselves once one is added.
+  await expect(page.getByRole('table', { name: `Rooms at ${SITE}` }).getByText('Ruang server utama')).toBeVisible()
 
   await page.goto('/infrastructure/device-types')
   await page.getByRole('button', { name: 'Add device type' }).click()
@@ -116,8 +112,10 @@ test('create site, room, device type and rack', async () => {
   await rackDialog.getByRole('button', { name: 'Create rack' }).click()
   await expect(rackDialog).toBeHidden()
   const row = page.getByRole('row', { name: new RegExp(RACK) })
-  await expect(row).toContainText('Used 0 U · Reserved 0 U · Free 12 U')
-  await expect(row).toContainText('—')
+  await expect(row).toContainText('0 U used / 12 U')
+  await expect(row).toContainText('12 U free')
+  await expect(row).toContainText('0 U reserved')
+  await expect(row).toContainText('No reading')
 })
 
 test('place a device and see it in the elevation', async () => {

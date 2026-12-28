@@ -666,12 +666,8 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
 .table-scroll { max-width: 100%; overflow-x: auto; }
 .issue-list { margin: 0; padding-left: 16px; display: grid; gap: 2px; }
 .import-summary { font-size: 13px; font-weight: 550; }
-.rack-usage-cell { display: grid; gap: 5px; min-width: 190px; }
-.rack-usage-cell .rack-meter { display: flex; }
 .rack-meter i.used { background: var(--muted-foreground); }
 .rack-meter i.reserved { background: var(--warning); }
-.usage-text { font-size: 12px; font-variant-numeric: tabular-nums; }
-.usage-text small { color: var(--muted-foreground); font-size: 11px; }
 .rack-side { display: grid; gap: 14px; min-width: 0; }
 /* Rack page: elevation beside the device list, one shared selection. */
 .rack-split { display: grid; grid-template-columns: minmax(280px, .9fr) minmax(0, 1.6fr); gap: 16px; align-items: start; }
@@ -789,7 +785,6 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
   .rack-tools { grid-template-columns: minmax(0, 1fr); }
   .rack-devices tbody tr { scroll-margin-bottom: 340px; }
   .tabs-line { max-width: 100%; overflow-x: auto; overflow-y: hidden; justify-content: flex-start; }
-  table[aria-label="Racks"] :is(th, td):nth-child(2), table[aria-label="Racks"] :is(th, td):nth-child(4) { display: none; }
 }
 
 /* W11: cables */
@@ -800,10 +795,6 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
 @media (max-width: 720px) { .end-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* M3: IPAM */
-.vrf-group + .vrf-group { margin-top: 6px; }
-.vrf-title { font-size: 12px; font-weight: 640; padding: 10px 15px 6px; color: var(--muted-foreground); }
-.tree-cell { display: block; }
-.util-cell { background: var(--muted); }
 .prefix-addresses { margin-top: 14px; }
 .prefix-addresses .section-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .prefix-addresses h4 { margin: 0; font-size: 13px; font-weight: 600; }
@@ -1024,4 +1015,66 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
   .rack-current thead tr > :first-child:not([colspan]) { background: var(--muted); padding-left: 15px; }
   .energy-table .table-tools { flex-wrap: wrap; }
   .energy-table .table-tools .field { flex: 1 1 40%; }
+}
+
+/* Infrastructure lists (ADR-0024): one panel with a filter row and one table. */
+.list-page .page-header { align-items: center; }
+.list-page .table-toolbar { margin: 0; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+.list-page .table-toolbar .field-check { flex: none; flex-wrap: nowrap; gap: 6px; padding-inline: 4px; }
+.list-page .table-toolbar .field-check label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; color: var(--muted-foreground); }
+/* Two switches beside the filters: narrower fields keep room for Clear filters, so the table does not move. */
+@media (min-width: 1400px) {
+  .list-page .table-toolbar:has(.field-check + .field-check) .field:not(.field-check) { flex-basis: 140px; }
+  .list-page .table-toolbar:has(.field-check + .field-check) .field:first-child { flex-basis: 255px; }
+  .list-page .table-toolbar:has(.field-check + .field-check) > button { padding-inline: 10px; }
+}
+.list-count { margin-left: auto; padding-left: 8px; font-size: 11.5px; color: var(--muted-foreground); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.list-page [data-slot="table"] { font-variant-numeric: tabular-nums; }
+.list-page [data-slot="table"][aria-busy="true"] > tbody { opacity: .55; }
+.list-page [data-slot="table-head"] { height: 38px; }
+.list-page [data-slot="table-cell"] { height: 56px; padding: 8px 12px; }
+.list-page [data-slot="table-head"] { padding-inline: 12px; }
+.list-page :is([data-slot="table-head"], [data-slot="table-cell"]):first-child { padding-left: 16px; }
+.list-page :is([data-slot="table-head"], [data-slot="table-cell"]):last-child { padding-right: 16px; }
+.list-page td.wrap { min-width: 0; }
+.identity { display: grid; gap: 2px; }
+.list-page :is(.identity, .row-link) strong { font-weight: 620; }
+.list-page :is(.identity, .occupancy, .current-cell) small { font-size: 11px; color: var(--muted-foreground); }
+.list-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.sites-table { min-width: 880px; }
+.racks-table { min-width: 760px; }
+.devices-table { min-width: 900px; }
+.prefixes-table { min-width: 780px; }
+.types-table { min-width: 700px; }
+.racks-table th:nth-child(3) { width: 38%; }
+.racks-table th:nth-child(4) { width: 9%; }
+.racks-table th:nth-child(5) { width: 23%; }
+.devices-table th:nth-child(2) { width: 24%; }
+.disclosure { display: flex; align-items: center; gap: 6px; margin-left: -6px; }
+:is(.disclosure, .address-cell) button svg { transition: rotate .12s; }
+:is(.disclosure, .address-cell) button[aria-expanded="true"] svg { rotate: 90deg; }
+.list-page .nested-row > [data-slot="table-cell"] { height: auto; padding: 10px 16px 12px 46px; background: var(--sidebar-bg); }
+.nested-box { border: 1px solid var(--border); border-radius: 6px; background: var(--card); overflow: hidden; }
+.nested-row [data-slot="table"] [data-slot="table-head"] { height: 34px; }
+.nested-row [data-slot="table"] [data-slot="table-cell"] { height: 42px; padding-block: 5px; }
+.list-page .group-row > th { font-size: 12px; background: var(--muted); color: var(--foreground); }
+.group-row small { margin-left: 10px; font-size: 11px; font-weight: 400; color: var(--muted-foreground); }
+.address-cell { display: grid; justify-items: start; }
+.address-cell button { height: 24px; padding: 0; gap: 2px; color: var(--muted-foreground); text-decoration: underline; text-underline-offset: 3px; }
+.address-cell button:hover { color: var(--foreground); }
+.occupancy { display: grid; gap: 4px; min-width: 200px; max-width: 430px; }
+.occupancy-line { display: flex; justify-content: space-between; gap: 10px; }
+.occupancy-bar { display: flex; gap: 1px; height: 7px; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--foreground) 11%, var(--card)); }
+.occupancy-bar .used { background: color-mix(in srgb, var(--foreground) 72%, var(--card)); }
+.occupancy-bar .reserved { background: var(--warning); }
+.racks-table [data-slot="table-cell"] { padding-block: 5px; }
+.current-cell { display: grid; gap: 0; }
+.current-cell strong { font-weight: 640; }
+@media (max-width: 720px) {
+  .list-page .page-header { align-items: flex-start; }
+  .list-page .table-toolbar { padding: 10px; }
+  .list-page .table-toolbar .field-check { min-height: 44px; }
+  .list-page .page-header button, .list-page td button { min-height: 44px; }
+  .list-page td button[data-size="icon-sm"] { min-width: 44px; }
+  .list-page .nested-row > [data-slot="table-cell"] { padding-left: 16px; }
 }

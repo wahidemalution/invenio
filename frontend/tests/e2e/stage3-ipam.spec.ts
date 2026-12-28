@@ -84,7 +84,7 @@ test('create a parent and a child prefix; the child is indented', async () => {
     await expect(dialog).toBeHidden()
   }
   await page.goto('/ipam/prefixes')
-  const table = page.getByRole('table', { name: `Prefixes in VRF ${VRF}` })
+  const table = page.getByRole('rowgroup', { name: `VRF: ${VRF}` })
   await expect(table.locator('.tree-cell[data-depth="0"]', { hasText: PARENT })).toBeVisible()
   await expect(table.locator('.tree-cell[data-depth="1"]', { hasText: CHILD })).toBeVisible()
   // The parent is not an allocation target; the active leaf is.
@@ -199,8 +199,9 @@ test('an address allocated to the interface shows on the device and in the addre
 // ADR-0014: a network has a type, and an IP is recorded against a device without an interface.
 test('an IPMI network lists the device that uses an address', async () => {
   await page.goto('/ipam/prefixes')
-  const table = page.getByRole('table', { name: `Prefixes in VRF ${VRF}` })
-  await table.getByRole('button', { name: `Edit prefix ${CHILD}` }).click()
+  const table = page.getByRole('rowgroup', { name: `VRF: ${VRF}` })
+  await table.getByRole('button', { name: `Actions for ${CHILD}` }).click()
+  await page.getByRole('menuitem', { name: 'Edit' }).click()
   const edit = page.getByRole('dialog', { name: `Edit prefix ${CHILD}` })
   await edit.getByLabel('Network type').selectOption('ipmi')
   await edit.getByRole('button', { name: 'Save changes' }).click()

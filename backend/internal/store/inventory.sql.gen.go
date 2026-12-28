@@ -82,6 +82,54 @@ func (q *Queries) BumpDeviceVersion(ctx context.Context, arg BumpDeviceVersionPa
 	return i, err
 }
 
+const countDevices = `-- name: CountDevices :one
+SELECT count(*)::int FROM devices d
+JOIN device_types t ON t.id = d.type_id
+LEFT JOIN rack_placements p ON p.device_id = d.id
+WHERE ($1::boolean OR d.site_id = ANY($2::uuid[]))
+  AND ($3::uuid IS NULL OR d.site_id = $3::uuid)
+  AND ($4::text IS NULL OR t.category = $4::text)
+  AND ($5::text IS NULL OR d.lifecycle = $5::text)
+  AND ($6::uuid IS NULL OR p.rack_id = $6::uuid)
+  AND (NOT $7::boolean OR p.id IS NULL)
+  AND ($8::boolean OR d.archived_at IS NULL)
+  AND ($9::text IS NULL
+       OR d.name ILIKE '%' || $9::text || '%'
+       OR d.asset_tag ILIKE '%' || $9::text || '%'
+       OR d.serial_number ILIKE '%' || $9::text || '%'
+       OR d.hostname ILIKE '%' || $9::text || '%')
+`
+
+type CountDevicesParams struct {
+	AllSites        bool        `json:"all_sites"`
+	SiteIds         []uuid.UUID `json:"site_ids"`
+	SiteID          *uuid.UUID  `json:"site_id"`
+	Category        *string     `json:"category"`
+	Lifecycle       *string     `json:"lifecycle"`
+	RackID          *uuid.UUID  `json:"rack_id"`
+	UnplacedOnly    bool        `json:"unplaced_only"`
+	IncludeArchived bool        `json:"include_archived"`
+	Search          *string     `json:"search"`
+}
+
+// The filters of ListDevices, without its position.
+func (q *Queries) CountDevices(ctx context.Context, arg CountDevicesParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countDevices,
+		arg.AllSites,
+		arg.SiteIds,
+		arg.SiteID,
+		arg.Category,
+		arg.Lifecycle,
+		arg.RackID,
+		arg.UnplacedOnly,
+		arg.IncludeArchived,
+		arg.Search,
+	)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createDevice = `-- name: CreateDevice :one
 
 INSERT INTO devices (name, asset_tag, serial_number, serial_verified, type_id, manufacturer_id, site_id,
@@ -1457,7 +1505,7 @@ WHERE ($1::boolean OR d.site_id = ANY($2::uuid[]))
        OR d.hostname ILIKE '%' || $9::text || '%')
   AND (lower(d.name), d.id) > ($10::text, $11::uuid)
 ORDER BY lower(d.name), d.id
-LIMIT $12
+LIMIT $13 OFFSET $12
 `
 
 type ListDevicesParams struct {
@@ -1472,6 +1520,7 @@ type ListDevicesParams struct {
 	Search          *string     `json:"search"`
 	AfterKey        string      `json:"after_key"`
 	AfterID         uuid.UUID   `json:"after_id"`
+	Skip            int32       `json:"skip"`
 	PageLimit       int32       `json:"page_limit"`
 }
 
@@ -1523,6 +1572,7 @@ func (q *Queries) ListDevices(ctx context.Context, arg ListDevicesParams) ([]Lis
 		arg.Search,
 		arg.AfterKey,
 		arg.AfterID,
+		arg.Skip,
 		arg.PageLimit,
 	)
 	if err != nil {

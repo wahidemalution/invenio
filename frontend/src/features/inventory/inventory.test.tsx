@@ -8,7 +8,7 @@ import { RackElevationSvg } from './RackElevationSvg'
 import { ImportDialog, issueText, PreviewTable } from './ImportDialog'
 import { MoveDialog } from './MoveDialog'
 import { archiveConfirmed } from './DeviceDetailPage'
-import { deviceLocation } from './DevicesPage'
+import { DeviceLocation } from './DevicesPage'
 import { RackUsage } from './RacksPage'
 
 const wrap = (ui: React.ReactNode) => {
@@ -59,13 +59,21 @@ describe('RackElevationSvg', () => {
 describe('rack usage and device location text', () => {
   it('prints exact used, reserved and free numbers', () => {
     render(<RackUsage rack={{ height_u: 42, used_u: 10, reserved_u: 4 }} />)
-    expect(screen.getByText(/Used 10 U · Reserved 4 U · Free 28 U/)).toBeInTheDocument()
+    expect(document.body).toHaveTextContent('10 U used / 42 U28 U free4 U reserved')
+    expect([...document.querySelectorAll<HTMLElement>('.occupancy-bar i')].map(i => i.className)).toEqual(['used', 'reserved'])
   })
-  it('shows rack and U range, the mounting note, or a dash', () => {
+  it('draws no bar when the counters do not fit the rack', () => {
+    render(<RackUsage rack={{ height_u: 42, used_u: 40, reserved_u: 4 }} />)
+    expect(document.body).toHaveTextContent('40 U used / 42 U')
+    expect(document.body).not.toHaveTextContent('free')
+    expect(document.querySelector('.occupancy-bar')).toBeNull()
+  })
+  it('shows rack and U range, the mounting note, or that it is not installed', () => {
     const base = { placement: null, mounting_note: null }
-    expect(deviceLocation(base)).toBe('—')
+    const deviceLocation = (d: React.ComponentProps<typeof DeviceLocation>['device']) => { const { container, unmount } = render(<DeviceLocation device={d} />); const t = container.textContent; unmount(); return t }
+    expect(deviceLocation(base)).toBe('Not installed')
     expect(deviceLocation({ ...base, mounting_note: 'Left PDU' })).toBe('Left PDU')
-    expect(deviceLocation({ mounting_note: null, placement: { rack_id: 'k', rack_code: 'A01', rack_name: 'x', room_code: 'R', start_u: 4, height_u: 2, face: 'full' } })).toBe('A01, U4 to U5')
+    expect(deviceLocation({ mounting_note: null, placement: { rack_id: 'k', rack_code: 'A01', rack_name: 'x', room_code: 'R', start_u: 4, height_u: 2, face: 'full' } })).toBe('A01U4 to U5')
   })
   it('requires the exact device name for archive confirmation', () => {
     expect(archiveConfirmed('srv-01', 'srv-01')).toBe(true)

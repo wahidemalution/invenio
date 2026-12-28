@@ -202,6 +202,11 @@ export const api = {
     limit: '50', cursor, site_id: f.site_id, category: f.category, lifecycle: f.lifecycle, q: f.q,
     unplaced: f.unplaced ? 'true' : undefined, include_archived: f.include_archived ? 'true' : undefined
   })),
+  /** One numbered page with the total. */
+  devicePage: (f: DeviceFilters, page: number, size: number) => getJSON<S['DevicePage']>('/api/v1/devices' + q({
+    limit: String(size), page: String(page), site_id: f.site_id, category: f.category, lifecycle: f.lifecycle, q: f.q,
+    unplaced: f.unplaced ? 'true' : undefined, include_archived: f.include_archived ? 'true' : undefined
+  })),
   device: (id: string) => getJSON<Device>(`/api/v1/devices/${enc(id)}`),
   createDevice: (body: S['CreateDeviceRequest']) => post<Device>('/api/v1/devices', body),
   updateDevice: (id: string, body: S['UpdateDeviceRequest']) => patch<Device>(`/api/v1/devices/${enc(id)}`, body),

@@ -2617,6 +2617,8 @@ export interface components {
         DevicePage: {
             items: components["schemas"]["Device"][];
             next_cursor: string | null;
+            /** @description Rows that match every filter. */
+            total: number;
         };
         ArchiveDeviceRequest: {
             row_version: number;
@@ -5084,6 +5086,8 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: components["parameters"]["Limit"];
+                /** @description Numbered page of `limit` rows, instead of a cursor. A page after the last one is empty. */
+                page?: number;
                 /** @description Opaque value from `next_cursor` of the previous page. */
                 cursor?: components["parameters"]["Cursor"];
                 site_id?: string;

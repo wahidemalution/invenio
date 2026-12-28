@@ -672,6 +672,7 @@ paths:
       summary: Devices in scope, ordered by name
       parameters:
         - $ref: '#/components/parameters/Limit'
+        - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 100000, default: 1 }, description: 'Numbered page of `limit` rows, instead of a cursor. A page after the last one is empty.' }
         - $ref: '#/components/parameters/Cursor'
         - { name: site_id, in: query, schema: { type: string, format: uuid } }
         - { name: rack_id, in: query, schema: { type: string, format: uuid } }
@@ -2908,10 +2909,11 @@ components:
         next_cursor: { type: [string, 'null'] }
     DevicePage:
       type: object
-      required: [items, next_cursor]
+      required: [items, next_cursor, total]
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/Device' } }
         next_cursor: { type: [string, 'null'] }
+        total: { type: integer, description: Rows that match every filter. }
     ArchiveDeviceRequest:
       type: object
       additionalProperties: false

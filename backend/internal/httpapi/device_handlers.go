@@ -132,15 +132,29 @@ func (a *api) listDevices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit := pageLimit(r)
-	rows, err := a.d.Auth.Queries().ListDevices(r.Context(), store.ListDevicesParams{AllSites: sc.All, SiteIds: nonNil(sc.Sites),
-		SiteID: siteID, Category: ptrIf(category), Lifecycle: ptrIf(lifecycle), RackID: rackID,
-		UnplacedOnly: qs.Get("unplaced") == "true", IncludeArchived: qs.Get("include_archived") == "true",
-		Search: ptrIf(escapeLike(search)), AfterKey: key, AfterID: after, PageLimit: limit + 1})
+	number, ok := pageNumber(w, r)
+	if !ok {
+		return
+	}
+	q := a.d.Auth.Queries()
+	f := store.CountDevicesParams{AllSites: sc.All, SiteIds: nonNil(sc.Sites), SiteID: siteID, Category: ptrIf(category), Lifecycle: ptrIf(lifecycle),
+		RackID: rackID, UnplacedOnly: qs.Get("unplaced") == "true", IncludeArchived: qs.Get("include_archived") == "true", Search: ptrIf(escapeLike(search))}
+	rows, err := q.ListDevices(r.Context(), store.ListDevicesParams{AllSites: f.AllSites, SiteIds: f.SiteIds, SiteID: f.SiteID, Category: f.Category,
+		Lifecycle: f.Lifecycle, RackID: f.RackID, UnplacedOnly: f.UnplacedOnly, IncludeArchived: f.IncludeArchived, Search: f.Search,
+		AfterKey: key, AfterID: after, PageLimit: limit + 1, Skip: (number - 1) * limit})
 	if err != nil {
 		a.internal(w, r, err)
 		return
 	}
-	out := page[deviceDTO]{Items: []deviceDTO{}}
+	total, err := q.CountDevices(r.Context(), f)
+	if err != nil {
+		a.internal(w, r, err)
+		return
+	}
+	out := struct {
+		page[deviceDTO]
+		Total int32 `json:"total"`
+	}{page[deviceDTO]{Items: []deviceDTO{}}, total}
 	for i, m := range rows {
 		if int32(i) == limit {
 			c := encodeCursor(rows[i-1].SortKey, rows[i-1].ID)

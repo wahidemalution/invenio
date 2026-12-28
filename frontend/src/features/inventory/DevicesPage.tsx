@@ -1,92 +1,95 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { api, type Device, type DeviceFilters } from '@/api/client'
+import { Pager } from '@/components/layout/Pager'
+import { useListParams, useSearchText } from '@/lib/listParams'
 import { Button } from '@/components/ui/button'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Card } from '@/components/ui/card'
+import { TableBody, TableCell, TableRow } from '@/components/ui/table'
 import { CheckField, SelectField } from '@/components/form/Controls'
 import { Field } from '@/components/form/Field'
-import { Section } from '@/components/layout/Section'
 import { Status } from '@/components/status/Status'
-import { errorText } from '@/features/auth/messages'
 import { categoryLabel, lifecycleLabel, unitRange } from './elevation'
 import { DeviceDialog } from './DeviceDialog'
 import { ImportDialog } from './ImportDialog'
-import { LifecycleStatus, orNone, useSites, usePermission } from './shared'
+import { ListPage, ListTable, ListToolbar } from './ListPage'
+import { LifecycleStatus, NONE, useSites, usePermission } from './shared'
 
-/** Rack and U range, the mounting note for 0U devices, or the missing-data marker. */
-export function deviceLocation(d: Pick<Device, 'placement' | 'mounting_note'>): string {
-  if (d.placement) return `${d.placement.rack_code}, ${unitRange(d.placement.start_u, d.placement.height_u)}`
-  return orNone(d.mounting_note)
+/** Rack and U range on two lines, the mounting note of a device beside the rack, or that it is not installed. */
+export function DeviceLocation({ device: d }: { device: Pick<Device, 'placement' | 'mounting_note'> }) {
+  if (d.placement) return <div className="identity"><strong>{d.placement.rack_code}</strong><small>{unitRange(d.placement.start_u, d.placement.height_u)}</small></div>
+  return d.mounting_note ? <>{d.mounting_note}</> : <span className="muted">Not installed</span>
 }
+
+const PAGE_SIZE = 20
+const columns = ['Device', 'Hostname', 'Asset tag', 'Type', 'Site', 'Location', 'Status'].map(label => ({ label }))
 
 export function DevicesPage() {
   const perm = usePermission()
   const sites = useSites()
-  const [search, setSearch] = useState('')
-  const [q, setQ] = useState('')
-  const [f, setF] = useState<Omit<DeviceFilters, 'q'>>({})
+  const { get, page, set, goTo } = useListParams()
+  const [search, setSearch] = useSearchText(get('q'), v => set({ q: v }))
   const [creating, setCreating] = useState(false)
   const [importing, setImporting] = useState(false)
-  useEffect(() => { const t = setTimeout(() => setQ(search.trim()), 300); return () => clearTimeout(t) }, [search])
-  const filters: DeviceFilters = { ...f, q: q || undefined }
-  const devices = useInfiniteQuery({
-    queryKey: ['devices', filters],
-    queryFn: ({ pageParam }) => api.devices(filters, pageParam),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: last => last.next_cursor ?? undefined
-  })
-  const rows = devices.data?.pages.flatMap(p => p.items) ?? []
+  const top = useRef<HTMLDivElement>(null)
+  const filters: DeviceFilters = { q: get('q') || undefined, site_id: get('site') || undefined, category: get('category') || undefined, lifecycle: get('status') || undefined,
+    unplaced: get('unplaced') === '1' || undefined, include_archived: get('archived') === '1' || undefined }
+  const devices = useQuery({ queryKey: ['devices', 'page', filters, page], queryFn: async () => ({ ...await api.devicePage(filters, page, PAGE_SIZE), page }), placeholderData: keepPreviousData })
+  const list = devices.data
+  const rows = list?.items ?? []
+  const total = list?.total ?? 0
+  const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  // The last row of the last page was removed, or the address is old.
+  const beyond = !!list && !devices.isPlaceholderData && page > lastPage
+  useEffect(() => { if (beyond) goTo(lastPage, true) }, [beyond, lastPage, goTo])
   const writable = perm.can('inventory.write')
+  const filtered = !!search.trim() || Object.values(filters).some(Boolean)
+  const clear = () => { setSearch(''); set({ q: '', site: '', category: '', status: '', unplaced: '', archived: '' }) }
 
-  let body
-  if (devices.isPending) body = <p className="empty" role="status">Loading devices…</p>
-  else if (devices.isError) body = <div className="empty" role="alert">{errorText(devices.error)} <Button variant="link" onClick={() => void devices.refetch()}>Try again</Button></div>
-  else if (!rows.length) body = <p className="empty">No devices match your search or filters.</p>
-  else body = <>
-    <Table aria-label="Devices">
-      <TableHeader><TableRow>
-        <TableHead>Name</TableHead><TableHead>Hostname</TableHead><TableHead>Asset tag</TableHead><TableHead>Type</TableHead><TableHead>Site</TableHead><TableHead>Location</TableHead><TableHead>Status</TableHead>
-      </TableRow></TableHeader>
-      <TableBody>{rows.map(d => <TableRow key={d.id}>
-        <TableCell><Link className="row-link" to={`/infrastructure/devices/${d.id}`}><strong>{d.name}</strong><small>{categoryLabel[d.category] ?? d.category}</small></Link></TableCell>
-        <TableCell className="mono">{orNone(d.hostname)}</TableCell>
-        <TableCell className="mono">{orNone(d.asset_tag)}</TableCell>
-        <TableCell>{d.manufacturer_name} {d.type_model}</TableCell>
-        <TableCell>{d.site_code}</TableCell>
-        <TableCell>{deviceLocation(d)}</TableCell>
-        <TableCell>{d.archived_at ? <Status tone="unknown">Archived</Status> : <LifecycleStatus value={d.lifecycle} />}</TableCell>
-      </TableRow>)}</TableBody>
-    </Table>
-    {devices.hasNextPage && <div className="load-more"><Button variant="outline" onClick={() => void devices.fetchNextPage()} disabled={devices.isFetchingNextPage}>
-      {devices.isFetchingNextPage ? 'Loading…' : 'Load more devices'}</Button></div>}
-  </>
-
-  return <>
+  return <ListPage dialogOpen={creating || importing}>
     <div className="page-header">
-      <div><h1>Devices</h1><p><span>Inventory of servers, switches, PDUs, and storage with their physical locations.</span></p></div>
+      <div><h1>Devices</h1><p>Track physical devices and their locations.</p></div>
       {writable && <div className="form-actions">
         <Button variant="outline" onClick={() => setImporting(true)}>Import CSV</Button>
         <Button onClick={() => setCreating(true)}>Add device</Button>
       </div>}
     </div>
-    <Section title="All devices">
-      <form className="filter-bar" role="search" aria-label="Search and filter devices" onSubmit={e => e.preventDefault()}>
-        <Field label="Search devices" placeholder="Name, hostname, asset tag, or serial number" type="search" value={search} onChange={e => setSearch(e.target.value)} maxLength={100} />
-        <SelectField label="Site" value={f.site_id ?? ''} onChange={e => setF({ ...f, site_id: e.target.value || undefined })} placeholder="All sites"
+    <div ref={top} className="scroll-anchor"><Card className="section">
+      <ListToolbar label="Search and filter devices" filtered={filtered} onClear={clear}>
+        <Field label="Search devices" placeholder="Name, hostname, tag, serial" type="search" value={search} onChange={e => setSearch(e.target.value)} maxLength={100} />
+        <SelectField label="Site" value={get('site')} onChange={e => set({ site: e.target.value })} placeholder="All sites"
           options={(sites.data ?? []).map(s => ({ value: s.id, label: s.code }))} />
-        <SelectField label="Category" value={f.category ?? ''} onChange={e => setF({ ...f, category: e.target.value || undefined })} placeholder="All categories"
+        <SelectField label="Category" value={get('category')} onChange={e => set({ category: e.target.value })} placeholder="All categories"
           options={Object.entries(categoryLabel).map(([value, label]) => ({ value, label }))} />
-        <SelectField label="Status" value={f.lifecycle ?? ''} onChange={e => setF({ ...f, lifecycle: e.target.value || undefined })} placeholder="All statuses"
+        <SelectField label="Status" value={get('status')} onChange={e => set({ status: e.target.value })} placeholder="All statuses"
           options={Object.entries(lifecycleLabel).map(([value, label]) => ({ value, label }))} />
-        <div className="filter-toggles">
-          <CheckField label="Not installed in a rack" checked={!!f.unplaced} onChange={e => setF({ ...f, unplaced: e.target.checked })} />
-          <CheckField label="Show archived" checked={!!f.include_archived} onChange={e => setF({ ...f, include_archived: e.target.checked })} />
-        </div>
-      </form>
-      {body}
-    </Section>
+        <CheckField label="Not installed in a rack" checked={!!filters.unplaced} onChange={e => set({ unplaced: e.target.checked ? '1' : '' })} />
+        <CheckField label="Show archived" checked={!!filters.include_archived} onChange={e => set({ archived: e.target.checked ? '1' : '' })} />
+      </ListToolbar>
+      <ListTable label="Devices" what="devices" className="devices-table" columns={columns} query={devices} busy={devices.isPlaceholderData || beyond} isEmpty={!rows.length} filtered={filtered} onClear={clear}
+        emptyText="No devices yet." noMatchText="No devices match your search or filters.">
+        <TableBody>{rows.map(d => <TableRow key={d.id}>
+          <TableCell className="wrap"><Link className="row-link" to={`/infrastructure/devices/${d.id}`}><strong>{d.name}</strong><small>{categoryLabel[d.category] ?? d.category}</small></Link></TableCell>
+          <TableCell className="mono wrap">{d.hostname || <Missing what="No hostname" />}</TableCell>
+          <TableCell className="mono">{d.asset_tag || <Missing what="No asset tag" />}</TableCell>
+          <TableCell className="wrap">{d.manufacturer_name} {d.type_model}</TableCell>
+          <TableCell>{d.site_code}</TableCell>
+          <TableCell><DeviceLocation device={d} /></TableCell>
+          <TableCell>{d.archived_at ? <Status tone="unknown">Archived</Status> : <LifecycleStatus value={d.lifecycle} />}</TableCell>
+        </TableRow>)}</TableBody>
+      </ListTable>
+      {/* The pager says nothing about an empty result, so it is announced here. */}
+      <p className="sr-only" role="status">{devices.isSuccess && !devices.isPlaceholderData && total === 0 ? '0 devices' : ''}</p>
+      {!devices.isError && <Pager label="Pages of devices" noun={['device', 'devices']} page={Math.min(list?.page ?? 1, lastPage)} size={PAGE_SIZE} total={total}
+        onPage={n => { goTo(n); if ((top.current?.getBoundingClientRect().top ?? 0) < 0) top.current?.scrollIntoView?.({ block: 'start' }) }} />}
+    </Card></div>
     {creating && <DeviceDialog onClose={() => setCreating(false)} />}
     {importing && <ImportDialog onClose={() => setImporting(false)} />}
-  </>
+  </ListPage>
+}
+
+/** The missing-data marker, read out as words. */
+function Missing({ what }: { what: string }) {
+  return <span className="muted" title={what}><span aria-hidden="true">{NONE}</span><span className="sr-only">{what}</span></span>
 }
