@@ -123,6 +123,22 @@ async function send<T>(method: string, path: string, init?: { body?: unknown; ra
   throw new ApiError(res.status, err?.code ?? 'http_error', err?.message ?? `Request failed (HTTP ${res.status}).`, err?.request_id, field, err?.details)
 }
 
+/** A generated file with the name the server gave it. */
+export async function getFile(path: string): Promise<{ blob: Blob; name: string }> {
+  let res: Response
+  try {
+    res = await fetch(path, { credentials: 'same-origin' })
+  } catch {
+    throw new ApiError(0, 'network_error', 'Unable to reach the server.')
+  }
+  if (!res.ok) {
+    const err = (await res.json().catch(() => null) as ErrorBody | null)?.error
+    throw new ApiError(res.status, err?.code ?? 'http_error', err?.message ?? `Request failed (HTTP ${res.status}).`, err?.request_id)
+  }
+  const name = /filename="?([^";]+)"?/.exec(res.headers.get('Content-Disposition') ?? '')?.[1]
+  return { blob: await res.blob(), name: name ?? 'report.xlsx' }
+}
+
 export function getJSON<T>(path: string, init?: { signal?: AbortSignal; allowStatus?: number[] }): Promise<T> {
   return send<T>('GET', path, init)
 }

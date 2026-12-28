@@ -1,22 +1,21 @@
-import { useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { api, type PowerGroup } from '@/api/client'
+import { api } from '@/api/client'
 import { Section } from '@/components/layout/Section'
 import { QueryState } from '@/features/inventory/shared'
 import { formatTime, useDisplayTimezone } from '@/lib/time'
-import { LimitNote } from './LimitNote'
 import { MetricChart } from './MetricChart'
-import { ampsCoverage, ampsText, coverageText, ranges, summarize, wattsText, type MetricRange } from './power'
+import { ampsFixed, ranges, summarize, wattsText, type MetricRange } from './power'
+import { Segmented } from './Segmented'
 
-type Load = 'current' | 'power'
+export type Load = 'current' | 'power'
+const loads = [{ value: 'current', label: 'Current (A)' }, { value: 'power', label: 'Power (W)' }] as const
 
-/** Ampere or watts of the chosen racks over time, in the style of the energy report (ADR-0021). */
-export function LoadChart({ siteId, rackId, range, group, limit, scope }: {
-  siteId?: string; rackId?: string; range: MetricRange; group: PowerGroup; limit?: number | null; scope: string
+/** Ampere or watts of the chosen racks over time, with the average and the highest beside it (ADR-0023). */
+export function LoadChart({ siteId, rackId, range, scope, load, onLoad }: {
+  siteId?: string; rackId?: string; range: MetricRange; scope: string; load: Load; onLoad: (load: Load) => void
 }) {
   const tz = useDisplayTimezone()
-  const [load, setLoad] = useState<Load>('current')
-  const text = load === 'current' ? ampsText : wattsText
+  const text = load === 'current' ? ampsFixed : wattsText
   const where = `${load}/${rackId ?? siteId ?? ''}`
   const q = useQuery({
     queryKey: ['load-history', where, range],
@@ -38,29 +37,23 @@ export function LoadChart({ siteId, rackId, range, group, limit, scope }: {
   const sum = summarize(buckets.map(b => ({ ...b, count: 1 })))
   const top = sum && buckets.find(b => b.max === sum.max)
   const name = load === 'current' ? 'Current' : 'Power'
-  return <Section className="energy-usage" title={`Load of ${scope}`} detail={`Last ${ranges.find(r => r.value === range)?.label ?? ''}`} aside={<div className="energy-metrics" role="group" aria-label="Chart shows">
-    {([['current', 'Current (A+B)', ampsText(group.amps)], ['power', 'Power', wattsText(group.watts)]] as const).map(([key, label, value]) =>
-      <button key={key} type="button" className="energy-metric" aria-pressed={load === key} onClick={() => setLoad(key)}><span>{label}</span>{' '}<strong>{value}</strong></button>)}
-  </div>}>
-    <div className="section-body">
-      <dl className="metric-summary energy-summary load-summary">
-        {load === 'current' && <>
-          <div><dt>PSU A</dt><dd>{ampsText(group.amps_a)}</dd></div>
-          <div><dt>PSU B</dt><dd>{ampsText(group.amps_b)}</dd></div>
-          {limit !== undefined && <div><dt>Limit</dt><dd><LimitNote amps={group.amps} limit={limit} /></dd></div>}
-        </>}
-        <div><dt>Average</dt><dd>{text(sum?.avg)}</dd></div>
-        <div><dt>Highest</dt><dd>{text(sum?.max)}{top && <small className="block muted">{formatTime(top.start, tz)}</small>}</dd></div>
-      </dl>
-      <QueryState query={q} what="load history" isEmpty={buckets.length === 0} emptyText={`No ${name.toLowerCase()} readings in this range.`}>
-        {q.data && <div className={q.isPlaceholderData ? 'metric-stale' : undefined}>
-          <MetricChart data={q.data} label={name} unit={load === 'current' ? 'A' : 'W'} timeZone={tz} height={260} partial={b => b.count < most}
+  const zone = new Intl.DateTimeFormat('en-GB', { timeZone: tz, timeZoneName: 'short' }).formatToParts(new Date()).find(p => p.type === 'timeZoneName')?.value ?? tz
+  return <Section className="load-history" title={`${name} history`} detail={`${scope} · Last ${ranges.find(r => r.value === range)?.label ?? ''} · ${zone}`}
+    aside={<Segmented bare label="Chart shows" value={load} options={loads} onChange={onLoad} />}>
+    <QueryState query={q} what="load history" isEmpty={buckets.length === 0} emptyText={`No ${name.toLowerCase()} readings in this range.`}>
+      {q.data && <div className={`load-body${q.isPlaceholderData ? ' metric-stale' : ''}`} aria-busy={q.isPlaceholderData}>
+        <div className="load-plot">
+          <MetricChart data={q.data} label={name} unit={load === 'current' ? 'A' : 'W'} timeZone={tz} height={200} axisUnit partial={b => b.count < most}
             facts={b => [[name, text(b.avg)], ['Servers reporting', String(b.count)]]}
             describe={b => `${text(b.avg)} (${b.count} ${b.count === 1 ? 'server' : 'servers'} reporting)`} />
-          {partial && <p className="field-hint">Dashed line: fewer servers reported than at the busiest point ({most} {most === 1 ? 'server' : 'servers'}), so the total is lower.</p>}
-        </div>}
-      </QueryState>
-      <p className="field-hint">{load === 'current' ? ampsCoverage(group) : coverageText(group)}</p>
-    </div>
+          <p className="field-hint">A gap means no readings at that time.{partial && ` Dashed line: fewer servers reported than at the busiest point (${most} ${most === 1 ? 'server' : 'servers'}), so the total is lower.`}</p>
+        </div>
+        <div className="load-aside">
+          <dl><div><dt>Average</dt><dd>{text(sum?.avg)}</dd></div>
+            <div><dt>Highest</dt><dd>{text(sum?.max)}</dd>{top && <dd className="load-when">{formatTime(top.start, tz)}</dd>}</div></dl>
+          {buckets.length === 1 && <p className="load-note"><strong>Limited history: 1 sample</strong>A trend needs more readings.</p>}
+        </div>
+      </div>}
+    </QueryState>
   </Section>
 }

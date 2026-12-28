@@ -13,10 +13,11 @@ import { energyText, ranges, seriesId, seriesLabel, summarize, type MetricRange 
 
 const step: Record<string, string> = { '5m': 'per 5 minutes', '1h': 'per hour' }
 
-/** Power, current, temperature and fan history of one device. `prefer` is the reading shown first when the device reports it. */
-export function MetricHistory({ deviceId, title = 'Power and temperature history', prefer = 'power_consumed_w' }: { deviceId: string; title?: string; prefer?: SeriesInfo['key'] }) {
+/** Power, current, temperature and fan history of one device. `prefer` is the reading shown first when the device reports it; with `range` the page chooses the time. */
+export function MetricHistory({ deviceId, title = 'Power and temperature history', prefer = 'power_consumed_w', range: given }: { deviceId: string; title?: string; prefer?: SeriesInfo['key']; range?: MetricRange }) {
   const tz = useDisplayTimezone()
-  const [range, setRange] = useState<MetricRange>('24h')
+  const [own, setRange] = useState<MetricRange>('24h')
+  const range = given ?? own
   const [chosen, setChosen] = useState('')
   const list = useQuery({ queryKey: ['metrics', deviceId, 'series'], queryFn: () => api.deviceMetrics(deviceId, {}), refetchInterval: 60_000 })
   const options = list.data?.series ?? []
@@ -35,9 +36,9 @@ export function MetricHistory({ deviceId, title = 'Power and temperature history
     <div className="section-body">
       <QueryState query={list} what="reading list" isEmpty={options.length === 0} emptyText="No reading history for this device yet.">
         <div className="metric-controls">
-          <Tabs value={range} onValueChange={v => setRange(v as MetricRange)}>
+          {!given && <Tabs value={range} onValueChange={v => setRange(v as MetricRange)}>
             <TabsList aria-label="Chart range">{ranges.map(r => <TabsTrigger key={r.value} value={r.value} aria-label={r.label} title={r.label}>{r.short}</TabsTrigger>)}</TabsList>
-          </Tabs>
+          </Tabs>}
           <SelectField label="Reading" value={sel ? seriesId(sel) : ''} onChange={e => setChosen(e.target.value)}
             options={options.map(s => ({ value: seriesId(s), label: seriesLabel(s) }))} />
         </div>

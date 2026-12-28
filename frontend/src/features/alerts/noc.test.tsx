@@ -200,9 +200,9 @@ describe('power page', () => {
     renderAt('/monitoring/power')
     const row = within(await screen.findByRole('table', { name: 'Current by rack' })).getAllByRole('row')[1]!
     expect(row).toHaveTextContent('—')
-    expect(row).toHaveTextContent('0 of 2')
-    expect(row).not.toHaveTextContent('0 A')
-    expect(screen.getByText('No servers report current')).toBeInTheDocument()
+    expect(row).toHaveTextContent('0 / 2')
+    expect(row).not.toHaveTextContent(/0(\.00)? A/)
+    expect(screen.getByText('No server reports current')).toBeInTheDocument()
   })
 
   it('draws a chart with a break at the gap, an energy estimate and a data table', async () => {
@@ -212,7 +212,7 @@ describe('power page', () => {
     await userEvent.selectOptions(screen.getByLabelText('Device'), 'd1')
     expect(await screen.findByText('Estimated energy: 0.2 kWh over 50% of the time')).toBeInTheDocument()
     expect(container.querySelectorAll('[data-segment]')).toHaveLength(2)
-    await userEvent.click(within(screen.getByRole('tablist', { name: 'Chart range' })).getByRole('tab', { name: '7 days' }))
+    await userEvent.click(within(screen.getByRole('tablist', { name: 'History range' })).getByRole('tab', { name: '7 days' }))
     await waitFor(() => expect(calls.some(c => c.url.includes('range=7d') && c.url.includes('key=power_consumed_w'))).toBe(true))
     await userEvent.selectOptions(screen.getByLabelText('Reading'), 'temperature_c/Inlet Temp')
     await waitFor(() => expect(calls.some(c => c.url.includes('scope=Inlet+Temp'))).toBe(true))

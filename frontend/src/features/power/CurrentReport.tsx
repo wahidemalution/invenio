@@ -1,96 +1,93 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Download } from 'lucide-react'
+import { Link } from 'react-router'
 import { api, type CurrentFilters, type CurrentReport as Report, type CurrentRow } from '@/api/client'
-import { Field } from '@/components/form/Field'
-import { SelectField } from '@/components/form/Controls'
 import { Section } from '@/components/layout/Section'
-import { Button } from '@/components/ui/button'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { fetchAll, QueryState, usePermission, useSites } from '@/features/inventory/shared'
-import { useListParams } from '@/lib/listParams'
+import { Status } from '@/components/status/Status'
+import { TableCell, TableHead, TableRow } from '@/components/ui/table'
+import { QueryState } from '@/features/inventory/shared'
 import { formatTime, useDisplayTimezone } from '@/lib/time'
 import { dayText, periods, periodText } from './energy'
-import { ampsText, limitTone } from './power'
+import { LimitCell } from './LimitCell'
+import { ampsFixed, ampsText, limitPercent, loadShare, loadStatus, loadStatuses } from './power'
+import { natural, racksIn, type ReportFilters, type Value } from './reportFilters'
 import { ReportMatrix, type MatrixColumn, type MatrixRow } from './ReportMatrix'
+import { RowsTable, type Sorts } from './RowsTable'
+import { SiteReports, type SiteReport } from './SiteReports'
 
-type Value = 'highest' | 'average'
 const PARTS = ['A', 'B', 'A+B']
 const amps = new Intl.NumberFormat('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const natural = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true })
+const number = (v: number | null) => v === null ? '—' : amps.format(v)
 
-/** Recorded ampere as a sheet: dates down, racks across with A, B and A+B, coloured by the limit (ADR-0022). */
-export function CurrentReport() {
-  const perm = usePermission()
-  const inventory = perm.can('inventory.read')
-  const sites = useSites()
-  const { get, set } = useListParams()
-  const day = (key: string) => /^\d{4}-\d\d-\d\d$/.test(get(key)) ? get(key) : ''
-  const period = periods.find(p => p.value === get('period'))?.value ?? 'day'
-  const value: Value = get('value') === 'average' ? 'average' : 'highest'
-  const site = get('site'), rack = get('rack'), from = day('from'), to = day('to')
-  const filters: CurrentFilters = { group: 'rack', period, from: from || undefined, to: to || undefined, site_id: site || undefined, rack_id: rack || undefined }
-  const badRange = from !== '' && to !== '' && to < from
-  const options = { enabled: !badRange, placeholderData: keepPreviousData, refetchInterval: 300_000 }
-  const racks = useQuery({ queryKey: ['racks', 'energy', site], queryFn: () => fetchAll(c => api.racks({ site_id: site || undefined, include_archived: true }, c)), enabled: inventory })
-  const q = useQuery({ queryKey: ['current-report', filters], queryFn: () => api.currentReport(filters), ...options })
-  const servers = useQuery({ queryKey: ['current-report', 'servers', filters], queryFn: () => api.currentReport({ ...filters, group: 'device' }), ...options, enabled: !badRange && rack !== '' })
-  const siteOptions = (sites.data ?? []).filter(s => perm.can('monitoring.read', s.id)).map(s => ({ value: s.id, label: `${s.code} · ${s.name}` }))
-  const data = q.data
-  const rows = data?.rows ?? []
-  const bySite = [...new Set(rows.map(r => r.site_code))].sort(natural).map(code => [code, rows.filter(r => r.site_code === code)] as const)
-  const filtered = period !== 'day' || value !== 'highest' || !!(site || rack || from || to)
-  const reset = () => set({ period: '', value: '', site: '', rack: '', from: '', to: '' })
-  const noun = periods.find(p => p.value === data?.period)?.noun ?? ''
+export function useCurrentReport(filters: CurrentFilters, enabled: boolean) {
+  return useQuery({ queryKey: ['current-report', filters], queryFn: () => api.currentReport(filters), enabled, 
+    // One rack's servers never stand under another rack's name.
+    placeholderData: (prev, prevQuery) => filters.group === 'rack' || (prevQuery?.queryKey[1] as CurrentFilters | undefined)?.rack_id === filters.rack_id ? keepPreviousData(prev) : undefined, refetchInterval: 300_000 })
+}
+
+/** Recorded ampere as a sheet per site: dates down, racks across with A, B and A+B, coloured by the limit; or as rows (ADR-0022, ADR-0023). */
+export function CurrentReport({ data, stale, f, scope, inventory }: { data: Report; stale: boolean; f: ReportFilters; scope: string; inventory: boolean }) {
+  const { value, rack } = f
+  const { rows } = data
+  const servers = useCurrentReport({ group: 'device', period: f.period, from: f.from || undefined, to: f.to || undefined, site_id: f.site || undefined, rack_id: rack || undefined }, rack !== '')
+  const { noun, plural } = periods.find(p => p.value === data.period) ?? { noun: '', plural: '' }
   const what = value === 'highest' ? `Highest 5 minutes of each ${noun}, in ampere` : `Average of each ${noun}, in ampere`
-  const scope = JSON.stringify(filters)
-  const file = rows.length > 0 && !badRange && !q.isError && !q.isPlaceholderData
   const one = rack && rows[0]
-  return <div className="stack">
-    <div className="energy-controls">
-      <div className="report-tabs">
-        <Tabs value={period} onValueChange={v => { if (v !== period) set({ period: v === 'day' ? '' : v, from: '', to: '' }) }}>
-          <TabsList className="tabs-touch" aria-label="Report period">{periods.map(p => <TabsTrigger key={p.value} value={p.value}>{p.label}</TabsTrigger>)}</TabsList>
-        </Tabs>
-        <Tabs value={value} onValueChange={v => set({ value: v === 'highest' ? '' : v })}>
-          <TabsList className="tabs-touch" aria-label="Value shown"><TabsTrigger value="highest">Highest</TabsTrigger><TabsTrigger value="average">Average</TabsTrigger></TabsList>
-        </Tabs>
-      </div>
-      <div className="form-actions">
-        {filtered && <Button variant="ghost" onClick={reset}>Reset filters</Button>}
-        {file && <Button variant="outline" asChild><a href={api.currentReportFile({ ...filters, value })} download><Download />Download Excel</a></Button>}
-      </div>
-    </div>
-    <div className="filter-bar filter-bar-plain energy-filters">
-      {siteOptions.length > 1 && <SelectField label="Site" value={site} onChange={e => set({ site: e.target.value, rack: '', device: '' })} options={siteOptions} placeholder="All sites" />}
-      {inventory && <SelectField label="Rack" value={rack} onChange={e => set({ rack: e.target.value, device: '' })} placeholder="All racks"
-        options={(racks.data ?? []).map(r => ({ value: r.id, label: `${r.name} · ${r.room_code}` })).sort((a, b) => natural(a.label, b.label))} />}
-      <Field label="From" type="date" value={from || (data?.from ?? '')} onChange={e => set({ from: e.target.value })} />
-      <Field label="To" type="date" value={to || (data?.to ?? '')} onChange={e => set({ to: e.target.value })} error={badRange ? 'End date is before the start date.' : undefined} />
-    </div>
-    <QueryState query={q} what="current records" isEmpty={rows.length === 0}
-      emptyText="No current records in this range. Only servers whose BMC reports ampere are recorded; the record is updated every 5 minutes.">
-      {data && <div className={q.isPlaceholderData ? 'stack metric-stale' : 'stack'} aria-busy={q.isPlaceholderData}>
-        {bySite.map(([code, list]) => <CurrentMatrix key={code} report={data} rows={list} value={value} scope={scope} inventory={inventory}
-          title={one ? one.name : code} label={`Current report, ${code}`} detail={`${what}. ${dayText(data.from)} to ${dayText(data.to)}.`} />)}
-        {one && <>
-          <Moments report={data} rows={rows} />
-          <QueryState query={servers} what="server records" isEmpty={servers.data?.rows.length === 0} emptyText="No server records in this range.">
-            {servers.data && <CurrentMatrix report={servers.data} rows={servers.data.rows} value={value} scope={scope} inventory={inventory}
-              title={`Servers in ${one.name}`} label={`Current report, servers in ${one.name}`} detail={`${what}. Servers peak at different times, so their highest values do not add up to the rack.`} />}
-          </QueryState>
-        </>}
-        <p className="field-hint report-legend">
-          <span><i className="matrix-key warning" aria-hidden="true" />From 80% of the limit</span><span><i className="matrix-key critical" aria-hidden="true" />At or over the limit</span>
-          <span>PSU 1 counts as A, PSU 2 as B. Measured by server BMCs: switches and servers that report no current are not included. Racks and days without a reading are not listed.</span>
-        </p>
-      </div>}
-    </QueryState>
+  const sites = [...new Set(rows.map(r => r.site_code))].map((code): SiteReport & { over: number } => {
+    const list = rows.filter(r => r.site_code === code)
+    const racks = new Set(list.map(r => r.id)).size, starts = new Set(list.map(r => r.period_start)).size
+    const over = racksIn('over', list, value), near = racksIn('near', list, value)
+    // How much of the site the newest period covers: a low total can also mean few servers were read.
+    const newest = list.reduce((a, r) => r.period_start > a ? r.period_start : a, '')
+    const last = list.filter(r => r.period_start === newest)
+    const all = last.every(r => r.servers_total !== null) ? last.reduce((n, r) => n + (r.servers_total ?? 0), 0) : null
+    const read = all === null ? '' : ` · ${last.reduce((n, r) => n + r.servers, 0)} of ${all} servers read in these racks`
+    return { code, over, urgent: over > 0, detail: `${racks} ${racks === 1 ? 'rack' : 'racks'} · ${starts} ${starts === 1 ? noun : plural}${read}`,
+      note: over > 0 ? <Status tone="critical">{over} at or over limit</Status> : near > 0 ? <Status tone="warning">{near} near limit</Status> : <span className="muted">{list.some(r => r.limit_a !== null) ? 'No measured overload' : 'No limit set'}</span>,
+      table: <CurrentMatrix report={data} rows={list} value={value} scope={scope} inventory={inventory} label={`Current report, ${code}`} /> }
+  }).sort((a, b) => b.over - a.over || natural(a.code, b.code))
+  return <div className={stale ? 'stack metric-stale' : 'stack'} aria-busy={stale}>
+    <SiteReports title="Site reports" detail={`${what}. ${dayText(data.from)} to ${dayText(data.to)}.`} sites={sites} view={f.view} onView={v => f.set({ view: v === 'rows' ? v : '' })}
+      rows={<CurrentRows report={data} value={value} scope={scope} inventory={inventory} />} />
+    {one && <>
+      <Moments report={data} rows={rows} />
+      <QueryState query={servers} what="server records" isEmpty={servers.data?.rows.length === 0} emptyText="No server records in this range.">
+        {servers.data && <Section title={`Servers in ${one.name}`} detail={`${what}. Servers peak at different times, so their highest values do not add up to the rack.`}>
+          <CurrentMatrix report={servers.data} rows={servers.data.rows} value={value} scope={scope} inventory={inventory} label={`Current report, servers in ${one.name}`} /></Section>}
+      </QueryState>
+    </>}
+    <p className="field-hint report-legend">
+      <span><i className="matrix-key warning" aria-hidden="true" />From 80% of the limit</span><span><i className="matrix-key critical" aria-hidden="true" />At or over the limit</span>
+      <span>PSU 1 counts as A, PSU 2 as B. Measured by server BMCs: switches and servers that report no current are not included. Racks and days without a reading are not listed.</span>
+    </p>
   </div>
 }
 
-function CurrentMatrix({ report, rows, value, title, label, detail, scope, inventory }: {
-  report: Report; rows: CurrentRow[]; value: Value; title: string; label: string; detail: string; scope: string; inventory: boolean
-}) {
+function CurrentRows({ report, value, scope, inventory }: { report: Report; value: Value; scope: string; inventory: boolean }) {
+  const total = (r: CurrentRow) => r[value].total
+  const newest = (a: CurrentRow, b: CurrentRow) => b.period_start.localeCompare(a.period_start)
+  const sorts: Sorts<CurrentRow> = [
+    { value: 'limit', label: 'Closest to limit', order: 'closest to the limit first', by: (a, b) => loadShare(total(b), b.limit_a) - loadShare(total(a), a.limit_a) || total(b) - total(a) },
+    { value: 'newest', label: 'Newest first', order: 'newest first', by: newest },
+    { value: 'oldest', label: 'Oldest first', order: 'oldest first', by: (a, b) => newest(b, a) },
+    { value: 'amps', label: 'Current, highest', order: 'highest current first', by: (a, b) => total(b) - total(a) },
+    { value: 'name', label: 'Site and rack', order: 'by site and rack', by: () => 0 }
+  ]
+  const noun = periods.find(p => p.value === report.period)?.noun ?? ''
+  return <RowsTable title="Records" label="Current records" detail={`One row per rack per ${noun}`} rows={report.rows} sorts={sorts} scope={scope} noun={['record', 'records']} what="records" tools
+    text={r => `${r.site_code} ${r.name} ${periodText(report.period, r)}`} tie={(a, b) => natural(a.site_code, b.site_code) || natural(a.name, b.name) || newest(a, b) || a.id.localeCompare(b.id)}
+    statuses={{ options: loadStatuses.filter(s => s.value !== 'no-reading'), of: r => loadStatus(total(r), r.limit_a) }}
+    head={<><TableHead>Period</TableHead><TableHead>Site</TableHead><TableHead>Rack</TableHead><TableHead className="cell-num">A (A)</TableHead><TableHead className="cell-num">B (A)</TableHead><TableHead className="cell-num">A+B (A)</TableHead><TableHead className="limit-head">Limit utilization</TableHead></>}>
+    {r => <TableRow key={`${r.period_start}/${r.id}`}>
+      <TableCell>{periodText(report.period, r)}{r.in_progress && <div className="energy-status"><Status tone="unknown">In progress</Status></div>}</TableCell>
+      <TableCell>{r.site_code}</TableCell>
+      <TableCell>{inventory ? <Link className="device-link" to={`/infrastructure/racks/${r.id}`}>{r.name}</Link> : <strong>{r.name}</strong>}</TableCell>
+      <TableCell className="cell-num">{number(r[value].a)}</TableCell><TableCell className="cell-num">{number(r[value].b)}</TableCell><TableCell className="cell-num"><strong>{number(total(r))}</strong></TableCell>
+      <TableCell className="limit-head"><LimitCell amps={total(r)} limit={r.limit_a} /></TableCell>
+    </TableRow>}
+  </RowsTable>
+}
+
+function CurrentMatrix({ report, rows, value, label, scope, inventory }: { report: Report; rows: CurrentRow[]; value: Value; label: string; scope: string; inventory: boolean }) {
   const at = new Map(rows.map(r => [`${r.id}/${r.period_start}`, r]))
   const top = new Map<string, CurrentRow>()
   for (const r of rows) if ((top.get(r.id)?.[value].total ?? -1) < r[value].total) top.set(r.id, r)
@@ -102,10 +99,11 @@ function CurrentMatrix({ report, rows, value, title, label, detail, scope, inven
   const show = (r: CurrentRow | undefined, part: number) => {
     const v = r && [r[value].a, r[value].b, r[value].total][part]
     if (r === undefined || v === null || v === undefined) return '—'
-    const tone = part === 2 ? limitTone(v, r.limit_a) : undefined
-    return tone ? <span className={`matrix-alert ${tone}`}>{amps.format(v)}<small>{Math.floor(v / (r.limit_a as number) * 100 + 1e-9)}%</small></span> : amps.format(v)
+    const status = part === 2 ? loadStatus(v, r.limit_a) : 'normal'
+    return r.limit_a !== null && (status === 'over' || status === 'near')
+      ? <span className={`matrix-alert ${status === 'over' ? 'critical' : 'warning'}`}>{amps.format(v)}<small>{limitPercent(v, r.limit_a)}</small></span> : amps.format(v)
   }
-  return <ReportMatrix title={title} label={label} detail={detail} scope={scope} columns={columns} parts={PARTS} rows={periodRows}
+  return <ReportMatrix label={label} scope={scope} columns={columns} parts={PARTS} rows={periodRows}
     lead={periodRows.length > 1 ? { text: 'Highest shown', cell: (c, part) => show(top.get(c), part) } : undefined}
     cell={(c, start, part) => show(at.get(`${c}/${start}`), part)} />
 }
@@ -117,7 +115,7 @@ function Moments({ report, rows }: { report: Report; rows: CurrentRow[] }) {
   const last = rows.reduce((a, b) => b.period_start > a.period_start ? b : a)
   return <Section title="Readings behind this report">
     <div className="section-body"><dl className="metric-summary energy-summary">
-      <div><dt>Highest in this range</dt><dd>{ampsText(top.highest.total)}<small className="block muted">{formatTime(top.highest_at, tz)}</small></dd></div>
+      <div><dt>Highest in this range</dt><dd>{ampsFixed(top.highest.total)}<small className="block muted">{formatTime(top.highest_at, tz)}</small></dd></div>
       <div><dt>Servers with current</dt><dd>{last.servers}{last.servers_total !== null && ` of ${last.servers_total}`}<small className="block muted">{periodText(report.period, last)}</small></dd></div>
     </dl></div>
   </Section>

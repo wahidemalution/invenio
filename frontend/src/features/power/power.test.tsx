@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MetricSeries } from '@/api/client'
-import { coverageText, energyText, niceTicks, tickText, splitSegments, summarize, wattsText, ampsText, ampsCoverage, limitText, limitTone } from './power'
+import { coverageText, energyText, niceTicks, tickText, splitSegments, summarize, wattsText, ampsText, ampsCoverage, limitText, limitTone, limitPercent, loadStatus, ampsFixed } from './power'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 12, 3, min)).toISOString()
 const b = (min: number, v: number, count = 1) => ({ start: at(min), count, min: v - 1, max: v + 1, avg: v, covered_seconds: 60 })
@@ -96,5 +96,28 @@ describe('rack ampere limit (ADR-0014 amendment)', () => {
     expect(limitTone(16, 16)).toBe('critical')
     expect(limitTone(null, 16)).toBeUndefined()
     expect(limitTone(20, null)).toBeUndefined()
+  })
+  it('never rounds a percentage across a threshold', () => {
+    expect(limitPercent(9.96, 10)).toBe('99%')
+    expect(limitPercent(7.96, 10)).toBe('79%')
+    expect(limitPercent(1.44, 1.2)).toBe('120%')
+    expect(limitPercent(10, 10)).toBe('100%')
+    expect(limitText(19.96, 20)).toBe('99% of 20 A')
+  })
+  it('sorts every load into one status, from the unrounded value', () => {
+    expect(loadStatus(7.99, 10)).toBe('normal')
+    expect(loadStatus(8, 10)).toBe('near')
+    expect(loadStatus(9.999, 10)).toBe('near')
+    expect(loadStatus(10, 10)).toBe('over')
+    expect(loadStatus(5, null)).toBe('no-limit')
+    expect(loadStatus(5, 0)).toBe('no-limit')
+    expect(loadStatus(null, 10)).toBe('no-reading')
+    expect(loadStatus(null, null)).toBe('no-reading')
+    expect(loadStatus(Number.NaN, 10)).toBe('no-reading')
+  })
+  it('writes measured ampere with two decimals and keeps a missing one missing', () => {
+    expect(ampsFixed(12.4)).toBe('12.40 A')
+    expect(ampsFixed(0)).toBe('0.00 A')
+    expect(ampsFixed(null)).toBe('—')
   })
 })

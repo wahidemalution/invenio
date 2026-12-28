@@ -518,6 +518,12 @@ errors.
   the stored 5-minute readings. The kWh report uses the same layout instead of one long list.
   Results 2026-12-28: Go unit and integration exit 0, no known vulnerabilities, Vitest 428/428, browser suite 76/76. The Excel
   file is checked as well-formed XML, not opened in Excel.
+- Power & Energy redesign (2026-12-28, ADR-0023): Live shows current, power, racks at or over the limit and servers reporting
+  current above one history and a rack table with search, status, order and page size. Reports has one filter panel, four figures
+  about its completeness, a notice for running or missing periods, and foldable tables per site or the same records as rows.
+  A failed refresh keeps the last values and says so; a failed Excel download is shown. No API or Go change. The API gives no
+  sample time for the latest total, so the page shows when it last asked.
+  An independent code review found 7 defects, all fixed.
 - Not done: an independent penetration test, and any test against a real BMC with this branch.
 
 ## Next

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryRouter, RouterProvider } from 'react-router'
@@ -25,11 +25,11 @@ function renderAt(path: string, handlers: Record<string, unknown>) {
     }
     const h = known[path]
     if (h === undefined) return new Response(JSON.stringify({ error: { code: 'not_found', message: 'x', request_id: 'r' } }), { status: 404 })
-    return new Response(JSON.stringify(typeof h === 'function' ? (h as (u: string) => unknown)(input) : h), { status: 200 })
+    return new Response(JSON.stringify(typeof h === 'function' ? await (h as (u: string) => unknown)(input) : h), { status: 200 })
   }))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const router = createMemoryRouter(routes, { initialEntries: [path] })
-  return { ...render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>), router }
+  return { ...render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>), router, client }
 }
 beforeEach(() => { vi.unstubAllGlobals(); cleanup() })
 
@@ -91,7 +91,8 @@ describe('energy report page', () => {
 
   it('shows days down and racks across, with coverage and never 0 for missing data', async () => {
     renderAt('/monitoring/energy', handlers)
-    const t = await screen.findByRole('table', { name: 'Energy per day, JKT' })
+    // The first render of the file loads every module: close to a second on a busy machine.
+    const t = await screen.findByRole('table', { name: 'Energy per day, JKT' }, { timeout: 5000 })
     expect(within(t).getAllByRole('columnheader').map(h => h.textContent)).toEqual(['Period', 'A01DH1', 'Outside rackDH1'])
     const first = within(t).getByRole('rowheader', { name: '1 Dec 2026' }).closest('tr')!
     expect(within(first).getAllByRole('cell').map(c => c.textContent)).toEqual(['12.5050%', '—'])
@@ -186,13 +187,13 @@ describe('energy report page', () => {
   it('resets every report filter at once', async () => {
     renderAt('/monitoring/energy', handlers)
     await screen.findByRole('table', { name: /^Energy per day/ })
-    expect(screen.queryByRole('button', { name: 'Reset filters' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reset filters' })).toBeDisabled()
     await userEvent.click(screen.getByRole('tab', { name: 'Monthly' }))
     await userEvent.selectOptions(screen.getByLabelText('Site'), 's1')
     await userEvent.click(screen.getByRole('button', { name: 'Reset filters' }))
     expect(screen.getByRole('tab', { name: 'Daily' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByLabelText('Site')).toHaveValue('')
-    expect(screen.queryByRole('button', { name: 'Reset filters' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reset filters' })).toBeDisabled()
   })
 
   it('explains an empty ledger', async () => {
@@ -223,6 +224,9 @@ describe('current report (ADR-0022)', () => {
     expect(line(t, 'Highest shown')).toEqual(['10.00', '10.40', '20.40102%', '—', '—', '17.00'])
     for (const cell of within(t).getAllByText('20.40')) expect(cell).toHaveClass('critical')
     expect(within(t).getByText('18.60')).toHaveClass('warning')
+    // Only the site with a rack over its limit is open; the others open on demand.
+    expect(screen.queryByRole('table', { name: 'Current report, DTP' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^DTP/ }))
     expect(screen.getByRole('table', { name: 'Current report, DTP' })).toHaveTextContent('6.10')
     expect(screen.queryByText(/^Showing/)).not.toBeInTheDocument()
     expect(calls.some(c => c.includes('/reports/energy'))).toBe(false)
@@ -252,6 +256,84 @@ describe('current report (ADR-0022)', () => {
     renderAt('/monitoring/power?tab=energy', { ...handlers, '/api/v1/reports/energy': { group: 'rack', period: 'day', from: '2026-12-01', to: '2026-12-02', rows: [row()] } })
     await userEvent.click(await screen.findByRole('tab', { name: 'Energy (kWh)' }))
     expect(await screen.findByRole('table', { name: 'Energy details' })).toBeInTheDocument()
+  })
+  const fact = (name: string) => screen.getByText(name, { selector: 'dt' }).closest('div')!
+  it('sums up the report itself, not the live load', async () => {
+    vi.setSystemTime(new Date('2026-12-03T05:00:00Z'))
+    renderAt('/monitoring/power?tab=energy', { ...handlers, '/api/v1/racks': page(...['k4', 'k17', 'x1', 'k9'].map(id => ({ id, code: id, room_code: 'DH1', site_id: 's1', name: id, status: 'active' }))) })
+    await screen.findByRole('table', { name: 'Current report, TVI' })
+    expect(fact('Racks with readings')).toHaveTextContent('3 / 4 racks')
+    expect(fact('Days with readings')).toHaveTextContent('2 / 3 days')
+    expect(fact('Racks at or over limit')).toHaveTextContent('1')
+    expect(screen.getByRole('note')).toHaveTextContent('3 Dec 2026 is in progress. Only 2 of 3 days have readings.')
+    await userEvent.click(screen.getByRole('tab', { name: 'Average' }))
+    expect(fact('Racks at or over limit')).toHaveTextContent('0')
+    vi.useRealTimers()
+  })
+  it('does not call racks without a limit safe, nor their unread neighbours read', async () => {
+    renderAt('/monitoring/power?tab=energy', { ...handlers, '/api/v1/reports/current': { group: 'rack', period: 'day', from: '2026-12-01', to: '2026-12-03', rows: rows.map(r => ({ ...r, limit_a: null })) } })
+    await screen.findByRole('table', { name: /^Current report/ })
+    expect(fact('Racks at or over limit')).toHaveTextContent('—')
+    expect(screen.queryByText('No measured overload')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^TVI/ })).toHaveTextContent('No limit set')
+    expect(screen.getByRole('button', { name: /^TVI/ })).toHaveTextContent(/servers read in these racks/)
+  })
+  it('counts an archived rack with records in the total too', async () => {
+    renderAt('/monitoring/power?tab=energy', { ...handlers, '/api/v1/racks': page(
+      { id: 'k4', code: 'R4', room_code: 'DH1', site_id: 's1', name: 'Rak4-RW', status: 'archived' }, { id: 'k9', code: 'R9', room_code: 'DH1', site_id: 's1', name: 'Rak9', status: 'active' }) })
+    await screen.findByRole('table', { name: 'Current report, TVI' })
+    await waitFor(() => expect(fact('Racks with readings')).toHaveTextContent('3 / 4 racks'))
+  })
+  it('never shows the old report under new filters as if it were current', async () => {
+    renderAt('/monitoring/power?tab=energy', { ...handlers, '/api/v1/reports/current': (u: string) =>
+      u.includes('site_id=') ? new Promise(() => {}) : { group: 'rack', period: 'day', from: '2026-12-01', to: '2026-12-03', rows } })
+    await screen.findByRole('table', { name: 'Current report, TVI' })
+    expect(fact('Sites with readings').closest('[aria-busy="true"]')).toBeNull()
+    await userEvent.selectOptions(screen.getByLabelText('Site'), 's1')
+    await waitFor(() => expect(fact('Sites with readings').closest('[aria-busy="true"]')).not.toBeNull())
+  })
+  it('opens and closes the sites together and one by one', async () => {
+    renderAt('/monitoring/power?tab=energy', handlers)
+    await screen.findByRole('table', { name: 'Current report, TVI' })
+    await userEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+    expect(screen.getAllByRole('table')).toHaveLength(2)
+    await userEvent.click(screen.getByRole('button', { name: /^TVI/ }))
+    expect(screen.getByRole('button', { name: /^TVI/ })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('table', { name: 'Current report, TVI' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  })
+  it('shows the same records as rows, by status, and remembers the choice in the address', async () => {
+    const { router } = renderAt('/monitoring/power?tab=energy', handlers)
+    await screen.findByRole('table', { name: 'Current report, TVI' })
+    const asked = calls.length
+    await userEvent.click(screen.getByRole('tab', { name: 'Rows' }))
+    const t = await screen.findByRole('table', { name: 'Current records' })
+    expect(within(t).getAllByRole('columnheader').map(h => h.textContent)).toEqual(['Period', 'Site', 'Rack', 'A (A)', 'B (A)', 'A+B (A)', 'Limit utilization'])
+    const lines = () => within(t).getAllByRole('row').slice(1).map(r => within(r).getAllByRole('cell').map(c => c.textContent))
+    expect(lines()).toHaveLength(4)
+    expect(lines()[0]).toEqual(['3 Dec 2026In progress', 'TVI', 'Rak4-RW', '10.00', '10.40', '20.40', '102% of 20 AAt or over limit'])
+    expect(lines().at(-1)).toEqual(['1 Dec 2026', 'TVI', 'Rak17-RW', '—', '—', '17.00', 'No limit set'])
+    await userEvent.selectOptions(screen.getByLabelText('Status of records'), 'near')
+    expect(lines().map(l => l[5])).toEqual(['18.60'])
+    expect(router.state.location.search).toContain('view=rows')
+    expect(calls).toHaveLength(asked)
+  })
+  it('does not ask or export with the end before the start', async () => {
+    renderAt('/monitoring/power?tab=energy&from=2026-12-03&to=2026-12-01', handlers)
+    expect(await screen.findByText('End date is before the start date.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Download Excel' })).toBeDisabled()
+    expect(calls.some(c => c.includes('/reports/'))).toBe(false)
+  })
+  it('says why a download failed and lets the user try again', async () => {
+    renderAt('/monitoring/power?tab=energy', { ...handlers, '/api/v1/reports/current': (u: string) => {
+      if (u.includes('format=xlsx')) throw new Error('offline')
+      return { group: 'rack', period: 'day', from: '2026-12-01', to: '2026-12-03', rows }
+    } })
+    await userEvent.click(await screen.findByRole('link', { name: 'Download Excel' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The file could not be downloaded.')
+    expect(screen.getByRole('link', { name: 'Download Excel' })).toBeInTheDocument()
   })
   it('explains an empty record', async () => {
     renderAt('/monitoring/power?tab=energy', { ...handlers, '/api/v1/reports/current': { group: 'rack', period: 'day', from: '2026-12-01', to: '2026-12-03', rows: [] } })
@@ -327,12 +409,12 @@ describe('live ampere per rack (ADR-0021)', () => {
   it('lists A, B, A+B and the share of the limit, closest to the limit first and unread racks last', async () => {
     renderAt('/monitoring/power', handlers)
     const table = await rackTable()
-    expect(within(table).getAllByRole('columnheader').map(h => h.textContent)).toEqual(['Rack', 'PSU A', 'PSU B', 'A+B', 'Limit', 'Servers with current'])
+    expect(within(table).getAllByRole('columnheader').map(h => h.textContent)).toEqual(['Rack / Site', 'PSU A', 'PSU B', 'Total (A+B)', 'Limit utilization', 'Reporting'])
     const rows = within(table).getAllByRole('row').slice(1)
     expect(rows.map(r => cells(r).slice(1))).toEqual([
-      ['9.4 A', '9.8 A', '19.2 A', '96% of 20 A', '2 of 2'], ['4 A', '4 A', '8 A', '40% of 20 A', '2 of 2'], ['—', '—', '—', 'No limit set', '0 of 2']])
+      ['9.40 A', '9.80 A', '19.20 A', '96% of 20 ANear limit', '2 / 2'], ['4.00 A', '4.00 A', '8.00 A', '40% of 20 A', '2 / 2'], ['—', '—', '—', 'No reading', '0 / 2']])
     expect(rows[0]).toHaveTextContent('Rak4-RW')
-    expect(screen.getByText(/1 rack at 80% of its limit or more/)).toBeInTheDocument()
+    expect(screen.getByText('3 racks · 1 at 80% or above')).toBeInTheDocument()
   })
   it('sorts by name in natural order and searches', async () => {
     renderAt('/monitoring/power', handlers)
@@ -342,7 +424,7 @@ describe('live ampere per rack (ADR-0021)', () => {
     await userEvent.type(screen.getByLabelText('Search racks'), 'rak5')
     expect(within(table).getAllByRole('link').map(a => a.textContent)).toEqual(['Rak5-DRI'])
     await userEvent.type(screen.getByLabelText('Search racks'), 'zzz')
-    expect(screen.getByText('No racks match your search.')).toBeInTheDocument()
+    expect(screen.getByText('No racks match your search and status.')).toBeInTheDocument()
   })
   it('opens a rack to its servers and names the unread ones in one row, with the reason', async () => {
     renderAt('/monitoring/power', handlers)
@@ -353,39 +435,115 @@ describe('live ampere per rack (ADR-0021)', () => {
     await userEvent.click(open)
     expect(open).toHaveAttribute('aria-expanded', 'true')
     const one = (await within(table).findByRole('link', { name: 'srv-01' })).closest('tr')!
-    expect(cells(one).slice(1, 4)).toEqual(['0.7 A', '0.5 A', '1.2 A'])
+    expect(cells(one).slice(1, 4)).toEqual(['0.70 A', '0.50 A', '1.20 A'])
     const two = within(table).getByRole('link', { name: 'srv-02' }).closest('tr')!
-    expect(cells(two).slice(1, 4)).toEqual(['0.4 A', '—', '—'])
+    expect(cells(two).slice(1, 4)).toEqual(['0.40 A', '—', '—'])
     expect(within(table).getByRole('link', { name: 'srv-03' }).closest('p')).toHaveTextContent('Reports power but no current: srv-03')
     expect(within(table).getByRole('link', { name: 'srv-04' }).closest('p')).toHaveTextContent('No reading: srv-04')
     await userEvent.click(open)
     expect(within(table).queryByRole('link', { name: 'srv-01' })).not.toBeInTheDocument()
   })
-  it('draws one chart that switches between current and power', async () => {
+  const fact = (name: string) => screen.getByText(name, { selector: 'dt' }).closest('div')!
+  it('puts the latest load, power, limits and coverage above the history', async () => {
+    renderAt('/monitoring/power', handlers)
+    await rackTable()
+    expect(fact('Total current (A+B)')).toHaveTextContent('27.20 A')
+    expect(fact('Total current (A+B)')).toHaveTextContent('A 13.40 A · B 13.80 A')
+    expect(fact('Power')).toHaveTextContent('5,200 W')
+    expect(fact('Racks at or over limit')).toHaveTextContent('0 / 3 racks')
+    expect(fact('Racks at or over limit')).toHaveTextContent('1 near limit')
+    expect(fact('Servers reporting current')).toHaveTextContent('4 / 6 servers')
+    expect(fact('Servers reporting current')).toHaveTextContent('66% · partial coverage')
+    // Nothing to inspect, so nothing to click.
+    expect(screen.queryByRole('button', { name: /Inspect/ })).not.toBeInTheDocument()
+  })
+  it('draws one history that switches between current and power', async () => {
     renderAt('/monitoring/power', handlers)
     const chart = await screen.findByRole('img', { name: /^Current chart/ })
-    const load = screen.getByRole('group', { name: 'Chart shows' })
-    expect(within(load).getByRole('button', { name: /Current \(A\+B\)/ })).toHaveTextContent('27.2 A')
-    expect(within(load).getByRole('button', { name: /Power/ })).toHaveTextContent('5,200 W')
-    const facts = (name: string) => screen.getByText(name, { selector: 'dt' }).nextElementSibling
-    expect(facts('PSU A')).toHaveTextContent('13.4 A')
-    expect(facts('Average')).toHaveTextContent('27 A')
-    expect(facts('Highest')).toHaveTextContent('28 A')
+    expect(fact('Average')).toHaveTextContent('27.00 A')
+    expect(fact('Highest')).toHaveTextContent('28.00 A')
     chart.focus()
     await userEvent.keyboard('{End}')
-    expect(screen.getByText(/28 A \(4 servers reporting\)/)).toBeInTheDocument()
+    expect(screen.getByText(/28.00 A \(4 servers reporting\)/)).toBeInTheDocument()
     expect(calls.some(c => c.includes('/power/history'))).toBe(false)
-    await userEvent.click(within(load).getByRole('button', { name: /Power/ }))
+    await userEvent.click(screen.getByRole('tab', { name: 'Power (W)' }))
     expect(await screen.findByRole('img', { name: /^Power chart/ })).toBeInTheDocument()
     expect(screen.getAllByRole('img', { name: / chart\./ })).toHaveLength(1)
   })
-  it('one rack in the address narrows the chart, the table and the totals', async () => {
-    const { router } = renderAt('/monitoring/power?rack=k4', handlers)
+  it('draws one sample as one point and says that the history is short', async () => {
+    const { container } = renderAt('/monitoring/power', { ...handlers, '/api/v1/monitoring/current/history': { ...amps, buckets: amps.buckets.slice(0, 1) } })
+    expect(await screen.findByText('Limited history: 1 sample')).toBeInTheDocument()
+    expect(container.querySelectorAll('.chart-dot')).toHaveLength(1)
+    expect(container.querySelector('.chart-line')).not.toBeInTheDocument()
+  })
+  const over = g({ id: 'k9', name: 'Rak9', amps: 1.44, amps_a: 0.8, amps_b: 0.64, amps_fresh: 1, rated_current_a: 1.2 })
+  const names = (t: HTMLElement) => within(t).getAllByRole('link').map(a => a.textContent)
+  it('filters the table from the over-limit figure, which keeps its own count', async () => {
+    renderAt('/monitoring/power', { ...handlers, '/api/v1/monitoring/power': { total, sites: [], devices: null, racks: [...racks, over] } })
+    const table = await rackTable()
+    expect(names(table)[0]).toBe('Rak9')
+    expect(within(table).getByText('120% of 1.2 A')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Search racks'), 'rak5')
+    await userEvent.click(screen.getByRole('button', { name: 'Inspect affected racks' }))
+    expect(screen.getByLabelText('Status')).toHaveValue('over')
+    expect(screen.getByLabelText('Search racks')).toHaveValue('')
+    expect(names(table)).toEqual(['Rak9'])
+    expect(fact('Racks at or over limit')).toHaveTextContent('1 / 4 racks')
+    await userEvent.selectOptions(screen.getByLabelText('Status'), 'no-reading')
+    expect(names(table)).toEqual(['Rak17-RW'])
+    expect(fact('Racks at or over limit')).toHaveTextContent('1 / 4 racks')
+  })
+  it('pages the filtered racks and keeps the table when the tab changes', async () => {
+    const many = Array.from({ length: 23 }, (_, i) => g({ id: `r${i}`, name: `Rack ${i + 1}`, amps: 23 - i, amps_a: 1, amps_b: 1, amps_fresh: i % 2, rated_current_a: 100 }))
+    renderAt('/monitoring/power', { ...handlers, '/api/v1/racks': page(), '/api/v1/monitoring/power': { total, sites: [], devices: null, racks: many } })
+    await rackTable()
+    expect(screen.getByText('Showing 1–10 of 23 racks')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Page 3' }))
+    expect(screen.getByText('Showing 21–23 of 23 racks')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: 'Reports' }))
+    await userEvent.click(screen.getByRole('tab', { name: 'Live' }))
+    expect(await screen.findByText('Showing 21–23 of 23 racks')).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Rows'), '25')
+    expect(screen.getByText('Showing 1–23 of 23 racks')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Search racks'), 'rack 2')
+    expect(screen.getByText('Showing 1–5 of 5 racks')).toBeInTheDocument()
+  })
+  it('keeps the last values when an update fails and says how old they are', async () => {
+    let down = false
+    const { client } = renderAt('/monitoring/power', { ...handlers, '/api/v1/monitoring/power': () => {
+      if (down) throw new Error('offline')
+      return { total, sites: [], devices: null, racks }
+    } })
+    const table = await rackTable()
+    down = true
+    await act(() => client.refetchQueries({ queryKey: ['power', 'overview'] }))
+    expect(await screen.findByText(/^Update failed\. Values from /)).toBeInTheDocument()
+    expect(table).toBeInTheDocument()
+    expect(table).toHaveTextContent('19.20 A')
+  })
+  it('shows the one PSU that reports', async () => {
+    renderAt('/monitoring/power', { ...handlers, '/api/v1/monitoring/power': { total: { ...total, amps_b: null }, sites: [], devices: null, racks } })
+    await rackTable()
+    expect(fact('Total current (A+B)')).toHaveTextContent('A 13.40 A · B —')
+  })
+  it('changes only the history with the range', async () => {
+    renderAt('/monitoring/power', handlers)
+    await rackTable()
+    const latest = () => calls.filter(c => c.split('?')[0] === '/api/v1/monitoring/power').length
+    const before = latest()
+    await userEvent.click(screen.getByRole('tab', { name: '7 days' }))
+    await waitFor(() => expect(calls.some(c => c.includes('/current/history?range=7d'))).toBe(true))
+    expect(latest()).toBe(before)
+  })
+  it('one rack in the address narrows the chart, the table, the totals and the devices', async () => {
+    const { router } = renderAt('/monitoring/power?rack=k4', { ...handlers, '/api/v1/monitoring/health': page({ device_id: 'd1', device_name: 'srv-01', site_id: 's1', site_name: 'x' }, { device_id: 'd9', device_name: 'other-rack-srv', site_id: 's1', site_name: 'x' }) })
     const table = await rackTable()
     expect(within(table).getAllByRole('button').map(b => b.getAttribute('aria-label'))).toEqual(['Servers in Rak4-RW'])
     expect(await within(table).findByRole('link', { name: 'srv-01' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Current \(A\+B\)/ })).toHaveTextContent('19.2 A')
-    expect(screen.getByText('Limit', { selector: 'dt' }).nextElementSibling).toHaveTextContent('96% of 20 A')
+    expect(fact('Total current (A+B)')).toHaveTextContent('19.20 A')
+    expect(fact('Limit utilization')).toHaveTextContent('96% of 20 A')
+    // Only this rack's servers: a server of another rack would contradict the Rack field.
+    await waitFor(() => expect(within(screen.getByLabelText('Device')).getAllByRole('option').map(o => o.textContent)).toEqual(['All devices', 'srv-01']))
     await waitFor(() => expect(calls.some(c => c.includes('/current/history') && c.includes('rack_id=k4'))).toBe(true))
     await userEvent.click(screen.getByRole('button', { name: 'Reset filters' }))
     await waitFor(() => expect(router.state.location.search).toBe(''))
@@ -402,7 +560,7 @@ describe('overview power history', () => {
   // ADR-0014: the chart left the overview; the Live tab of Power & Energy still draws it.
   it('draws the watt chart, keeps gaps open and marks buckets with fewer servers', async () => {
     const { container } = renderAt('/monitoring/power', handlers)
-    await userEvent.click(await screen.findByRole('button', { name: /^Power/ }))
+    await userEvent.click(await screen.findByRole('tab', { name: 'Power (W)' }))
     const chart = await screen.findByRole('img', { name: /^Power chart/ })
     expect(container.querySelectorAll('[data-segment]')).toHaveLength(2)
     expect(container.querySelector('.chart-line-partial')).toBeInTheDocument()

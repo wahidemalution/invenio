@@ -29,5 +29,6 @@ here **before** it is implemented.
 | [0020](0020-power-and-energy-on-one-page.md) | Power & Thermal and Energy Reports on one page | Accepted |
 | [0021](0021-ampere-per-feed-on-the-live-tab.md) | The Live tab shows ampere per PSU, server and rack | Accepted |
 | [0022](0022-ampere-report.md) | Ampere report with a permanent daily record | Accepted |
+| [0023](0023-power-energy-console.md) | Power & Energy as a monitoring console | Accepted |
 
 Template: Context, Options, Decision, Consequences.

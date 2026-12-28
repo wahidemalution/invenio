@@ -82,11 +82,40 @@ export function ampsText(a: number | null | undefined): string {
   return a === null || a === undefined ? NONE : num(2).format(a) + ' A'
 }
 
+const fixed = new Intl.NumberFormat('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+/** Measured current with two decimals, so a column lines up. No reading is "—", never 0. */
+export function ampsFixed(a: number | null | undefined): string {
+  return a === null || a === undefined ? NONE : fixed.format(a) + ' A'
+}
+
+export type LoadStatus = 'over' | 'near' | 'normal' | 'no-limit' | 'no-reading'
+export const loadStatuses: { value: LoadStatus; label: string }[] = [
+  { value: 'over', label: 'At or over limit' }, { value: 'near', label: 'Near limit' }, { value: 'normal', label: 'Below 80%' },
+  { value: 'no-limit', label: 'No limit set' }, { value: 'no-reading', label: 'No reading' }
+]
+export const isLoadStatus = (v: string): v is LoadStatus => loadStatuses.some(s => s.value === v)
+
+/** The unrounded share decides (ADR-0023). */
+export function loadStatus(amps: number | null | undefined, limit: number | null | undefined): LoadStatus {
+  if (amps === null || amps === undefined || !(amps >= 0)) return 'no-reading'
+  if (limit === null || limit === undefined || !(limit > 0)) return 'no-limit'
+  return amps >= limit ? 'over' : amps / limit >= 0.8 ? 'near' : 'normal'
+}
+
+/** Share of the limit for sorting; -1 when it is unknown, so those go last. */
+export const loadShare = (amps: number | null, limit: number | null) => amps === null || limit === null || !(limit > 0) ? -1 : amps / limit
+
+/** Rounded, but never across 80% or 100%: 99.6% reads 99%, not a full limit. */
+export function limitPercent(amps: number, limit: number): string {
+  const share = amps / limit, n = Math.round(share * 100)
+  return `${share < 1 && n >= 100 ? 99 : share < 0.8 && n >= 80 ? 79 : n}%`
+}
+
 /** Share of a rack's hand-entered ampere limit that is drawn (ADR-0014 amendment). */
 export function limitText(amps: number | null | undefined, limit: number | null | undefined): string {
   if (limit === null || limit === undefined) return 'No limit set'
   if (amps === null || amps === undefined) return `Limit ${ampsText(limit)}`
-  return `${Math.round(amps / limit * 100)}% of ${ampsText(limit)}`
+  return `${limitPercent(amps, limit)} of ${ampsText(limit)}`
 }
 
 /** Warning from 80% of the limit, critical from 100%; nothing when either number is missing. */

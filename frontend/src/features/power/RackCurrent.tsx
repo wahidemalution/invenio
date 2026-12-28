@@ -1,101 +1,107 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useState, type Ref } from 'react'
 import { Link } from 'react-router'
-import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { api, type PowerSummary } from '@/api/client'
+import type { PowerSummary } from '@/api/client'
 import { SelectField } from '@/components/form/Controls'
 import { Field } from '@/components/form/Field'
 import { Pager } from '@/components/layout/Pager'
 import { Section } from '@/components/layout/Section'
+import { Status } from '@/components/status/Status'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { QueryState, useSites } from '@/features/inventory/shared'
-import { MONITOR_REFRESH_MS } from '@/features/monitoring/monitoring'
-import { LimitNote } from './LimitNote'
-import { ampsText, limitTone } from './power'
+import { LimitCell } from './LimitCell'
+import { useRackServers } from './useLivePower'
+import { ampsFixed, isLoadStatus, loadShare, loadStatus, loadStatuses, type LoadStatus } from './power'
 
 type RackRow = PowerSummary['racks'][number]
 type Server = NonNullable<PowerSummary['devices']>[number]
 const COLUMNS = 6
-const PAGE_SIZE = 15
+const SIZES = [10, 15, 25]
 
-/** Share of the limit; -1 when it is unknown, so such racks go last. */
-const share = (r: RackRow) => r.amps === null || r.rated_current_a === null ? -1 : r.amps / r.rated_current_a
+const share = (r: RackRow) => loadShare(r.amps, r.rated_current_a)
+const coverage = (r: RackRow) => r.total > 0 ? r.amps_fresh / r.total : 1
 const sorts = [
-  { value: 'limit', label: 'Closest to limit', order: 'Closest to the limit first.', by: (a: RackRow, b: RackRow) => share(b) - share(a) || (b.amps ?? -1) - (a.amps ?? -1) },
-  { value: 'amps', label: 'Current, highest', order: 'Highest current first.', by: (a: RackRow, b: RackRow) => (b.amps ?? -1) - (a.amps ?? -1) },
-  { value: 'name', label: 'Name, A to Z', order: 'By site and name.', by: () => 0 }
+  { value: 'limit', label: 'Closest to limit', by: (a: RackRow, b: RackRow) => share(b) - share(a) || (b.amps ?? -1) - (a.amps ?? -1) },
+  { value: 'amps', label: 'Current, highest', by: (a: RackRow, b: RackRow) => (b.amps ?? -1) - (a.amps ?? -1) },
+  { value: 'name', label: 'Name, A to Z', by: () => 0 },
+  { value: 'coverage', label: 'Coverage, lowest', by: (a: RackRow, b: RackRow) => coverage(a) - coverage(b) }
 ]
 
-/** Ampere of PSU A, PSU B and both per rack against its limit; a rack opens to its servers (ADR-0021). */
-export function RackCurrent({ racks, opened }: { racks: RackRow[]; opened?: string }) {
+export interface RackTable { text: string; status: LoadStatus | ''; sort: string; size: number; page: number; open: Record<string, boolean> }
+
+/** Filters of the rack table. The page keeps them, so they survive a look at the other tab. */
+export function useRackTable() {
+  const [table, setTable] = useState<RackTable>({ text: '', status: '', sort: 'limit', size: 10, page: 1, open: {} })
+  /** Another filter starts at page 1. */
+  const change = (v: Partial<RackTable>) => setTable(prev => ({ ...prev, page: 1, ...v }))
+  return [table, change] as const
+}
+
+/** Ampere of PSU A, PSU B and both per rack against its limit; a rack opens to its servers (ADR-0021, ADR-0023). */
+export function RackCurrent({ racks, opened, table, change, top }: {
+  racks: RackRow[]; opened?: string; table: RackTable; change: (v: Partial<RackTable>) => void; top: Ref<HTMLDivElement>
+}) {
   const sites = useSites()
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set(opened ? [opened] : []))
-  const [text, setText] = useState('')
-  const [sort, setSort] = useState('limit')
-  const [at, setAt] = useState(1)
-  const toggle = (id: string) => setOpen(prev => {
-    const next = new Set(prev)
-    if (!next.delete(id)) next.add(id)
-    return next
-  })
   const site = new Map((sites.data ?? []).map(s => [s.id, s.code]))
   const code = (r: RackRow) => site.get(r.site_id) ?? ''
-  const order = sorts.find(s => s.value === sort) ?? sorts[0]!
-  const term = text.trim().toLowerCase()
-  const found = racks.filter(r => `${code(r)} ${r.name}`.toLowerCase().includes(term))
+  const many = racks.length > 1
+  const order = sorts.find(s => s.value === table.sort) ?? sorts[0]!
+  const term = table.text.trim().toLowerCase()
+  const status = (r: RackRow) => loadStatus(r.amps, r.rated_current_a)
+  const found = (many ? racks.filter(r => `${code(r)} ${r.name}`.toLowerCase().includes(term) && (!table.status || status(r) === table.status)) : [...racks])
     .sort((a, b) => order.by(a, b) || code(a).localeCompare(code(b)) || a.name.localeCompare(b.name, 'en', { numeric: true }))
-  const page = Math.min(at, Math.max(1, Math.ceil(found.length / PAGE_SIZE)))
-  const near = racks.filter(r => limitTone(r.amps, r.rated_current_a)).length
-  const summary = near > 0 ? `${near} ${near === 1 ? 'rack at 80% of its' : 'racks at 80% of their'} limit or more.` : 'No rack at 80% of its limit or more.'
-  return <Section className="energy-table" title="Current by rack" detail={racks.length > 1 ? `${summary} ${order.order}` : undefined}
-    aside={racks.length > 1 && <div className="table-tools" role="search" aria-label="Find racks">
-      <Field label="Search racks" type="search" placeholder="Search racks" maxLength={100} value={text} onChange={e => { setText(e.target.value); setAt(1) }} />
-      <SelectField label="Sort racks" value={sort} onChange={e => { setSort(e.target.value); setAt(1) }} options={sorts} />
-    </div>}>
-    {racks.length === 0 ? <p className="empty">No servers in racks yet.</p> : <>
-      <div className="table-scroll"><Table aria-label="Current by rack" className="rack-current">
-        <TableHeader><TableRow>
-          <TableHead>Rack</TableHead><TableHead className="cell-num">PSU A</TableHead><TableHead className="cell-num">PSU B</TableHead><TableHead className="cell-num">A+B</TableHead>
-          <TableHead>Limit</TableHead><TableHead className="cell-num">Servers with current</TableHead>
-        </TableRow></TableHeader>
-        <TableBody>{found.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(r => {
-          const id = r.id ?? ''
-          const shown = open.has(id)
-          return <Fragment key={id}>
-            <TableRow>
-              <TableCell><div className="rack-current-name">
-                <Button size="icon-sm" variant="ghost" aria-expanded={shown} aria-label={`Servers in ${r.name}`} onClick={() => toggle(id)}>
-                  {shown ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
-                </Button>
-                <span><Link className="device-link" to={`/infrastructure/racks/${id}`}><strong>{r.name}</strong></Link>
-                  {code(r) && <small className="block muted">{code(r)}</small>}</span>
-              </div></TableCell>
-              <TableCell className="mono cell-num">{ampsText(r.amps_a)}</TableCell>
-              <TableCell className="mono cell-num">{ampsText(r.amps_b)}</TableCell>
-              <TableCell className="mono cell-num"><strong>{ampsText(r.amps)}</strong></TableCell>
-              <TableCell><div className="rack-limit">
-                <LimitNote amps={r.amps} limit={r.rated_current_a} />
-                {share(r) >= 0 && <span className="rack-meter" aria-hidden="true"><i className={limitTone(r.amps, r.rated_current_a) ?? 'normal'} style={{ width: `${Math.min(100, share(r) * 100)}%` }} /></span>}
-              </div></TableCell>
-              <TableCell className="mono cell-num">{r.amps_fresh} of {r.total}</TableCell>
-            </TableRow>
-            {shown && <RackServers rack={r} />}
-          </Fragment>
-        })}</TableBody>
-      </Table></div>
-      {found.length === 0 && <p className="empty">No racks match your search.</p>}
-      <p className="field-hint table-note">PSU 1 counts as A and PSU 2 as B. Switches and servers that report no current are not in the total.</p>
-      <Pager label="Pages of racks" noun={['rack', 'racks']} page={page} size={PAGE_SIZE} total={found.length} onPage={setAt} />
-    </>}
-  </Section>
+  const page = Math.min(table.page, Math.max(1, Math.ceil(found.length / table.size)))
+  const over = racks.filter(r => status(r) === 'over').length, near = racks.filter(r => status(r) === 'near').length
+  const isOpen = (id: string) => table.open[id] ?? id === opened
+  return <div ref={top} className="scroll-anchor" tabIndex={-1} role="region" aria-label="Racks">
+    <Section title="Current by rack" detail={many ? `${racks.length} racks · ${over + near} at 80% or above` : undefined}
+      aside={over > 0 && <Status tone="critical">{over} at or over limit</Status>}>
+      {racks.length === 0 ? <p className="empty">No servers in racks yet.</p> : <>
+        {many && <div className="rack-filters" role="search" aria-label="Find racks">
+          <Field label="Search racks" type="search" placeholder="Search racks" maxLength={100} value={table.text} onChange={e => change({ text: e.target.value })} />
+          <SelectField label="Status" value={table.status} placeholder="All statuses" options={loadStatuses} onChange={e => change({ status: isLoadStatus(e.target.value) ? e.target.value : '' })} />
+          <SelectField label="Sort racks" value={table.sort} onChange={e => change({ sort: e.target.value })} options={sorts} />
+        </div>}
+        <div className="table-scroll"><Table aria-label="Current by rack" className="rack-current">
+          <TableHeader><TableRow>
+            <TableHead>Rack / Site</TableHead><TableHead className="cell-num">PSU A</TableHead><TableHead className="cell-num">PSU B</TableHead><TableHead className="cell-num">Total (A+B)</TableHead>
+            <TableHead className="limit-head">Limit utilization</TableHead><TableHead className="cell-num">Reporting</TableHead>
+          </TableRow></TableHeader>
+          <TableBody>{found.slice((page - 1) * table.size, page * table.size).map(r => {
+            const id = r.id ?? ''
+            const shown = isOpen(id)
+            return <Fragment key={id}>
+              <TableRow>
+                <TableCell><div className="rack-current-name">
+                  <Button size="icon-sm" variant="ghost" aria-expanded={shown} aria-label={`Servers in ${r.name}`} onClick={() => change({ page, open: { ...table.open, [id]: !shown } })}>
+                    {shown ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+                  </Button>
+                  <span><Link className="device-link" to={`/infrastructure/racks/${id}`}><strong>{r.name}</strong></Link>
+                    {code(r) && <small className="block muted">{code(r)}</small>}</span>
+                </div></TableCell>
+                <TableCell className="cell-num">{ampsFixed(r.amps_a)}</TableCell>
+                <TableCell className="cell-num">{ampsFixed(r.amps_b)}</TableCell>
+                <TableCell className="cell-num"><strong>{ampsFixed(r.amps)}</strong></TableCell>
+                <TableCell className="limit-head"><LimitCell amps={r.amps} limit={r.rated_current_a} /></TableCell>
+                <TableCell className="cell-num" title={r.total > 0 && r.amps_fresh < r.total ? 'Partial coverage: the rack can draw more than shown' : undefined}>
+                  {r.total > 0 ? <span className={r.amps_fresh < r.total ? 'coverage-partial' : undefined}>{r.amps_fresh} / {r.total}</span> : 'N/A'}</TableCell>
+              </TableRow>
+              {shown && <RackServers rack={r} />}
+            </Fragment>
+          })}</TableBody>
+        </Table></div>
+        {found.length === 0 && <div className="empty">No racks match your search and status. <Button variant="link" onClick={() => change({ text: '', status: '' })}>Show all racks</Button></div>}
+        <Pager label="Pages of racks" noun={['rack', 'racks']} page={page} size={table.size} total={found.length} onPage={n => change({ page: n })}
+          tools={many && <SelectField label="Rows" value={String(table.size)} onChange={e => change({ size: Number(e.target.value) })} options={SIZES.map(n => ({ value: String(n), label: String(n) }))} />} />
+      </>}
+    </Section>
+    <p className="field-hint panel-note">PSU 1 counts as A and PSU 2 as B. Measured by server BMCs: switches and servers that report no current are not in the total, so a rack can draw more than shown.</p>
+  </div>
 }
 
 function RackServers({ rack }: { rack: RackRow }) {
-  const q = useQuery({
-    queryKey: ['power', 'rack-servers', rack.id], refetchInterval: MONITOR_REFRESH_MS,
-    queryFn: () => api.monitoringPower({ site_id: rack.site_id, rack_id: rack.id ?? undefined })
-  })
+  const q = useRackServers(rack)
   const servers = (q.data?.devices ?? []).toSorted((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }))
   if (servers.length === 0) return <TableRow className="rack-current-server"><TableCell colSpan={COLUMNS}>
     <QueryState query={q} what="servers" isEmpty emptyText="No servers in this rack.">{null}</QueryState>
@@ -106,9 +112,9 @@ function RackServers({ rack }: { rack: RackRow }) {
   return <>
     {read.map(d => <TableRow key={d.device_id} className="rack-current-server">
       <TableCell><ServerLink server={d} /></TableCell>
-      <TableCell className="mono cell-num">{ampsText(d.amps_a)}</TableCell>
-      <TableCell className="mono cell-num">{ampsText(d.amps_b)}</TableCell>
-      <TableCell className="mono cell-num">{ampsText(d.amps)}</TableCell>
+      <TableCell className="cell-num">{ampsFixed(d.amps_a)}</TableCell>
+      <TableCell className="cell-num">{ampsFixed(d.amps_b)}</TableCell>
+      <TableCell className="cell-num">{ampsFixed(d.amps)}</TableCell>
       <TableCell colSpan={2} />
     </TableRow>)}
     {rest.length > 0 && <TableRow className="rack-current-server"><TableCell colSpan={COLUMNS} className="wrap"><div className="rack-current-unread">

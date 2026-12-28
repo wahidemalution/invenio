@@ -146,7 +146,7 @@ test('power page charts a device with an energy estimate', async () => {
   test.setTimeout(150_000) // the estimate needs two telemetry samples
   await page.goto('/monitoring/power')
   await page.getByLabel('Device').selectOption({ label: NAME })
-  await page.getByRole('tablist', { name: 'Chart range' }).getByRole('tab', { name: '1 hour' }).click()
+  await page.getByRole('tablist', { name: 'History range' }).getByRole('tab', { name: '1 hour' }).click()
   const chart = page.getByRole('img', { name: /Power consumption.* chart\./ })
   await expect(chart).toBeVisible()
   await expect(page.getByText(/^Estimated energy/)).toBeVisible({ timeout: 130_000 })
@@ -189,7 +189,7 @@ test('power history, rack power and the energy report with its Excel file', asyn
   await expect(amps).toContainText(`Reports power but no current: ${NAME}`)
   await expect(amps).not.toContainText('0 A')
   await page.getByRole('tab', { name: '1 hour' }).click()
-  await page.getByRole('group', { name: 'Chart shows' }).getByRole('button', { name: /^Power/ }).click()
+  await page.getByRole('tab', { name: 'Power (W)' }).click()
   const chart = page.getByRole('img', { name: /^Power chart/ })
   await chart.focus()
   await page.keyboard.press('End')
@@ -204,7 +204,7 @@ test('power history, rack power and the energy report with its Excel file', asyn
   // ADR-0020: the old address opens the report tab.
   await page.goto('/monitoring/energy')
   await expect(page).toHaveURL(/\/monitoring\/power\?tab=energy&report=energy$/)
-  await page.getByLabel('Site').selectOption(siteId)
+  await page.getByLabel('Site', { exact: true }).selectOption(siteId)
   for (const name of ['Weekly', 'Monthly', 'Yearly', 'Daily']) {
     await page.getByRole('tab', { name }).click()
     await expect(page.getByRole('table', { name: 'Energy details' })).toContainText(`N${run}`)
@@ -254,7 +254,7 @@ test('dark theme', async () => {
     if (table) await expect(page.getByRole('table', { name: table })).toBeVisible()
     if (name === 'power') {
       await page.getByLabel('Device').selectOption({ label: NAME })
-      await page.getByRole('tablist', { name: 'Chart range' }).getByRole('tab', { name: '1 hour' }).click()
+      await page.getByRole('tablist', { name: 'History range' }).getByRole('tab', { name: '1 hour' }).click()
       await expect(page.getByRole('img', { name: /Power consumption.* chart\./ })).toBeVisible()
     }
     await page.screenshot({ path: `${SHOTS}/m6-${name}-dark.png`, fullPage: true })

@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Pager } from '@/components/layout/Pager'
-import { Section } from '@/components/layout/Section'
 import { Status } from '@/components/status/Status'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
@@ -14,8 +13,8 @@ export interface MatrixRow { start: string; text: string; in_progress: boolean }
  * A report like a sheet: periods down, one block per rack (or server) across.
  * parts are the columns inside a block. The period stays in view while scrolling.
  */
-export function ReportMatrix({ title, label, detail, columns, parts, rows, lead, cell, scope }: {
-  title: string; label: string; detail: string; columns: MatrixColumn[]; parts?: string[]; rows: MatrixRow[]
+export function ReportMatrix({ label, columns, parts, rows, lead, cell, scope }: {
+  label: string; columns: MatrixColumn[]; parts?: string[]; rows: MatrixRow[]
   /** A fixed first row, such as the highest value of the range. */
   lead?: { text: string; cell: (column: string, part: number) => ReactNode }
   cell: (column: string, start: string, part: number) => ReactNode; scope: string
@@ -24,8 +23,8 @@ export function ReportMatrix({ title, label, detail, columns, parts, rows, lead,
   const page = Math.min(at.scope === scope ? at.page : 1, Math.max(1, Math.ceil(rows.length / PAGE_SIZE)))
   const inside = parts ?? ['']
   const cells = (get: (column: string, part: number) => ReactNode) => columns.flatMap(c => inside.map((p, i) =>
-    <TableCell key={`${c.id}/${p}`} className={`mono cell-num${i === 0 ? ' matrix-first' : ''}${parts && i === inside.length - 1 ? ' matrix-total' : ''}`}>{get(c.id, i)}</TableCell>))
-  return <Section className="report-matrix" title={title} detail={detail}>
+    <TableCell key={`${c.id}/${p}`} className={`cell-num${i === 0 ? ' matrix-first' : ''}${parts && i === inside.length - 1 ? ' matrix-total' : ''}`}>{get(c.id, i)}</TableCell>))
+  return <div className="report-matrix">
     <div className="table-scroll"><Table aria-label={label}>
       <TableHeader>
         <TableRow>
@@ -34,7 +33,7 @@ export function ReportMatrix({ title, label, detail, columns, parts, rows, lead,
             {c.to ? <Link className="device-link" to={c.to}>{c.name}</Link> : c.name}{c.note && <small className="block muted">{c.note}</small>}
           </TableHead>)}
         </TableRow>
-        {parts && <TableRow>{columns.flatMap(c => parts.map((p, i) => <TableHead key={`${c.id}/${p}`} className={`cell-num${i === 0 ? ' matrix-first' : ''}`}>{p}</TableHead>))}</TableRow>}
+        {parts && <TableRow>{columns.flatMap(c => parts.map((p, i) => <TableHead key={`${c.id}/${p}`} className={`cell-num${i === 0 ? ' matrix-first' : ''}${i === parts.length - 1 ? ' matrix-total' : ''}`}>{p}</TableHead>))}</TableRow>}
       </TableHeader>
       <TableBody>
         {lead && <TableRow className="matrix-lead"><TableHead scope="row" className="matrix-period">{lead.text}</TableHead>{cells(lead.cell)}</TableRow>}
@@ -45,5 +44,5 @@ export function ReportMatrix({ title, label, detail, columns, parts, rows, lead,
       </TableBody>
     </Table></div>
     {rows.length > PAGE_SIZE && <Pager label={`Pages of ${label}`} noun={['period', 'periods']} page={page} size={PAGE_SIZE} total={rows.length} onPage={n => setAt({ scope, page: n })} />}
-  </Section>
+  </div>
 }
