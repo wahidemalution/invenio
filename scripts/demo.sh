@@ -23,10 +23,8 @@ scripts/backup-key.sh "$SECRETS_DIR" >/dev/null
 mock="$SECRETS_DIR/mockbmc"
 mkdir -p "$mock" && chmod 700 "$mock"
 rm -f "$mock"/*.pin "$mock"/*.ca.pem
-# One mock BMC per rack: host 32*dc + 10 + rack (see compose.demo.yaml).
-# Three more belong to credentials that no device uses yet.
-hosts="61 62 190 "
-for dc in 1 2 3 4 5; do for rack in 1 2 3 4 5; do hosts+="$((32 * dc + 10 + rack)) "; done; done
+# One address per mock BMC in compose.demo.yaml, which explains the numbering.
+hosts="$(grep -oE 'ipv4_address: 198\.51\.100\.[0-9]+' compose.demo.yaml | grep -oE '[0-9]+$' | tr '\n' ' ')"
 for n in $hosts; do printf 'FAKE_PASSWORD_bmc_%s\n' "$n" >"$mock/198.51.100.$n.password"; done
 
 docker compose up -d --build --wait --wait-timeout 180
