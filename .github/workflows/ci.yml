@@ -1,0 +1,61 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Every job uses the same Docker-based scripts as local development, so CI
+# never needs production secrets: scripts/bootstrap.sh creates throwaway ones.
+jobs:
+  go-unit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/test.sh go-unit
+
+  go-integration:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/test.sh go-integration
+
+  web-unit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/test.sh web-unit
+
+  e2e:
+    runs-on: ubuntu-24.04
+    needs: [go-unit, web-unit]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install frontend dependencies for Playwright
+        run: docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/frontend":/app -w /app node:24.21.0-bookworm-slim npm ci --no-audit --no-fund
+      - run: scripts/test-e2e.sh
+
+  images:
+    runs-on: ubuntu-24.04
+    needs: [go-unit]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build images twice and compare binaries (reproducibility check)
+        run: |
+          docker build -q -t dcim-a --build-arg VERSION=ci backend
+          docker build -q --no-cache -t dcim-b --build-arg VERSION=ci backend
+          a=$(docker run --rm --entrypoint="" dcim-a /usr/local/bin/dcim version)
+          b=$(docker run --rm --entrypoint="" dcim-b /usr/local/bin/dcim version)
+          test "$a" = "$b"
+          docker create --name ca dcim-a >/dev/null && docker cp ca:/usr/local/bin/dcim /tmp/a
+          docker create --name cb dcim-b >/dev/null && docker cp cb:/usr/local/bin/dcim /tmp/b
+          sha256sum /tmp/a /tmp/b
+          cmp /tmp/a /tmp/b
+      - run: docker build -q -f deploy/docker/caddy.Dockerfile .

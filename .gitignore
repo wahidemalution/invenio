@@ -1,0 +1,26 @@
+# Secrets and local state (never commit)
+.secrets/
+.secrets-*/
+.env
+*.pem
+*.key
+
+# Build output
+/backend/bin/
+/frontend/dist/
+/frontend/node_modules/
+/frontend/test-results/
+/frontend/playwright-report/
+/frontend/coverage/
+/frontend/*.tsbuildinfo
+/mockup/node_modules/
+/mockup/dist/
+
+# Editors
+.idea/
+.vscode/
+*.swp
+.DS_Store
+/frontend/tests/shots/
+/backups/
+__pycache__/

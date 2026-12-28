@@ -1,0 +1,25 @@
+# Sends alerts out of the application (ADR-0013). Add this file only when a
+# channel is configured: it gives the worker, and nothing else, a way out.
+#   docker compose -f compose.yaml -f compose.notify.yaml up -d
+# Guide: docs/runbooks/notifications.md
+services:
+  worker:
+    environment:
+      NOTIFY_WEBHOOK_URL_FILE: /run/secrets/notify_webhook_url
+      NOTIFY_WEBHOOK_CHAT_ID: ${NOTIFY_WEBHOOK_CHAT_ID:-}
+      NOTIFY_SMTP_ADDR: ${NOTIFY_SMTP_ADDR:-}
+      NOTIFY_SMTP_FROM: ${NOTIFY_SMTP_FROM:-}
+      NOTIFY_SMTP_TO: ${NOTIFY_SMTP_TO:-}
+      NOTIFY_SMTP_USERNAME: ${NOTIFY_SMTP_USERNAME:-}
+      NOTIFY_SMTP_PASSWORD_FILE: /run/secrets/notify_smtp_password
+      NOTIFY_CA_FILE: ${NOTIFY_CA_FILE:-}
+      NOTIFY_MIN_SEVERITY: ${NOTIFY_MIN_SEVERITY:-warning}
+    secrets: [db_worker_url, notify_webhook_url, notify_smtp_password]
+    networks: [backend, egress]
+
+networks:
+  egress: {}
+
+secrets:
+  notify_webhook_url: { file: "${SECRETS_DIR:-./.secrets}/notify_webhook_url" }
+  notify_smtp_password: { file: "${SECRETS_DIR:-./.secrets}/notify_smtp_password" }

@@ -1,0 +1,136 @@
+# Disposable test environment. Run via `make test` / scripts/test.sh.
+# Every test container is CPU- and memory-capped so a test run cannot
+# exhaust the host.
+name: invenio-dcim-test
+
+x-go: &go
+  image: invenio-dcim-tools:${TOOLS_TAG:-dev}
+  build:
+    context: ./deploy/docker
+    dockerfile: tools.Dockerfile
+  working_dir: /src/backend
+  user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+  environment:
+    HOME: /tmp
+    GOCACHE: /cache/go-build
+    GOMODCACHE: /cache/mod
+    GOMAXPROCS: "2"
+    GOMEMLIMIT: 1536MiB
+    GOFLAGS: -mod=readonly
+  volumes:
+    - .:/src
+    - go_cache:/cache
+  cpus: 2
+  mem_limit: 2g
+  memswap_limit: 2g
+  pids_limit: 512
+
+services:
+  test-postgres:
+    image: postgres:18.7-alpine
+    # Three groups of tests share it, each test with a pool per role and vault.
+    command: ["postgres", "-c", "max_connections=300"]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_superuser_password
+    secrets:
+      - postgres_superuser_password
+      - db_migrator_password
+      - db_api_password
+      - db_worker_password
+      - db_collector_password
+      - db_backup_password
+      - vault_db_owner_password
+      - vault_db_app_password
+      - vault_db_backup_password
+    volumes:
+      - ./deploy/postgres/10-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+      - ./deploy/postgres/11-backup-role.sh:/docker-entrypoint-initdb.d/11-backup-role.sh:ro
+      # The vault's database shares this disposable server; in every real
+      # stack it is a container of its own.
+      - ./deploy/postgres/vault-roles.sh:/docker-entrypoint-initdb.d/20-vault-roles.sh:ro
+      - ./scripts/ci/test-databases.sh:/docker-entrypoint-initdb.d/90-test-databases.sh:ro
+    tmpfs:
+      - /var/lib/postgresql:size=1g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d dcim"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    # Alias lets the shared bootstrap URLs (host "postgres") work unchanged.
+    networks:
+      default:
+        aliases: [postgres, vault-db]
+    cpus: 2
+    mem_limit: 1g
+
+  # Creates the shared cache volume with the right owner before go runs as non-root.
+  go-cache-init:
+    image: busybox:1.37
+    command: ["sh", "-c", "mkdir -p /cache/go-build /cache/mod && chown -R ${HOST_UID:-1000}:${HOST_GID:-1000} /cache"]
+    volumes:
+      - go_cache:/cache
+
+  go-unit:
+    <<: *go
+    command: ["bash", "/src/scripts/ci/go-unit.sh"]
+    depends_on:
+      go-cache-init: { condition: service_completed_successfully }
+
+  go-integration:
+    <<: *go
+    command: ["bash", "/src/scripts/ci/go-integration.sh"]
+    environment:
+      HOME: /tmp
+      GOCACHE: /cache/go-build
+      GOMODCACHE: /cache/mod
+      GOMAXPROCS: "2"
+      GOMEMLIMIT: 1536MiB
+      GOFLAGS: -mod=readonly
+      TEST_DATABASE_URL_FILE: /run/secrets/db_migrator_url
+      TEST_API_DATABASE_URL_FILE: /run/secrets/db_api_url
+      TEST_COLLECTOR_DATABASE_URL_FILE: /run/secrets/db_collector_url
+      TEST_WORKER_DATABASE_URL_FILE: /run/secrets/db_worker_url
+      TEST_VAULT_OWNER_URL_FILE: /run/secrets/vault_db_owner_url
+      TEST_VAULT_APP_URL_FILE: /run/secrets/vault_db_app_url
+      TEST_DATABASE: ${TEST_DATABASE:-}
+    secrets: [db_migrator_url, db_api_url, db_collector_url, db_worker_url, vault_db_owner_url, vault_db_app_url]
+    depends_on:
+      go-cache-init: { condition: service_completed_successfully }
+      test-postgres: { condition: service_healthy }
+
+  web-unit:
+    image: node:24.21.0-bookworm-slim
+    working_dir: /app
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      HOME: /tmp
+      CI: "true"
+    command: ["bash", "/scripts/web-unit.sh"]
+    volumes:
+      - ./frontend:/app
+      - ./api:/api:ro
+      - ./scripts/ci:/scripts:ro
+    cpus: 2
+    mem_limit: 2g
+    memswap_limit: 2g
+
+volumes:
+  go_cache: {}
+
+secrets:
+  postgres_superuser_password: { file: "${SECRETS_DIR:-./.secrets-test}/postgres_superuser_password" }
+  db_migrator_password: { file: "${SECRETS_DIR:-./.secrets-test}/db_migrator_password" }
+  db_api_password: { file: "${SECRETS_DIR:-./.secrets-test}/db_api_password" }
+  db_worker_password: { file: "${SECRETS_DIR:-./.secrets-test}/db_worker_password" }
+  db_collector_password: { file: "${SECRETS_DIR:-./.secrets-test}/db_collector_password" }
+  db_backup_password: { file: "${SECRETS_DIR:-./.secrets-test}/db_backup_password" }
+  db_migrator_url: { file: "${SECRETS_DIR:-./.secrets-test}/db_migrator_url" }
+  db_api_url: { file: "${SECRETS_DIR:-./.secrets-test}/db_api_url" }
+  db_collector_url: { file: "${SECRETS_DIR:-./.secrets-test}/db_collector_url" }
+  db_worker_url: { file: "${SECRETS_DIR:-./.secrets-test}/db_worker_url" }
+  vault_db_owner_password: { file: "${SECRETS_DIR:-./.secrets-test}/vault_db_owner_password" }
+  vault_db_app_password: { file: "${SECRETS_DIR:-./.secrets-test}/vault_db_app_password" }
+  vault_db_backup_password: { file: "${SECRETS_DIR:-./.secrets-test}/vault_db_backup_password" }
+  vault_db_owner_url: { file: "${SECRETS_DIR:-./.secrets-test}/vault_db_owner_url" }
+  vault_db_app_url: { file: "${SECRETS_DIR:-./.secrets-test}/vault_db_app_url" }

@@ -1,0 +1,27 @@
+# Used by scripts/test-prod.sh only: a mock webhook with a private CA.
+services:
+  worker:
+    environment:
+      NOTIFY_CA_FILE: /run/secrets/notify_ca
+    secrets: [db_worker_url, notify_webhook_url, notify_smtp_password, notify_ca]
+  hook:
+    image: node:24.21.0-bookworm-slim
+    command: ["node", "/hook.mjs"]
+    user: node
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      ORIGIN: https://dcim.test
+    volumes:
+      - ${SECRETS_DIR}/tls:/tls:ro
+      - ./scripts/prodtest-hook.mjs:/hook.mjs:ro
+      - ./scripts/prodtest-check.mjs:/check.mjs:ro
+    networks:
+      backend: {}
+      egress: { aliases: [hook.test] }
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 128m }
+secrets:
+  notify_ca: { file: "${SECRETS_DIR}/tls/ca.pem" }
