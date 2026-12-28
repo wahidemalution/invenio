@@ -32,6 +32,7 @@ var restoreCounts = map[string]string{
 	"users":             `SELECT count(*) FROM users`,
 	"audit_events":      `SELECT count(*) FROM audit_events`,
 	"energy_days":       `SELECT count(*) FROM energy_daily`,
+	"current_days":      `SELECT count(*) FROM current_daily`,
 }
 
 // Each query counts rows that must not exist.

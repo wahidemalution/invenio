@@ -416,6 +416,13 @@ reports a critical DIMM). The new mock flag `-load` scales only the mock's
 power and current readings, so racks differ (`TestScaleLoad`, RED then GREEN).
 Checked: 25 endpoints ready, ampere from 20, whole demo about 370 MB RAM.
 
+Changed 2026-12-28: racks per datacenter now match production (DCI 5, DTP 2,
+EDGE2 2, NEX 7, TVI 7: 23 racks, 161 devices, 26 monitored servers). Every rack
+has an R640 mock that reports ampere, so every rack is in the ampere report;
+rack 5 of DCI, NEX and TVI also has an R630 mock without ampere. TVI and NEX
+use a /26 IPMI network. Known limit: a mock BMC makes a new certificate on
+every start, so after a computer restart the demo must be rebuilt.
+
 ### Rack ampere limit (2026-12-17, ADR-0014 amendment)
 
 Migration 00021 adds `racks.rated_current_a` (check: above 0, at most 1000).
@@ -502,9 +509,15 @@ errors.
 - Ampere per PSU on the Live tab (2026-12-23, ADR-0021): each rack shows PSU A, PSU B, A+B, its limit and how many servers
   report current, and opens to its servers. One chart in the style of the energy report switches
   between current and power; range, site, rack and device filter the whole tab. `GET /monitoring/power` gained `amps_a` and `amps_b`. The device chart starts
-  with ampere. Open: a dated A / B / A+B report with Excel, a limit shared by two racks, and the ampere source for servers
+  with ampere. Open: a limit shared by two racks, and the ampere source for servers
   whose iDRAC reports none (the R630 seen so far) and for switches; reading PDUs needs the owner's decision.
   API, 421 frontend and 76 browser tests pass.
+- Ampere report (2026-12-23, ADR-0022): Power & Energy → Reports opens on Current (A): dates down, racks across with A, B, A+B
+  and the limit, one table per site, highest or average, coloured from 80% and 100% of the limit, with an Excel file in the same
+  layout. One rack also shows its servers. `current_daily` (migration 00024) keeps the record permanently and is filled from
+  the stored 5-minute readings. The kWh report uses the same layout instead of one long list.
+  Results 2026-12-28: Go unit and integration exit 0, no known vulnerabilities, Vitest 428/428, browser suite 76/76. The Excel
+  file is checked as well-formed XML, not opened in Excel.
 - Not done: an independent penetration test, and any test against a real BMC with this branch.
 
 ## Next

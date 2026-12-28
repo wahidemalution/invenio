@@ -151,3 +151,78 @@ FROM (
 GROUP BY x.bucket_start
 ORDER BY x.bucket_start
 LIMIT 1000;
+
+-- Average and highest 5-minute ampere per day, of each server and of each rack
+-- (device NULL). PSU 1 is A, PSU 2 is B (ADR-0021); a bucket whose A and B do
+-- not add up to the server total has neither.
+-- name: RecordCurrentDays :execrows
+WITH raw AS (
+  SELECT p.site_id, p.rack_id, p.device_id, d.day, r.bucket_start,
+    sum(r.avg * r.count) FILTER (WHERE r.scope = '') / NULLIF(sum(r.count) FILTER (WHERE r.scope = ''), 0) AS total,
+    sum(r.avg * r.count) FILTER (WHERE substring(r.scope FROM '\d+') = '1') / NULLIF(sum(r.count) FILTER (WHERE substring(r.scope FROM '\d+') = '1'), 0) AS a,
+    sum(r.avg * r.count) FILTER (WHERE substring(r.scope FROM '\d+') = '2') / NULLIF(sum(r.count) FILTER (WHERE substring(r.scope FROM '\d+') = '2'), 0) AS b
+  FROM site_days d
+  JOIN server_rack_periods p ON p.site_id = d.site_id AND p.from_at < d.ends_at AND p.to_at > d.starts_at
+  JOIN bmc_endpoints e ON e.device_id = p.device_id
+  JOIN metric_rollups r ON r.endpoint_id = e.id AND r.bucket_start >= GREATEST(p.from_at, d.starts_at) AND r.bucket_start < LEAST(p.to_at, d.ends_at)
+  WHERE d.ends_at > sqlc.arg(from_at)::timestamptz AND d.starts_at < sqlc.arg(to_at)::timestamptz
+    AND r.metric_key = 'current_a' AND r.resolution = '5m' AND r.count > 0
+  GROUP BY 1, 2, 3, 4, 5
+), server AS (
+  SELECT site_id, rack_id, device_id, day, bucket_start, total, a, b,
+    abs(COALESCE(a, 0) + COALESCE(b, 0) - total) <= GREATEST(0.02, total * 0.02) AS split
+  FROM raw WHERE total IS NOT NULL
+), load AS (
+  SELECT site_id, rack_id, device_id, day, bucket_start, total, CASE WHEN split THEN a END AS a, CASE WHEN split THEN b END AS b, 1 AS servers FROM server
+  UNION ALL
+  SELECT site_id, rack_id, NULL, day, bucket_start, sum(total), CASE WHEN bool_and(split) THEN sum(a) END, CASE WHEN bool_and(split) THEN sum(b) END, count(*)::integer
+  FROM server WHERE rack_id IS NOT NULL GROUP BY 1, 2, 4, 5
+)
+INSERT INTO current_daily (site_id, rack_id, device_id, day, avg_a, avg_b, avg_total, high_a, high_b, high_total, high_at, servers, buckets)
+SELECT site_id, rack_id, device_id, day, avg(a), avg(b), avg(total),
+  (array_agg(a ORDER BY total DESC, bucket_start))[1], (array_agg(b ORDER BY total DESC, bucket_start))[1], max(total),
+  (array_agg(bucket_start ORDER BY total DESC, bucket_start))[1], max(servers), count(*)::integer
+FROM load GROUP BY 1, 2, 3, 4
+ON CONFLICT ON CONSTRAINT current_daily_key DO UPDATE SET avg_a = excluded.avg_a, avg_b = excluded.avg_b, avg_total = excluded.avg_total,
+  high_a = excluded.high_a, high_b = excluded.high_b, high_total = excluded.high_total, high_at = excluded.high_at,
+  servers = excluded.servers, buckets = excluded.buckets, updated_at = now()
+WHERE excluded.buckets >= current_daily.buckets;
+
+-- One row per period and rack, or per server of one rack. Averages weigh each
+-- day by the time that was read. A or B unknown: -1.
+-- name: CurrentReport :many
+SELECT date_trunc(sqlc.arg(period)::text, c.day::timestamp)::date AS period_start,
+  (CASE WHEN sqlc.arg(by_device)::boolean THEN c.device_id ELSE c.rack_id END)::uuid AS id,
+  (CASE WHEN sqlc.arg(by_device)::boolean THEN d.name ELSE k.name END)::text AS name,
+  c.site_id, s.code AS site_code, m.code AS room_code, k.rated_current_a AS limit_a,
+  (now() AT TIME ZONE known_timezone(s.timezone))::date AS site_today,
+  COALESCE(sum(c.avg_a * c.buckets) / sum(c.buckets) FILTER (WHERE c.avg_a IS NOT NULL), -1)::float8 AS avg_a,
+  COALESCE(sum(c.avg_b * c.buckets) / sum(c.buckets) FILTER (WHERE c.avg_b IS NOT NULL), -1)::float8 AS avg_b,
+  (sum(c.avg_total * c.buckets) / sum(c.buckets))::float8 AS avg_total,
+  COALESCE((array_agg(c.high_a ORDER BY c.high_total DESC, c.high_at))[1], -1)::float8 AS high_a,
+  COALESCE((array_agg(c.high_b ORDER BY c.high_total DESC, c.high_at))[1], -1)::float8 AS high_b,
+  max(c.high_total)::float8 AS high_total,
+  (array_agg(c.high_at ORDER BY c.high_total DESC, c.high_at))[1]::timestamptz AS high_at,
+  max(c.servers)::integer AS servers, sum(c.buckets)::integer AS buckets
+FROM current_daily c
+JOIN sites s ON s.id = c.site_id
+JOIN racks k ON k.id = c.rack_id
+JOIN rooms m ON m.id = k.room_id
+LEFT JOIN devices d ON d.id = c.device_id
+WHERE c.day BETWEEN sqlc.arg(from_day)::date AND sqlc.arg(to_day)::date
+  AND (c.device_id IS NOT NULL) = sqlc.arg(by_device)::boolean
+  AND (sqlc.arg(all_sites)::boolean OR c.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
+  AND (sqlc.narg(site_id)::uuid IS NULL OR c.site_id = sqlc.narg(site_id))
+  AND (sqlc.narg(rack_id)::uuid IS NULL OR c.rack_id = sqlc.narg(rack_id))
+GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
+ORDER BY 1, 5, 3, 2
+LIMIT sqlc.arg(max_rows);
+
+-- Servers in service per rack and period, from the energy ledger.
+-- name: RackServersPerPeriod :many
+SELECT date_trunc(sqlc.arg(period)::text, e.day::timestamp)::date AS period_start, e.rack_id::uuid AS rack_id, count(DISTINCT e.device_id)::integer AS servers
+FROM energy_daily e
+WHERE e.rack_id IS NOT NULL AND e.day BETWEEN sqlc.arg(from_day)::date AND sqlc.arg(to_day)::date
+  AND (sqlc.arg(all_sites)::boolean OR e.site_id = ANY(sqlc.arg(site_ids)::uuid[]))
+  AND (sqlc.narg(rack_id)::uuid IS NULL OR e.rack_id = sqlc.narg(rack_id))
+GROUP BY 1, 2;

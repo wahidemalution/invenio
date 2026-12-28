@@ -89,24 +89,29 @@ describe('energy report page', () => {
   }
   const handlers = { '/api/v1/reports/energy': report, '/api/v1/racks': page({ id: 'r1', code: 'A01', site_id: 's1', name: 'Rack A01' }) }
 
-  it('lists usage per rack and day with coverage, and never 0 for missing data', async () => {
+  it('shows days down and racks across, with coverage and never 0 for missing data', async () => {
     renderAt('/monitoring/energy', handlers)
+    const t = await screen.findByRole('table', { name: 'Energy per day, JKT' })
+    expect(within(t).getAllByRole('columnheader').map(h => h.textContent)).toEqual(['Period', 'A01DH1', 'Outside rackDH1'])
+    const first = within(t).getByRole('rowheader', { name: '1 Dec 2026' }).closest('tr')!
+    expect(within(first).getAllByRole('cell').map(c => c.textContent)).toEqual(['12.5050%', '—'])
+    expect(calls.some(c => c.includes('group=rack&period=day'))).toBe(true)
+  })
+  it('lists each record with its peak and coverage per server', async () => {
+    renderAt('/monitoring/power?tab=energy&report=energy&group=device', handlers)
     const t = await screen.findByRole('table', { name: 'Energy details' })
     const [first, second] = within(t).getAllByRole('row').slice(1)
     expect(first).toHaveTextContent('1 Dec 2026')
     expect(first).toHaveTextContent('12.5 kWh')
     expect(first).toHaveTextContent('50%')
     expect(first).toHaveTextContent('2 of 3')
-    expect(first).toHaveTextContent('JKT · DH1')
-    expect(second).toHaveTextContent('Outside rack')
     expect(second).toHaveTextContent('—')
     expect(second).not.toHaveTextContent('0 kWh')
-    expect(calls.some(c => c.includes('group=rack&period=day'))).toBe(true)
   })
 
   it('switches period and offers the same selection as an Excel file', async () => {
     renderAt('/monitoring/energy', handlers)
-    await screen.findByRole('table', { name: 'Energy details' })
+    await screen.findByRole('table', { name: /^Energy per day/ })
     await userEvent.click(screen.getByRole('tab', { name: 'Yearly' }))
     await userEvent.selectOptions(screen.getByLabelText('Site'), 's1')
     await waitFor(() => expect(calls.at(-1)).toMatch(/period=year.*site_id=s1/))
@@ -116,7 +121,7 @@ describe('energy report page', () => {
 
   it('never combines one rack with the site grouping', async () => {
     renderAt('/monitoring/energy', handlers)
-    await screen.findByRole('table', { name: 'Energy details' })
+    await screen.findByRole('table', { name: /^Energy per day/ })
     await userEvent.selectOptions(screen.getByLabelText('Group by'), 'site')
     await userEvent.selectOptions(screen.getByLabelText('Rack'), 'r1')
     expect(screen.getByLabelText('Group by')).toHaveValue('rack')
@@ -157,20 +162,21 @@ describe('energy report page', () => {
     expect(await screen.findByText('No energy readings in this range.')).toBeInTheDocument()
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
   })
+  const asServers = (h: ReturnType<typeof days>) => ({ ...h, '/api/v1/reports/energy': { ...h['/api/v1/reports/energy'], group: 'device' } })
   it('pages, searches and sorts both tables apart from each other', async () => {
     const racks = Array.from({ length: 16 }, (_, i) => String(i + 1).padStart(2, '0'))
-    renderAt('/monitoring/energy', days(...racks.flatMap((n, i) => [1, 2].map(d => day(d, { id: `r${n}`, name: `R${n}`, room_code: i < 8 ? 'DH1' : 'DH2', kwh: i + 1, peak_w: 100 - i })))))
+    renderAt('/monitoring/power?tab=energy&report=energy&group=device', asServers(days(...racks.flatMap((n, i) => [1, 2].map(d => day(d, { id: `r${n}`, name: `R${n}`, room_code: i < 8 ? 'DH1' : 'DH2', kwh: i + 1, peak_w: 100 - i }))))))
     const names = (t: string) => within(screen.getByRole('table', { name: t })).getAllByRole('row').slice(1).map(r => within(r).getByRole('link').textContent)
-    await screen.findByText('Showing 1–15 of 16 racks')
+    await screen.findByText('Showing 1–15 of 16 servers')
     expect(screen.getByText('Showing 1–15 of 32 records')).toBeInTheDocument()
-    expect(names('Total by rack')[0]).toBe('R16')
+    expect(names('Total by server')[0]).toBe('R16')
     await userEvent.click(within(screen.getByRole('navigation', { name: 'Pages of details' })).getByRole('button', { name: 'Page 3' }))
     expect(screen.getByText('Showing 31–32 of 32 records')).toBeInTheDocument()
-    expect(screen.getByText('Showing 1–15 of 16 racks')).toBeInTheDocument()
+    expect(screen.getByText('Showing 1–15 of 16 servers')).toBeInTheDocument()
     await userEvent.selectOptions(screen.getByLabelText('Sort totals'), 'peak')
-    expect(names('Total by rack')[0]).toBe('R01')
+    expect(names('Total by server')[0]).toBe('R01')
     await userEvent.type(screen.getByLabelText('Search totals'), 'dh2')
-    expect(screen.getByText('Showing 1–8 of 8 racks')).toBeInTheDocument()
+    expect(screen.getByText('Showing 1–8 of 8 servers')).toBeInTheDocument()
     expect(screen.getByText('Showing 31–32 of 32 records')).toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('Search details'), 'zzz')
     expect(screen.getByText('No records match your search.')).toBeInTheDocument()
@@ -179,7 +185,7 @@ describe('energy report page', () => {
   })
   it('resets every report filter at once', async () => {
     renderAt('/monitoring/energy', handlers)
-    await screen.findByRole('table', { name: 'Energy details' })
+    await screen.findByRole('table', { name: /^Energy per day/ })
     expect(screen.queryByRole('button', { name: 'Reset filters' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('tab', { name: 'Monthly' }))
     await userEvent.selectOptions(screen.getByLabelText('Site'), 's1')
@@ -195,6 +201,65 @@ describe('energy report page', () => {
   })
 })
 
+describe('current report (ADR-0022)', () => {
+  const v = (a: number | null, b: number | null, total: number) => ({ a, b, total })
+  const cur = (over: object) => ({ period_start: '2026-12-01', period_end: '2026-12-01', in_progress: false, id: 'k4', name: 'Rak4-RW', site_id: 's1', site_code: 'TVI', room_code: 'DH1', limit_a: 20,
+    average: v(8, 8, 16), highest: v(9.1, 9.5, 18.6), highest_at: '2026-12-01T03:00:00Z', servers: 2, servers_total: 5, hours_read: 24, ...over })
+  const rows = [cur({}), cur({ period_start: '2026-12-03', period_end: '2026-12-03', in_progress: true, highest: v(10, 10.4, 20.4) }),
+    cur({ id: 'k17', name: 'Rak17-RW', limit_a: null, highest: v(null, null, 17) }), cur({ id: 'x1', name: 'Rak41A', site_code: 'DTP', highest: v(3, 3.1, 6.1) })]
+  const servers = [cur({ id: 'd1', name: 'srv-01', limit_a: null, servers_total: null, highest: v(0.7, 0.5, 1.2) })]
+  const handlers = { '/api/v1/racks': page({ id: 'k4', code: 'R4', room_code: 'DH1', site_id: 's1', name: 'Rak4-RW' }),
+    '/api/v1/reports/current': (u: string) => ({ group: u.includes('group=device') ? 'device' : 'rack', period: new URLSearchParams(u.split('?')[1]).get('period'), from: '2026-12-01', to: '2026-12-03',
+      rows: u.includes('group=device') ? servers : u.includes('rack_id=k4') ? rows.slice(0, 2) : rows }) }
+  const line = (t: HTMLElement, name: string | RegExp) => within(within(t).getByRole('rowheader', { name }).closest('tr')!).getAllByRole('cell').map(c => c.textContent)
+
+  it('opens first and shows dates down, racks across with A, B, A+B and the limit, per site', async () => {
+    renderAt('/monitoring/power?tab=energy', handlers)
+    const t = await screen.findByRole('table', { name: 'Current report, TVI' })
+    expect(within(t).getAllByRole('columnheader').map(h => h.textContent)).toEqual(['Period', 'Rak4-RWLimit 20 A', 'Rak17-RWNo limit set', 'A', 'B', 'A+B', 'A', 'B', 'A+B'])
+    expect(within(t).getAllByRole('rowheader').map(h => h.textContent)).toEqual(['Highest shown', '3 Dec 2026In progress', '1 Dec 2026'])
+    expect(line(t, '1 Dec 2026')).toEqual(['9.10', '9.50', '18.6093%', '—', '—', '17.00'])
+    expect(line(t, /3 Dec 2026/)).toEqual(['10.00', '10.40', '20.40102%', '—', '—', '—'])
+    expect(line(t, 'Highest shown')).toEqual(['10.00', '10.40', '20.40102%', '—', '—', '17.00'])
+    for (const cell of within(t).getAllByText('20.40')) expect(cell).toHaveClass('critical')
+    expect(within(t).getByText('18.60')).toHaveClass('warning')
+    expect(screen.getByRole('table', { name: 'Current report, DTP' })).toHaveTextContent('6.10')
+    expect(screen.queryByText(/^Showing/)).not.toBeInTheDocument()
+    expect(calls.some(c => c.includes('/reports/energy'))).toBe(false)
+  })
+  it('never says 100% below the limit', async () => {
+    renderAt('/monitoring/power?tab=energy', { ...handlers, '/api/v1/reports/current': { group: 'rack', period: 'day', from: '2026-12-01', to: '2026-12-03', rows: [cur({ highest: v(9.9, 10.06, 19.96) })] } })
+    expect(line(await screen.findByRole('table', { name: 'Current report, TVI' }), '1 Dec 2026')).toEqual(['9.90', '10.06', '19.9699%'])
+  })
+  it('switches to the average and offers the same choice as an Excel file', async () => {
+    renderAt('/monitoring/power?tab=energy', handlers)
+    const t = await screen.findByRole('table', { name: 'Current report, TVI' })
+    await userEvent.click(screen.getByRole('tab', { name: 'Average' }))
+    expect(line(t, '1 Dec 2026').slice(0, 3)).toEqual(['8.00', '8.00', '16.0080%'])
+    await userEvent.click(screen.getByRole('tab', { name: 'Monthly' }))
+    await waitFor(() => expect(screen.getByRole('link', { name: /Download Excel/ })).toHaveAttribute('href', expect.stringMatching(/reports\/current.*group=rack&period=month.*value=average.*format=xlsx/)))
+  })
+  it('adds the servers of one chosen rack', async () => {
+    renderAt('/monitoring/power?tab=energy', handlers)
+    await screen.findByRole('table', { name: 'Current report, TVI' })
+    expect(calls.some(c => c.includes('group=device'))).toBe(false)
+    await userEvent.selectOptions(screen.getByLabelText('Rack'), 'k4')
+    const t = await screen.findByRole('table', { name: 'Current report, servers in Rak4-RW' })
+    expect(line(t, '1 Dec 2026')).toEqual(['0.70', '0.50', '1.20'])
+    expect(screen.getByText('Servers with current').nextElementSibling).toHaveTextContent('2 of 5')
+  })
+  it('keeps the kWh report one click away', async () => {
+    renderAt('/monitoring/power?tab=energy', { ...handlers, '/api/v1/reports/energy': { group: 'rack', period: 'day', from: '2026-12-01', to: '2026-12-02', rows: [row()] } })
+    await userEvent.click(await screen.findByRole('tab', { name: 'Energy (kWh)' }))
+    expect(await screen.findByRole('table', { name: 'Energy details' })).toBeInTheDocument()
+  })
+  it('explains an empty record', async () => {
+    renderAt('/monitoring/power?tab=energy', { ...handlers, '/api/v1/reports/current': { group: 'rack', period: 'day', from: '2026-12-01', to: '2026-12-03', rows: [] } })
+    expect(await screen.findByText(/No current records in this range/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Download Excel/ })).not.toBeInTheDocument()
+  })
+})
+
 describe('power and energy page (ADR-0020)', () => {
   const report = { group: 'rack', period: 'day', from: '2026-12-01', to: '2026-12-02', rows: [row()] }
   const handlers = { '/api/v1/reports/energy': report, '/api/v1/racks': page(), '/api/v1/monitoring/power': power, '/api/v1/monitoring/power/history': history, '/api/v1/monitoring/health': page() }
@@ -203,33 +268,34 @@ describe('power and energy page (ADR-0020)', () => {
   it('opens the old address on the report tab with its filters', async () => {
     const { router } = renderAt('/monitoring/energy?site=s1', handlers)
     expect(await screen.findByRole('heading', { level: 1, name: 'Power & Energy' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Energy report' })).toHaveAttribute('aria-selected', 'true')
-    expect(at(router)).toBe('/monitoring/power?site=s1&tab=energy')
+    expect(screen.getByRole('tab', { name: 'Reports' })).toHaveAttribute('aria-selected', 'true')
+    expect(at(router)).toBe('/monitoring/power?site=s1&tab=energy&report=energy')
     await waitFor(() => expect(calls.some(c => c.includes('/reports/energy') && c.includes('site_id=s1'))).toBe(true))
   })
   it('keeps the site on both tabs and the report filters on the way back', async () => {
     renderAt('/monitoring/power', handlers)
     await userEvent.selectOptions(await screen.findByLabelText('Site'), 's1')
-    expect(calls.some(c => c.includes('/reports/energy'))).toBe(false)
-    await userEvent.click(screen.getByRole('tab', { name: 'Energy report' }))
+    expect(calls.some(c => c.includes('/reports/'))).toBe(false)
+    await userEvent.click(screen.getByRole('tab', { name: 'Reports' }))
+    await userEvent.click(await screen.findByRole('tab', { name: 'Energy (kWh)' }))
     expect(await screen.findByRole('table', { name: 'Energy details' })).toBeInTheDocument()
     expect(screen.getByLabelText('Site')).toHaveValue('s1')
     await userEvent.click(screen.getByRole('tab', { name: 'Monthly' }))
     await userEvent.click(screen.getByRole('tab', { name: 'Live' }))
     expect(await screen.findByRole('table', { name: 'Current by rack' })).toBeInTheDocument()
     expect(screen.getByLabelText('Site')).toHaveValue('s1')
-    await userEvent.click(screen.getByRole('tab', { name: 'Energy report' }))
+    await userEvent.click(screen.getByRole('tab', { name: 'Reports' }))
     expect(await screen.findByRole('tab', { name: 'Monthly' })).toHaveAttribute('aria-selected', 'true')
   })
   it('reset clears the report filters and stays on the tab', async () => {
-    const { router } = renderAt('/monitoring/power?tab=energy&site=s1&period=year&group=nonsense', handlers)
+    const { router } = renderAt('/monitoring/power?tab=energy&report=energy&site=s1&period=year&group=nonsense', handlers)
     expect(await screen.findByLabelText('Group by')).toHaveValue('rack')
     await userEvent.click(screen.getByRole('button', { name: 'Reset filters' }))
-    expect(at(router)).toBe('/monitoring/power?tab=energy')
+    expect(at(router)).toBe('/monitoring/power?tab=energy&report=energy')
   })
   it('one click on a tab is one step back', async () => {
     const { router } = renderAt('/monitoring/power', handlers)
-    await userEvent.click(await screen.findByRole('tab', { name: 'Energy report' }))
+    await userEvent.click(await screen.findByRole('tab', { name: 'Reports' }))
     await router.navigate(-1)
     await waitFor(() => expect(at(router)).toBe('/monitoring/power'))
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Live' })).toHaveAttribute('aria-selected', 'true'))

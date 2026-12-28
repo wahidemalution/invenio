@@ -203,7 +203,7 @@ test('power history, rack power and the energy report with its Excel file', asyn
 
   // ADR-0020: the old address opens the report tab.
   await page.goto('/monitoring/energy')
-  await expect(page).toHaveURL(/\/monitoring\/power\?tab=energy$/)
+  await expect(page).toHaveURL(/\/monitoring\/power\?tab=energy&report=energy$/)
   await page.getByLabel('Site').selectOption(siteId)
   for (const name of ['Weekly', 'Monthly', 'Yearly', 'Daily']) {
     await page.getByRole('tab', { name }).click()
@@ -218,11 +218,14 @@ test('power history, rack power and the energy report with its Excel file', asyn
   await page.getByRole('link', { name: 'Download Excel' }).click()
   expect((await download).suggestedFilename()).toMatch(/^energy-rack-day_.*\.xlsx$/)
   expect(await (await download).failure()).toBeNull()
+  // ADR-0022: this iDRAC8 reports no current, so the ampere report says so instead of showing 0.
+  await page.getByRole('tab', { name: 'Current (A)' }).click()
+  await expect(page.getByText(/^No current records in this range/)).toBeVisible()
 })
 
 const screens = [
   ['overview', '/overview', 'Alert list'], ['alerts', '/monitoring/alerts', 'Alert list'],
-  ['power', '/monitoring/power', 'Current by rack'], ['energy', '/monitoring/power?tab=energy', 'Energy details'], ['maintenance', '/operations/maintenance', '']
+  ['power', '/monitoring/power', 'Current by rack'], ['current-report', '/monitoring/power?tab=energy', ''], ['energy', '/monitoring/power?tab=energy&report=energy', ''], ['maintenance', '/operations/maintenance', '']
 ] as const
 
 test('mobile layouts have no horizontal overflow', async ({ browser }) => {

@@ -9,7 +9,9 @@ import { Status } from '@/components/status/Status'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatTime, useDisplayTimezone } from '@/lib/time'
 import { groupName, groups, kwhText, percentText, periods, periodText, placeText, type GroupTotal } from './energy'
+import { FULL_COVERAGE } from './EnergyChart'
 import { wattsText } from './power'
+import { ReportMatrix } from './ReportMatrix'
 
 const PAGE_SIZE = 15
 type Named = Pick<EnergyRow, 'id' | 'name' | 'site_id' | 'site_code' | 'room_code'>
@@ -67,6 +69,29 @@ function EnergyTable<T extends Named>({ title, label, detail, rows, sorts, scope
   </div>
 }
 
+const kwh = new Intl.NumberFormat('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/** kWh with periods down and racks across, one table per site; or sites across. */
+function EnergyMatrix({ report, scope, inventory }: { report: EnergyReport; scope: string; inventory: boolean }) {
+  const noun = periods.find(p => p.value === report.period)?.noun ?? ''
+  const sites = report.group === 'site' ? [''] : [...new Set(report.rows.map(r => r.site_code))].sort()
+  return <>{sites.map(code => {
+    const rows = report.rows.filter(r => code === '' || r.site_code === code)
+    const at = new Map(rows.map(r => [`${idOf(r)}/${r.period_start}`, r]))
+    const columns = [...new Map(rows.map(r => [idOf(r), r])).values()].sort(byName).map(r => ({
+      id: idOf(r), name: groupName(r), note: r.room_code ?? undefined, to: inventory && report.group === 'rack' && r.id ? `/infrastructure/racks/${r.id}` : undefined }))
+    const starts = [...new Map(rows.map(r => [r.period_start, r])).values()].sort((a, b) => b.period_start.localeCompare(a.period_start))
+    return <ReportMatrix key={code} title={`Energy per ${noun}${code && `, ${code}`}`} label={`Energy per ${noun}${code && `, ${code}`}`} scope={scope} columns={columns}
+      detail="In kWh. A percentage below a value: servers were read for only that share of the time, so actual usage is higher."
+      rows={starts.map(r => ({ start: r.period_start, text: periodText(report.period, r), in_progress: r.in_progress }))}
+      cell={(c, start) => {
+        const r = at.get(`${c}/${start}`)
+        if (!r || r.kwh === null) return '—'
+        return <>{r.kwh > 0 && r.kwh < 0.01 ? '<0.01' : kwh.format(r.kwh)}{r.coverage < FULL_COVERAGE && <small className="block muted">{percentText(r.coverage)}</small>}</>
+      }} />
+  })}</>
+}
+
 interface Props { report: EnergyReport; byGroup: GroupTotal[]; scope: string; inventory: boolean }
 
 export function EnergyTables({ report, byGroup, scope, inventory }: Props) {
@@ -82,7 +107,7 @@ export function EnergyTables({ report, byGroup, scope, inventory }: Props) {
         <TableCell className="mono cell-num">{kwhText(g.kwh)}</TableCell><TableCell className="mono cell-num">{wattsText(g.peak_w)}</TableCell><TableCell className="mono cell-num">{percentText(g.coverage)}</TableCell>
       </TableRow>}
     </EnergyTable>}
-    <EnergyTable title="Details" label="Energy details" detail={`One row per ${one} per ${noun}`} rows={report.rows} sorts={detailSorts} scope={scope} noun={['record', 'records']} what="details" tools={many || report.rows.length > PAGE_SIZE}
+    {many && report.group !== 'device' ? <EnergyMatrix report={report} scope={scope} inventory={inventory} /> : <EnergyTable title="Details" label="Energy details" detail={`One row per ${one} per ${noun}`} rows={report.rows} sorts={detailSorts} scope={scope} noun={['record', 'records']} what="details" tools={many || report.rows.length > PAGE_SIZE}
       head={<><TableHead>Period</TableHead><TableHead>{head}</TableHead><TableHead className="cell-num">Energy</TableHead><TableHead className="cell-num">Peak</TableHead><TableHead className="cell-num">Servers reporting</TableHead><TableHead className="cell-num">Coverage</TableHead></>}>
       {r => <TableRow key={`${r.period_start}/${idOf(r)}`}>
         <TableCell>{periodText(report.period, r)}{r.in_progress && <div className="energy-status"><Status tone="unknown">In progress</Status></div>}</TableCell>
@@ -92,6 +117,6 @@ export function EnergyTables({ report, byGroup, scope, inventory }: Props) {
         <TableCell className="mono cell-num">{r.servers_read} of {r.servers}</TableCell>
         <TableCell className="mono cell-num">{percentText(r.coverage)}</TableCell>
       </TableRow>}
-    </EnergyTable>
+    </EnergyTable>}
   </>
 }

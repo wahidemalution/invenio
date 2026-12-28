@@ -247,3 +247,68 @@ func TestEnergyReportInProgressFollowsSite(t *testing.T) {
 		}
 	}
 }
+
+// ADR-0022: averages weigh the time read, the highest keeps its moment, and a
+// rack never shows another site's data.
+func TestCurrentReport(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	a := e.bmcLab(admin, "CUA")
+	b := bmcLab{lab: e.lab(admin, "CUB"), server: a.server}
+	d1, _ := admin.device(a.lab, a.server, "srv-cu1")
+	d2, _ := admin.device(a.lab, a.server, "srv-cu2")
+	put := func(l bmcLab, dev any, day string, avg, high float64, servers, buckets int) {
+		e.exec(`INSERT INTO current_daily (site_id, rack_id, device_id, day, avg_a, avg_b, avg_total, high_a, high_b, high_total, high_at, servers, buckets)
+			VALUES ($1, $2, $3, $4::date, $5::float8 / 2, $5::float8 / 2, $5, $6::float8 / 2, $6::float8 / 2, $6, $4::date + interval '3 hours', $7, $8)`, l.site, l.rack, dev, day, avg, high, servers, buckets)
+	}
+	put(a, nil, "2026-12-01", 10, 12, 1, 288)
+	put(a, nil, "2026-12-02", 20, 21, 1, 96)
+	put(a, d1, "2026-12-01", 10, 12, 1, 288)
+	put(b, nil, "2026-12-01", 5, 6, 1, 288)
+	e.energyDay(d1, a.site, a.rack, "2026-12-01", 1000.0, 86400, 86400)
+	e.energyDay(d2, a.site, a.rack, "2026-12-01", nil, 0, 86400)
+	e.exec(`UPDATE racks SET rated_current_a = 20 WHERE id = $1`, a.rack)
+	get := func(c *client, q string) []any {
+		r := c.do("GET", "/reports/current?"+q, nil)
+		expect(t, r, 200, "")
+		return r.body["rows"].([]any)
+	}
+	rows := get(admin, "group=rack&period=month&from=2026-12-01&to=2026-12-31&site_id="+a.site)
+	if len(rows) != 1 {
+		t.Fatalf("%v", rows)
+	}
+	x := rows[0].(map[string]any)
+	avg, high := x["average"].(map[string]any), x["highest"].(map[string]any)
+	if avg["total"] != 12.5 || avg["a"] != 6.25 || high["total"] != 21.0 || high["b"] != 10.5 || !strings.HasPrefix(x["highest_at"].(string), "2026-12-02") ||
+		x["limit_a"] != 20.0 || x["servers"] != 1.0 || x["servers_total"] != 2.0 || x["hours_read"] != 32.0 || x["name"] != "Rack A01" {
+		t.Fatalf("month %v", x)
+	}
+	if rows = get(admin, "group=rack&period=day&from=2026-12-01&to=2026-12-03"); len(rows) != 3 {
+		t.Fatalf("days without a reading are left out: %v", rows)
+	}
+	rows = get(admin, "group=device&period=day&from=2026-12-01&to=2026-12-03&rack_id="+a.rack)
+	if len(rows) != 1 || rows[0].(map[string]any)["name"] != "srv-cu1" || rows[0].(map[string]any)["limit_a"] != nil {
+		t.Fatalf("servers %v", rows)
+	}
+	noc := e.mkUser(admin, "noc.cu", "noc_operator", &b.site)
+	if rows = get(noc, "group=rack&period=day&from=2026-12-01&to=2026-12-03"); len(rows) != 1 || rows[0].(map[string]any)["site_id"] != b.site {
+		t.Fatalf("site isolation: %v", rows)
+	}
+	if rows = get(noc, "group=device&period=day&from=2026-12-01&to=2026-12-03&rack_id="+a.rack); len(rows) != 0 {
+		t.Fatalf("other site's rack: %v", rows)
+	}
+	for _, q := range []string{"group=site&period=day", "group=device&period=day", "group=rack&period=hour", "group=rack&period=day&format=pdf", "group=rack&period=day&value=min", "group=rack&period=day&from=2026-12-02&to=2026-12-01"} {
+		expect(t, admin.do("GET", "/reports/current?"+q, nil), 422, "validation_failed")
+	}
+	f := admin.do("GET", "/reports/current?group=rack&period=day&from=2026-12-01&to=2026-12-02&format=xlsx&site_id="+a.site, nil)
+	if f.status != 200 {
+		t.Fatalf("xlsx %d", f.status)
+	}
+	sheet := sheetText(t, f.raw)
+	// 12 of 20 A is plain, 21 of 20 A is critical.
+	for _, want := range []string{">Rack A01</t>", ">A+B</t>", `s="6"><v>12</v>`, `s="8"><v>21</v>`, "<mergeCell "} {
+		if !strings.Contains(sheet, want) {
+			t.Fatalf("missing %s in %s", want, sheet)
+		}
+	}
+}

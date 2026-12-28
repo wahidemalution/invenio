@@ -1827,6 +1827,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recorded server input current (ampere) per rack, or per server of one rack, and per day, week, month or year.
+         * @description Average and highest 5 minutes of A (PSU 1), B (PSU 2) and A+B. Days follow the timezone of the site; from and to are widened to whole periods. Records are kept permanently. Periods without a reading are left out. The Excel file has dates down and racks across.
+         */
+        get: operations["getCurrentReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/overview": {
         parameters: {
             query?: never;
@@ -3776,6 +3796,50 @@ export interface components {
             /** Format: date */
             to: string;
             rows: components["schemas"]["EnergyRow"][];
+        };
+        Amps: {
+            /** @description PSU 1; null when the supplies could not be told apart. */
+            a: number | null;
+            /** @description PSU 2; null when the supplies could not be told apart. */
+            b: number | null;
+            total: number;
+        };
+        CurrentReport: {
+            /** @enum {string} */
+            group: "rack" | "device";
+            /** @enum {string} */
+            period: "day" | "week" | "month" | "year";
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            rows: components["schemas"]["CurrentRow"][];
+        };
+        CurrentRow: {
+            /** Format: date */
+            period_start: string;
+            /** Format: date */
+            period_end: string;
+            in_progress: boolean;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: uuid */
+            site_id: string;
+            site_code: string;
+            room_code: string;
+            /** @description Limit of the rack today; null for a server or when not entered. */
+            limit_a: number | null;
+            average: components["schemas"]["Amps"];
+            /** @description Highest 5 minutes of A+B; A and B are those of the same moment. */
+            highest: components["schemas"]["Amps"];
+            /** Format: date-time */
+            highest_at: string;
+            /** @description Most servers read at the same time. */
+            servers: number;
+            /** @description Servers in service in the rack; null for a server or when not recorded. */
+            servers_total: number | null;
+            hours_read: number;
         };
         Overview: {
             alerts: {
@@ -7198,6 +7262,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnergyReport"];
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getCurrentReport: {
+        parameters: {
+            query: {
+                /** @description device needs rack_id. */
+                group: "rack" | "device";
+                period: "day" | "week" | "month" | "year";
+                from?: string;
+                to?: string;
+                site_id?: string;
+                rack_id?: string;
+                /** @description Which value the Excel file shows. */
+                value?: "highest" | "average";
+                format?: "json" | "xlsx";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrentReport"];
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
                 };
             };

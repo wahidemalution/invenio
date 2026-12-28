@@ -257,3 +257,67 @@ func TestLedgerFailureDoesNotStopRetention(t *testing.T) {
 		t.Fatal("5m rollups deleted although the ledger could not record them")
 	}
 }
+
+// ADR-0022: the rack adds servers up in the same 5 minutes, A and B belong to
+// that moment, and retention cannot erode the record.
+func TestCurrentLedger(t *testing.T) {
+	h := newHarness(t)
+	from := time.Now().UTC().Truncate(24 * time.Hour).Add(-20 * time.Hour)
+	day := from.Format("2006-01-02")
+	h.sql(`UPDATE sites SET timezone = 'UTC'`)
+	r := h.rack("RC")
+	var eps, devs []uuid.UUID
+	for _, sn := range []string{"SYNTH-0001", "SYNTH9A"} {
+		fx := map[string]string{"SYNTH-0001": "generic", "SYNTH9A": "dell-idrac9"}[sn]
+		ep := h.monitored(mock.New(t, fx, mock.Creds{Username: "u", Password: "FAKE_PASSWORD_1"}), sn)
+		h.sql(`UPDATE devices SET created_at = $2 WHERE id = (SELECT device_id FROM bmc_endpoints WHERE id = $1)`, ep, from.AddDate(0, 0, -5))
+		h.sql(`INSERT INTO placement_history (device_id, kind, to_rack_id, to_start_u, to_height_u, to_face, reason, occurred_at)
+			SELECT device_id, 'place', $2, 1, 1, 'full', 'x', $3 FROM bmc_endpoints WHERE id = $1`, ep, r, from.AddDate(0, 0, -5))
+		var dev uuid.UUID
+		must(t, h.admin.QueryRow(h.ctx, `SELECT device_id FROM bmc_endpoints WHERE id = $1`, ep).Scan(&dev))
+		eps, devs = append(eps, ep), append(devs, dev)
+	}
+	put := func(ep uuid.UUID, scope string, bucket int, v float64) {
+		h.sql(`INSERT INTO metric_rollups (endpoint_id, site_id, metric_key, scope, resolution, bucket_start, count, min, max, avg, covered_seconds)
+			VALUES ($1, $2, 'current_a', $3, '5m', $4, 5, $5, $5, $5, 300)`, ep, h.site, scope, from.Add(time.Duration(bucket)*5*time.Minute), v)
+	}
+	both := func(ep uuid.UUID, bucket int, a, b float64) {
+		put(ep, "PS1 Current 1", bucket, a)
+		put(ep, "PS2 Current 2", bucket, b)
+		put(ep, "", bucket, a+b)
+	}
+	both(eps[0], 0, 0.5, 0.5)
+	both(eps[0], 1, 1, 0.5) // its own highest
+	both(eps[1], 0, 1, 1)   // together 3.0: the rack's highest
+	both(eps[1], 1, 0.5, 0.5)
+	type rec struct {
+		AvgA, AvgB, HighA, HighB *float64
+		Avg, High                float64
+		At                       time.Time
+		Servers, Buckets         int
+	}
+	get := func(dev *uuid.UUID) (x rec) {
+		must(t, h.admin.QueryRow(h.ctx, `SELECT avg_a, avg_b, high_a, high_b, avg_total, high_total, high_at, servers, buckets FROM current_daily
+			WHERE rack_id = $1 AND device_id IS NOT DISTINCT FROM $2 AND day = $3::date`, r, dev, day).Scan(&x.AvgA, &x.AvgB, &x.HighA, &x.HighB, &x.Avg, &x.High, &x.At, &x.Servers, &x.Buckets))
+		return x
+	}
+	must(t, h.maintainer(time.Now()).RunOnce(h.ctx))
+	if x := get(nil); !near(&x.High, 3) || !near(x.HighA, 1.5) || !near(x.HighB, 1.5) || !x.At.Equal(from) || !near(&x.Avg, 2.75) || !near(x.AvgA, 1.5) || !near(x.AvgB, 1.25) || x.Servers != 2 || x.Buckets != 2 {
+		t.Fatalf("rack %+v", x)
+	}
+	if x := get(&devs[0]); !near(&x.High, 1.5) || !near(x.HighA, 1) || !x.At.Equal(from.Add(5*time.Minute)) || !near(&x.Avg, 1.25) || x.Servers != 1 {
+		t.Fatalf("server %+v", x)
+	}
+	// A third supply cannot be told apart: the total stays, A and B are unknown.
+	put(eps[0], "", 2, 6)
+	put(eps[0], "PS1 Current 1", 2, 2)
+	must(t, h.maintainer(time.Now()).RunOnce(h.ctx))
+	if x := get(nil); !near(&x.High, 6) || x.HighA != nil || x.HighB != nil || x.Buckets != 3 || !near(x.AvgA, 1.5) {
+		t.Fatalf("unsplit %+v", x)
+	}
+	h.sql(`DELETE FROM metric_rollups WHERE metric_key = 'current_a' AND bucket_start > $1`, from)
+	must(t, h.maintainer(time.Now()).RunOnce(h.ctx))
+	if x := get(nil); x.Buckets != 3 {
+		t.Fatalf("a poorer rewrite replaced the record: %+v", x)
+	}
+}

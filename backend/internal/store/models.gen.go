@@ -234,6 +234,23 @@ type ComponentChange struct {
 	ObservedAt  time.Time `json:"observed_at"`
 }
 
+type CurrentDaily struct {
+	SiteID    uuid.UUID   `json:"site_id"`
+	RackID    *uuid.UUID  `json:"rack_id"`
+	DeviceID  *uuid.UUID  `json:"device_id"`
+	Day       pgtype.Date `json:"day"`
+	AvgA      *float64    `json:"avg_a"`
+	AvgB      *float64    `json:"avg_b"`
+	AvgTotal  float64     `json:"avg_total"`
+	HighA     *float64    `json:"high_a"`
+	HighB     *float64    `json:"high_b"`
+	HighTotal float64     `json:"high_total"`
+	HighAt    time.Time   `json:"high_at"`
+	Servers   int32       `json:"servers"`
+	Buckets   int32       `json:"buckets"`
+	UpdatedAt time.Time   `json:"updated_at"`
+}
+
 type Device struct {
 	ID             uuid.UUID  `json:"id"`
 	Name           string     `json:"name"`

@@ -287,6 +287,22 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
 .energy-key { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border: 2px solid var(--energy-partial); border-radius: 50%; }
 .energy-status { margin-top: 4px; }
 :is(th, td).cell-num { text-align: right; }
+/* Reports laid out as a sheet: periods down, racks across. */
+.report-choice { margin-block: 10px 14px; }
+.report-tabs { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.report-matrix table { width: auto; min-width: 100%; }
+.report-matrix :is(th, td) { white-space: nowrap; }
+.report-matrix .matrix-first { border-left: 1px solid var(--border); }
+.report-matrix .matrix-name { text-align: center; }
+.report-matrix .matrix-period { position: sticky; left: 0; z-index: 1; background: var(--card); text-align: left; font-weight: 500; }
+.report-matrix .matrix-total { font-weight: 650; }
+.report-matrix .matrix-lead > :is(th, td) { background: var(--muted); }
+.matrix-alert { display: inline-flex; align-items: baseline; gap: 5px; padding: 2px 6px; margin-right: -6px; border-radius: 4px; }
+.matrix-alert small { font-size: 10px; font-weight: 500; }
+.matrix-alert.warning, .matrix-key.warning { background: color-mix(in srgb, var(--warning) 22%, var(--card)); }
+.matrix-alert.critical, .matrix-key.critical { background: #b3243c; color: #fff; }
+.matrix-key { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 3px; vertical-align: -2px; border: 1px solid var(--border); }
+.report-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; }
 /* Racks that open to their servers; a server name lines up with the rack name. */
 .rack-current-name { display: flex; align-items: center; gap: 6px; }
 .rack-current-server { background: var(--muted); }

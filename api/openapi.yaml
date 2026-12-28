@@ -2065,6 +2065,34 @@ paths:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
               schema: { type: string, format: binary }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/reports/current:
+    get:
+      tags: [monitoring]
+      operationId: getCurrentReport
+      summary: Recorded server input current (ampere) per rack, or per server of one rack, and per day, week, month or year.
+      description: >-
+        Average and highest 5 minutes of A (PSU 1), B (PSU 2) and A+B. Days
+        follow the timezone of the site; from and to are widened to whole
+        periods. Records are kept permanently. Periods without a reading are
+        left out. The Excel file has dates down and racks across.
+      parameters:
+        - { name: group, in: query, required: true, schema: { type: string, enum: [rack, device] }, description: device needs rack_id. }
+        - { name: period, in: query, required: true, schema: { type: string, enum: [day, week, month, year] } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: site_id, in: query, schema: { type: string, format: uuid } }
+        - { name: rack_id, in: query, schema: { type: string, format: uuid } }
+        - { name: value, in: query, schema: { type: string, enum: [highest, average], default: highest }, description: Which value the Excel file shows. }
+        - { name: format, in: query, schema: { type: string, enum: [json, xlsx], default: json } }
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentReport' }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+        default: { $ref: '#/components/responses/Error' }
   /api/v1/overview:
     get:
       tags: [monitoring]
@@ -4014,6 +4042,41 @@ components:
         from: { type: string, format: date }
         to: { type: string, format: date }
         rows: { type: array, items: { $ref: '#/components/schemas/EnergyRow' } }
+    Amps:
+      type: object
+      required: [a, b, total]
+      properties:
+        a: { type: [number, 'null'], description: PSU 1; null when the supplies could not be told apart. }
+        b: { type: [number, 'null'], description: PSU 2; null when the supplies could not be told apart. }
+        total: { type: number }
+    CurrentReport:
+      type: object
+      required: [group, period, from, to, rows]
+      properties:
+        group: { type: string, enum: [rack, device] }
+        period: { type: string, enum: [day, week, month, year] }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        rows: { type: array, items: { $ref: '#/components/schemas/CurrentRow' } }
+    CurrentRow:
+      type: object
+      required: [period_start, period_end, in_progress, id, name, site_id, site_code, room_code, limit_a, average, highest, highest_at, servers, servers_total, hours_read]
+      properties:
+        period_start: { type: string, format: date }
+        period_end: { type: string, format: date }
+        in_progress: { type: boolean }
+        id: { type: string, format: uuid }
+        name: { type: string }
+        site_id: { type: string, format: uuid }
+        site_code: { type: string }
+        room_code: { type: string }
+        limit_a: { type: [number, 'null'], description: Limit of the rack today; null for a server or when not entered. }
+        average: { $ref: '#/components/schemas/Amps' }
+        highest: { allOf: [{ $ref: '#/components/schemas/Amps' }], description: Highest 5 minutes of A+B; A and B are those of the same moment. }
+        highest_at: { type: string, format: date-time }
+        servers: { type: integer, description: Most servers read at the same time. }
+        servers_total: { type: [integer, 'null'], description: Servers in service in the rack; null for a server or when not recorded. }
+        hours_read: { type: number }
     Overview:
       type: object
       required: [alerts, power, health]

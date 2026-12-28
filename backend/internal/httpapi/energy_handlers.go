@@ -215,6 +215,73 @@ func periodEnd(period string, s time.Time) time.Time {
 	return s
 }
 
+// reportFormat reports whether the caller wants an Excel file.
+func reportFormat(w http.ResponseWriter, r *http.Request) (xl, ok bool) {
+	switch r.URL.Query().Get("format") {
+	case "", "json":
+		return false, true
+	case "xlsx":
+		return true, true
+	}
+	invalid(w, r, "format", "Must be json or xlsx.")
+	return false, false
+}
+
+func sendXLSX(w http.ResponseWriter, name string, body []byte) {
+	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(body)
+}
+
+// reportRange reads period, from and to and widens them to whole periods. back
+// replaces how far the default range goes.
+func (a *api) reportRange(w http.ResponseWriter, r *http.Request, sc auth.Scope, site *uuid.UUID, period string, back func(time.Time) time.Time) (from, to time.Time, ok bool) {
+	v := r.URL.Query()
+	spec, known := energyPeriods[period]
+	if !known {
+		invalid(w, r, "period", "Must be day, week, month or year.")
+		return from, to, false
+	}
+	if back == nil {
+		back = spec.back
+	}
+	latest, err := a.d.Auth.Queries().LatestSiteToday(r.Context(), store.LatestSiteTodayParams{AllSites: sc.All, SiteIds: nonNil(sc.Sites), SiteID: site})
+	if err != nil {
+		a.internal(w, r, err)
+		return from, to, false
+	}
+	day := func(name string, def time.Time) (time.Time, bool) {
+		raw := v.Get(name)
+		if raw == "" {
+			return def, true
+		}
+		d, err := time.Parse(isoDay, raw)
+		if err != nil {
+			invalid(w, r, name, "Must be a date like 2026-12-31.")
+			return d, false
+		}
+		return d, true
+	}
+	if to, ok = day("to", latest.Time); !ok {
+		return from, to, false
+	}
+	if from, ok = day("from", back(periodStart(period, to))); !ok {
+		return from, to, false
+	}
+	if to.Before(from) {
+		invalid(w, r, "to", "Must not be before from.")
+		return from, to, false
+	}
+	// Whole periods only: half a month next to full ones misleads.
+	from, to = periodStart(period, from), periodEnd(period, periodStart(period, to))
+	if int(to.Sub(from).Hours()/24) >= spec.maxDays+31 {
+		invalid(w, r, "from", "The range is too long for this period.")
+		return from, to, false
+	}
+	return from, to, true
+}
+
 func (a *api) getEnergyReport(w http.ResponseWriter, r *http.Request) {
 	sc, ok := a.monitorScope(w, r)
 	if !ok {
@@ -229,7 +296,7 @@ func (a *api) getEnergyReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := r.URL.Query()
-	group, period, format := v.Get("group"), v.Get("period"), v.Get("format")
+	group, period := v.Get("group"), v.Get("period")
 	if group != "site" && group != "rack" && group != "device" {
 		invalid(w, r, "group", "Must be site, rack or device.")
 		return
@@ -238,61 +305,20 @@ func (a *api) getEnergyReport(w http.ResponseWriter, r *http.Request) {
 		invalid(w, r, "rack_id", "A report per site cannot be limited to one rack.")
 		return
 	}
-	spec, known := energyPeriods[period]
-	if !known {
-		invalid(w, r, "period", "Must be day, week, month or year.")
-		return
-	}
-	if format != "" && format != "json" && format != "xlsx" {
-		invalid(w, r, "format", "Must be json or xlsx.")
-		return
-	}
-	loc, err := time.LoadLocation(a.d.DisplayTimezone)
-	if err != nil {
-		loc = time.UTC
-	}
-	now := time.Now().In(loc)
-	q := a.d.Auth.Queries()
-	latest, err := q.LatestSiteToday(r.Context(), store.LatestSiteTodayParams{AllSites: sc.All, SiteIds: nonNil(sc.Sites), SiteID: site})
-	if err != nil {
-		a.internal(w, r, err)
-		return
-	}
-	day := func(name string, def time.Time) (time.Time, bool) {
-		raw := v.Get(name)
-		if raw == "" {
-			return def, true
-		}
-		d, err := time.Parse(isoDay, raw)
-		if err != nil {
-			invalid(w, r, name, "Must be a date like 2026-12-31.")
-			return d, false
-		}
-		return d, true
-	}
-	to, ok := day("to", latest.Time)
+	xl, ok := reportFormat(w, r)
 	if !ok {
 		return
 	}
-	back := spec.back
+	var back func(time.Time) time.Time
 	if group == "device" && period == "day" {
 		// 500 servers must fit in one report by default.
 		back = func(t time.Time) time.Time { return t.AddDate(0, 0, -13) }
 	}
-	from, ok := day("from", back(periodStart(period, to)))
+	from, to, ok := a.reportRange(w, r, sc, site, period, back)
 	if !ok {
 		return
 	}
-	if to.Before(from) {
-		invalid(w, r, "to", "Must not be before from.")
-		return
-	}
-	// Whole periods only: half a month next to full ones misleads.
-	from, to = periodStart(period, from), periodEnd(period, periodStart(period, to))
-	if int(to.Sub(from).Hours()/24) >= spec.maxDays+31 {
-		invalid(w, r, "from", "The range is too long for this period.")
-		return
-	}
+	q := a.d.Auth.Queries()
 	fromDay, toDay := pgtype.Date{Time: from, Valid: true}, pgtype.Date{Time: to, Valid: true}
 	rows, err := q.EnergyReport(r.Context(), store.EnergyReportParams{Period: period, Grp: group, FromDay: fromDay, ToDay: toDay,
 		AllSites: sc.All, SiteIds: nonNil(sc.Sites), SiteID: site, RackID: rack, MaxRows: maxEnergyRows + 1})
@@ -346,7 +372,7 @@ func (a *api) getEnergyReport(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Rows = append(out.Rows, d)
 	}
-	if format != "xlsx" {
+	if !xl {
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
@@ -355,15 +381,16 @@ func (a *api) getEnergyReport(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, r, err)
 		return
 	}
+	loc, err := time.LoadLocation(a.d.DisplayTimezone)
+	if err != nil {
+		loc = time.UTC
+	}
 	var buf bytes.Buffer
-	if err := xlsx.Write(&buf, energySheetName, []int{12, 24, 10, 12, 28, 14, 14, 20, 9, 18, 11, 12}, energySheet(out, scope, now)); err != nil {
+	if err := xlsx.Write(&buf, energySheetName, []int{12, 24, 10, 12, 28, 14, 14, 20, 9, 18, 11, 12}, energySheet(out, scope, time.Now().In(loc))); err != nil {
 		a.internal(w, r, err)
 		return
 	}
-	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+energyFileName(group, period, out.From, out.To)+`"`)
-	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(buf.Bytes())
+	sendXLSX(w, energyFileName(group, period, out.From, out.To), buf.Bytes())
 }
 
 // energySheetName is the worksheet of the Excel energy report.

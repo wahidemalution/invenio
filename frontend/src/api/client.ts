@@ -72,6 +72,8 @@ export type PowerHistory = S['PowerHistory']
 export type CurrentHistory = S['CurrentHistory']
 export type EnergyReport = S['EnergyReport']
 export type EnergyRow = S['EnergyRow']
+export type CurrentReport = S['CurrentReport']
+export type CurrentRow = S['CurrentRow']
 export type Overview = S['Overview']
 export type Page<T> = { items: T[]; next_cursor: string | null }
 
@@ -301,9 +303,12 @@ export const api = {
   currentHistory: (f: { range: string; site_id?: string; rack_id?: string }) => getJSON<CurrentHistory>('/api/v1/monitoring/current/history' + q(f)),
   energyReport: (f: EnergyFilters) => getJSON<EnergyReport>('/api/v1/reports/energy' + q({ ...f })),
   energyReportFile: (f: EnergyFilters) => '/api/v1/reports/energy' + q({ ...f, format: 'xlsx' }),
+  currentReport: (f: CurrentFilters) => getJSON<CurrentReport>('/api/v1/reports/current' + q({ ...f })),
+  currentReportFile: (f: CurrentFilters & { value: 'highest' | 'average' }) => '/api/v1/reports/current' + q({ ...f, format: 'xlsx' }),
   overview: (f: { site_id?: string } = {}) => getJSON<Overview>('/api/v1/overview' + q(f))
 }
 
+export interface CurrentFilters { group: CurrentReport['group']; period: CurrentReport['period']; from?: string; to?: string; site_id?: string; rack_id?: string }
 export interface EnergyFilters { group: EnergyReport['group']; period: EnergyReport['period']; from?: string; to?: string; site_id?: string; rack_id?: string }
 
 export interface DeviceFilters {

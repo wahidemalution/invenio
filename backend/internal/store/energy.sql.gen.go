@@ -79,6 +79,117 @@ func (q *Queries) CurrentHistory(ctx context.Context, arg CurrentHistoryParams) 
 	return items, nil
 }
 
+const currentReport = `-- name: CurrentReport :many
+SELECT date_trunc($1::text, c.day::timestamp)::date AS period_start,
+  (CASE WHEN $2::boolean THEN c.device_id ELSE c.rack_id END)::uuid AS id,
+  (CASE WHEN $2::boolean THEN d.name ELSE k.name END)::text AS name,
+  c.site_id, s.code AS site_code, m.code AS room_code, k.rated_current_a AS limit_a,
+  (now() AT TIME ZONE known_timezone(s.timezone))::date AS site_today,
+  COALESCE(sum(c.avg_a * c.buckets) / sum(c.buckets) FILTER (WHERE c.avg_a IS NOT NULL), -1)::float8 AS avg_a,
+  COALESCE(sum(c.avg_b * c.buckets) / sum(c.buckets) FILTER (WHERE c.avg_b IS NOT NULL), -1)::float8 AS avg_b,
+  (sum(c.avg_total * c.buckets) / sum(c.buckets))::float8 AS avg_total,
+  COALESCE((array_agg(c.high_a ORDER BY c.high_total DESC, c.high_at))[1], -1)::float8 AS high_a,
+  COALESCE((array_agg(c.high_b ORDER BY c.high_total DESC, c.high_at))[1], -1)::float8 AS high_b,
+  max(c.high_total)::float8 AS high_total,
+  (array_agg(c.high_at ORDER BY c.high_total DESC, c.high_at))[1]::timestamptz AS high_at,
+  max(c.servers)::integer AS servers, sum(c.buckets)::integer AS buckets
+FROM current_daily c
+JOIN sites s ON s.id = c.site_id
+JOIN racks k ON k.id = c.rack_id
+JOIN rooms m ON m.id = k.room_id
+LEFT JOIN devices d ON d.id = c.device_id
+WHERE c.day BETWEEN $3::date AND $4::date
+  AND (c.device_id IS NOT NULL) = $2::boolean
+  AND ($5::boolean OR c.site_id = ANY($6::uuid[]))
+  AND ($7::uuid IS NULL OR c.site_id = $7)
+  AND ($8::uuid IS NULL OR c.rack_id = $8)
+GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
+ORDER BY 1, 5, 3, 2
+LIMIT $9
+`
+
+type CurrentReportParams struct {
+	Period   string      `json:"period"`
+	ByDevice bool        `json:"by_device"`
+	FromDay  pgtype.Date `json:"from_day"`
+	ToDay    pgtype.Date `json:"to_day"`
+	AllSites bool        `json:"all_sites"`
+	SiteIds  []uuid.UUID `json:"site_ids"`
+	SiteID   *uuid.UUID  `json:"site_id"`
+	RackID   *uuid.UUID  `json:"rack_id"`
+	MaxRows  int32       `json:"max_rows"`
+}
+
+type CurrentReportRow struct {
+	PeriodStart pgtype.Date `json:"period_start"`
+	ID          uuid.UUID   `json:"id"`
+	Name        string      `json:"name"`
+	SiteID      uuid.UUID   `json:"site_id"`
+	SiteCode    string      `json:"site_code"`
+	RoomCode    string      `json:"room_code"`
+	LimitA      *float64    `json:"limit_a"`
+	SiteToday   pgtype.Date `json:"site_today"`
+	AvgA        float64     `json:"avg_a"`
+	AvgB        float64     `json:"avg_b"`
+	AvgTotal    float64     `json:"avg_total"`
+	HighA       float64     `json:"high_a"`
+	HighB       float64     `json:"high_b"`
+	HighTotal   float64     `json:"high_total"`
+	HighAt      time.Time   `json:"high_at"`
+	Servers     int32       `json:"servers"`
+	Buckets     int32       `json:"buckets"`
+}
+
+// One row per period and rack, or per server of one rack. Averages weigh each
+// day by the time that was read. A or B unknown: -1.
+func (q *Queries) CurrentReport(ctx context.Context, arg CurrentReportParams) ([]CurrentReportRow, error) {
+	rows, err := q.db.Query(ctx, currentReport,
+		arg.Period,
+		arg.ByDevice,
+		arg.FromDay,
+		arg.ToDay,
+		arg.AllSites,
+		arg.SiteIds,
+		arg.SiteID,
+		arg.RackID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CurrentReportRow
+	for rows.Next() {
+		var i CurrentReportRow
+		if err := rows.Scan(
+			&i.PeriodStart,
+			&i.ID,
+			&i.Name,
+			&i.SiteID,
+			&i.SiteCode,
+			&i.RoomCode,
+			&i.LimitA,
+			&i.SiteToday,
+			&i.AvgA,
+			&i.AvgB,
+			&i.AvgTotal,
+			&i.HighA,
+			&i.HighB,
+			&i.HighTotal,
+			&i.HighAt,
+			&i.Servers,
+			&i.Buckets,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const energyReport = `-- name: EnergyReport :many
 SELECT date_trunc($1::text, e.day::timestamp)::date AS period_start,
   COALESCE(CASE $2::text WHEN 'site' THEN e.site_id WHEN 'rack' THEN e.rack_id ELSE e.device_id END, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS id,
@@ -333,6 +444,108 @@ func (q *Queries) PowerHistory(ctx context.Context, arg PowerHistoryParams) ([]P
 		return nil, err
 	}
 	return items, nil
+}
+
+const rackServersPerPeriod = `-- name: RackServersPerPeriod :many
+SELECT date_trunc($1::text, e.day::timestamp)::date AS period_start, e.rack_id::uuid AS rack_id, count(DISTINCT e.device_id)::integer AS servers
+FROM energy_daily e
+WHERE e.rack_id IS NOT NULL AND e.day BETWEEN $2::date AND $3::date
+  AND ($4::boolean OR e.site_id = ANY($5::uuid[]))
+  AND ($6::uuid IS NULL OR e.rack_id = $6)
+GROUP BY 1, 2
+`
+
+type RackServersPerPeriodParams struct {
+	Period   string      `json:"period"`
+	FromDay  pgtype.Date `json:"from_day"`
+	ToDay    pgtype.Date `json:"to_day"`
+	AllSites bool        `json:"all_sites"`
+	SiteIds  []uuid.UUID `json:"site_ids"`
+	RackID   *uuid.UUID  `json:"rack_id"`
+}
+
+type RackServersPerPeriodRow struct {
+	PeriodStart pgtype.Date `json:"period_start"`
+	RackID      uuid.UUID   `json:"rack_id"`
+	Servers     int32       `json:"servers"`
+}
+
+// Servers in service per rack and period, from the energy ledger.
+func (q *Queries) RackServersPerPeriod(ctx context.Context, arg RackServersPerPeriodParams) ([]RackServersPerPeriodRow, error) {
+	rows, err := q.db.Query(ctx, rackServersPerPeriod,
+		arg.Period,
+		arg.FromDay,
+		arg.ToDay,
+		arg.AllSites,
+		arg.SiteIds,
+		arg.RackID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RackServersPerPeriodRow
+	for rows.Next() {
+		var i RackServersPerPeriodRow
+		if err := rows.Scan(&i.PeriodStart, &i.RackID, &i.Servers); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recordCurrentDays = `-- name: RecordCurrentDays :execrows
+WITH raw AS (
+  SELECT p.site_id, p.rack_id, p.device_id, d.day, r.bucket_start,
+    sum(r.avg * r.count) FILTER (WHERE r.scope = '') / NULLIF(sum(r.count) FILTER (WHERE r.scope = ''), 0) AS total,
+    sum(r.avg * r.count) FILTER (WHERE substring(r.scope FROM '\d+') = '1') / NULLIF(sum(r.count) FILTER (WHERE substring(r.scope FROM '\d+') = '1'), 0) AS a,
+    sum(r.avg * r.count) FILTER (WHERE substring(r.scope FROM '\d+') = '2') / NULLIF(sum(r.count) FILTER (WHERE substring(r.scope FROM '\d+') = '2'), 0) AS b
+  FROM site_days d
+  JOIN server_rack_periods p ON p.site_id = d.site_id AND p.from_at < d.ends_at AND p.to_at > d.starts_at
+  JOIN bmc_endpoints e ON e.device_id = p.device_id
+  JOIN metric_rollups r ON r.endpoint_id = e.id AND r.bucket_start >= GREATEST(p.from_at, d.starts_at) AND r.bucket_start < LEAST(p.to_at, d.ends_at)
+  WHERE d.ends_at > $1::timestamptz AND d.starts_at < $2::timestamptz
+    AND r.metric_key = 'current_a' AND r.resolution = '5m' AND r.count > 0
+  GROUP BY 1, 2, 3, 4, 5
+), server AS (
+  SELECT site_id, rack_id, device_id, day, bucket_start, total, a, b,
+    abs(COALESCE(a, 0) + COALESCE(b, 0) - total) <= GREATEST(0.02, total * 0.02) AS split
+  FROM raw WHERE total IS NOT NULL
+), load AS (
+  SELECT site_id, rack_id, device_id, day, bucket_start, total, CASE WHEN split THEN a END AS a, CASE WHEN split THEN b END AS b, 1 AS servers FROM server
+  UNION ALL
+  SELECT site_id, rack_id, NULL, day, bucket_start, sum(total), CASE WHEN bool_and(split) THEN sum(a) END, CASE WHEN bool_and(split) THEN sum(b) END, count(*)::integer
+  FROM server WHERE rack_id IS NOT NULL GROUP BY 1, 2, 4, 5
+)
+INSERT INTO current_daily (site_id, rack_id, device_id, day, avg_a, avg_b, avg_total, high_a, high_b, high_total, high_at, servers, buckets)
+SELECT site_id, rack_id, device_id, day, avg(a), avg(b), avg(total),
+  (array_agg(a ORDER BY total DESC, bucket_start))[1], (array_agg(b ORDER BY total DESC, bucket_start))[1], max(total),
+  (array_agg(bucket_start ORDER BY total DESC, bucket_start))[1], max(servers), count(*)::integer
+FROM load GROUP BY 1, 2, 3, 4
+ON CONFLICT ON CONSTRAINT current_daily_key DO UPDATE SET avg_a = excluded.avg_a, avg_b = excluded.avg_b, avg_total = excluded.avg_total,
+  high_a = excluded.high_a, high_b = excluded.high_b, high_total = excluded.high_total, high_at = excluded.high_at,
+  servers = excluded.servers, buckets = excluded.buckets, updated_at = now()
+WHERE excluded.buckets >= current_daily.buckets
+`
+
+type RecordCurrentDaysParams struct {
+	FromAt time.Time `json:"from_at"`
+	ToAt   time.Time `json:"to_at"`
+}
+
+// Average and highest 5-minute ampere per day, of each server and of each rack
+// (device NULL). PSU 1 is A, PSU 2 is B (ADR-0021); a bucket whose A and B do
+// not add up to the server total has neither.
+func (q *Queries) RecordCurrentDays(ctx context.Context, arg RecordCurrentDaysParams) (int64, error) {
+	result, err := q.db.Exec(ctx, recordCurrentDays, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const recordEnergyDays = `-- name: RecordEnergyDays :execrows

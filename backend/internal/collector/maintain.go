@@ -128,7 +128,7 @@ const (
 	ledgerStepDays = 4
 )
 
-// ledger records daily energy and peaks. The last days are rewritten every
+// ledger records daily energy, peaks and ampere. The last days are rewritten every
 // LedgerEvery. At start and every LedgerFull it also walks, a few days per
 // run, over every day whose 5m rollups are still complete (backfill).
 func (m *Maintainer) ledger(ctx context.Context, q *store.Queries, now time.Time) error {
@@ -141,7 +141,10 @@ func (m *Maintainer) ledger(ctx context.Context, q *store.Queries, now time.Time
 		if _, err := q.RecordEnergyDays(ctx, store.RecordEnergyDaysParams{FromAt: from, ToAt: to, Until: now}); err != nil {
 			return err
 		}
-		_, err := q.RecordPowerPeaks(ctx, store.RecordPowerPeaksParams{FromAt: from, ToAt: to})
+		if _, err := q.RecordPowerPeaks(ctx, store.RecordPowerPeaksParams{FromAt: from, ToAt: to}); err != nil {
+			return err
+		}
+		_, err := q.RecordCurrentDays(ctx, store.RecordCurrentDaysParams{FromAt: from, ToAt: to})
 		return err
 	}
 	if now.Sub(m.lastLedger) >= m.opt.LedgerEvery {
