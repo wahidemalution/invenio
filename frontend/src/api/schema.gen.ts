@@ -970,6 +970,113 @@ export interface paths {
         patch: operations["updateCable"];
         trace?: never;
     };
+    "/api/v1/parts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Parts in scope (ADR-0026), ordered by site, device, kind and slot */
+        get: operations["listParts"];
+        put?: never;
+        /**
+         * Record 1 to 64 parts of the same model, all or none (inventory.write for the site)
+         * @description 409 part_serial_taken (details say where the part is, when readable), part_slot_taken, device_archived.
+         */
+        post: operations["createParts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/parts/{partID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                partID: string;
+            };
+            cookie?: never;
+        };
+        /** One part */
+        get: operations["getPart"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Versioned change of what describes a part; its place changes with move
+         * @description 409 stale_version, part_serial_taken.
+         */
+        patch: operations["updatePart"];
+        trace?: never;
+    };
+    "/api/v1/parts/{partID}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                partID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install, remove, relocate or retire a part, with a history row
+         * @description Needs inventory.write for both sites. 409 stale_version, part_slot_taken, device_archived.
+         */
+        post: operations["movePart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/parts/{partID}/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                partID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove an installed part and install a spare or a new part in its slot, in one step
+         * @description Send either part_id with part_row_version, or new_part. 409 stale_version, part_not_installed, part_serial_taken.
+         */
+        post: operations["replacePart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/parts/{partID}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                partID: string;
+            };
+            cookie?: never;
+        };
+        /** Where a part has been, newest first */
+        get: operations["listPartHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ipam/vrfs": {
         parameters: {
             query?: never;
@@ -2879,6 +2986,196 @@ export interface components {
         };
         /** @enum {string} */
         IpamStatus: "active" | "reserved" | "deprecated";
+        /** @enum {string} */
+        PartKind: "disk" | "memory" | "psu" | "cpu" | "nic" | "raid" | "gpu" | "transceiver" | "other";
+        /** @enum {string} */
+        PartStatus: "installed" | "spare" | "repair" | "retired";
+        Part: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["PartKind"];
+            /** @description Null when it is not known; never invented. */
+            serial_number: string | null;
+            part_number: string | null;
+            manufacturer: string | null;
+            model: string | null;
+            /** @description As printed on the label; disk, memory and gpu only. */
+            capacity_gb: number | null;
+            /**
+             * @description Disk only.
+             * @enum {string|null}
+             */
+            media: "ssd" | "hdd" | "nvme" | null;
+            /** @description Memory only. */
+            speed_mts: number | null;
+            /** @description PSU only. */
+            power_w: number | null;
+            vendor: string | null;
+            /** Format: date */
+            purchased_on: string | null;
+            /** Format: date */
+            warranty_until: string | null;
+            notes: string | null;
+            status: components["schemas"]["PartStatus"];
+            /** Format: uuid */
+            site_id: string;
+            site_code: string;
+            /** Format: uuid */
+            device_id: string | null;
+            device_name: string | null;
+            slot: string | null;
+            row_version: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        PartPage: {
+            items: components["schemas"]["Part"][];
+            /** @description Rows that match every filter. */
+            total: number;
+        };
+        CreatePartsRequest: {
+            kind: components["schemas"]["PartKind"];
+            part_number?: string | null;
+            manufacturer?: string | null;
+            model?: string | null;
+            /** @description As printed on the label; disk, memory and gpu only. */
+            capacity_gb?: number | null;
+            /**
+             * @description Disk only.
+             * @enum {string|null}
+             */
+            media?: "ssd" | "hdd" | "nvme" | null;
+            /** @description Memory only. */
+            speed_mts?: number | null;
+            /** @description PSU only. */
+            power_w?: number | null;
+            vendor?: string | null;
+            /** Format: date */
+            purchased_on?: string | null;
+            /** Format: date */
+            warranty_until?: string | null;
+            notes?: string | null;
+            status: components["schemas"]["PartStatus"];
+            /**
+             * Format: uuid
+             * @description Required unless installed.
+             */
+            site_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Required when installed.
+             */
+            device_id?: string | null;
+            reason?: string;
+            items: {
+                serial_number?: string | null;
+                slot?: string | null;
+            }[];
+        };
+        CreatePartsResult: {
+            items: components["schemas"]["Part"][];
+        };
+        UpdatePartRequest: {
+            row_version: number;
+            serial_number?: string | null;
+            part_number?: string | null;
+            manufacturer?: string | null;
+            model?: string | null;
+            /** @description As printed on the label; disk, memory and gpu only. */
+            capacity_gb?: number | null;
+            /**
+             * @description Disk only.
+             * @enum {string|null}
+             */
+            media?: "ssd" | "hdd" | "nvme" | null;
+            /** @description Memory only. */
+            speed_mts?: number | null;
+            /** @description PSU only. */
+            power_w?: number | null;
+            vendor?: string | null;
+            /** Format: date */
+            purchased_on?: string | null;
+            /** Format: date */
+            warranty_until?: string | null;
+            notes?: string | null;
+        };
+        MovePartRequest: {
+            row_version: number;
+            status: components["schemas"]["PartStatus"];
+            /**
+             * Format: uuid
+             * @description Required unless installed.
+             */
+            site_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Required when installed.
+             */
+            device_id?: string | null;
+            slot?: string | null;
+            reason: string;
+        };
+        ReplacePartRequest: {
+            row_version: number;
+            /**
+             * @description What happens to the removed part.
+             * @enum {string}
+             */
+            old_status: "spare" | "repair" | "retired";
+            reason: string;
+            /** Format: uuid */
+            part_id?: string | null;
+            part_row_version?: number;
+            new_part?: {
+                serial_number?: string | null;
+                part_number?: string | null;
+                manufacturer?: string | null;
+                model?: string | null;
+                /** @description As printed on the label; disk, memory and gpu only. */
+                capacity_gb?: number | null;
+                /**
+                 * @description Disk only.
+                 * @enum {string|null}
+                 */
+                media?: "ssd" | "hdd" | "nvme" | null;
+                /** @description Memory only. */
+                speed_mts?: number | null;
+                /** @description PSU only. */
+                power_w?: number | null;
+                vendor?: string | null;
+                /** Format: date */
+                purchased_on?: string | null;
+                /** Format: date */
+                warranty_until?: string | null;
+                notes?: string | null;
+            };
+        };
+        ReplacePartResult: {
+            removed: components["schemas"]["Part"];
+            installed: components["schemas"]["Part"];
+        };
+        /** @description One change of place. from_status is null on the row that recorded the part. A place at a site outside the caller's scope is null. */
+        PartHistoryEntry: {
+            id: number;
+            /** Format: date-time */
+            occurred_at: string;
+            from_status: string | null;
+            from_site_code: string | null;
+            from_device_name: string | null;
+            from_slot: string | null;
+            to_status: components["schemas"]["PartStatus"];
+            to_site_code: string | null;
+            to_device_name: string | null;
+            to_slot: string | null;
+            reason: string | null;
+            actor_username: string | null;
+        };
+        PartHistoryPage: {
+            items: components["schemas"]["PartHistoryEntry"][];
+            next_cursor: string | null;
+        };
         Vrf: {
             /** Format: uuid */
             id: string;
@@ -5755,6 +6052,197 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Cable"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listParts: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Numbered page of `limit` rows. A page after the last one is empty. */
+                page?: number;
+                site_id?: string;
+                device_id?: string;
+                kind?: components["schemas"]["PartKind"];
+                status?: components["schemas"]["PartStatus"];
+                /** @description expired; soon: ends within 90 days; none: not recorded. */
+                warranty?: "expired" | "soon" | "none";
+                /** @description Only parts without a recorded serial number. */
+                no_serial?: boolean;
+                /** @description Substring of serial number, part number, manufacturer, model or device name. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of parts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createParts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePartsRequest"];
+            };
+        };
+        responses: {
+            /** @description Recorded. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatePartsResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getPart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                partID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The part. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Part"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updatePart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                partID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePartRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Part"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    movePart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                partID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MovePartRequest"];
+            };
+        };
+        responses: {
+            /** @description Moved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Part"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    replacePart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                partID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplacePartRequest"];
+            };
+        };
+        responses: {
+            /** @description Replaced. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplacePartResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listPartHistory: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                partID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of history rows. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartHistoryPage"];
                 };
             };
             default: components["responses"]["Error"];

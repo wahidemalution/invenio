@@ -1,5 +1,5 @@
 import {
-  Activity, Bell, Box, Building2, Cable, HeartPulse, KeyRound, Layers3, LayoutDashboard, Network, PanelsTopLeft,
+  Activity, Bell, Box, Building2, Cable, HeartPulse, KeyRound, Layers3, LayoutDashboard, MemoryStick, Network, PanelsTopLeft,
   ScrollText, Server, Settings, ShieldCheck, UserRound, Users, Waypoints, Wrench, Zap, type LucideIcon
 } from 'lucide-react'
 
@@ -39,6 +39,7 @@ export const navigation: NavGroup[] = [
     { label: 'Sites & Rooms', to: '/infrastructure/sites', icon: Building2, milestone: 'M2', summary: 'Sites and rooms with their time zones.' },
     { label: 'Racks', to: '/infrastructure/racks', icon: PanelsTopLeft, milestone: 'M2', summary: 'Front and rear rack elevations, rack unit occupancy, and placement history.' },
     { label: 'Devices', to: '/infrastructure/devices', icon: Server, milestone: 'M2', summary: 'Inventory of servers, switches, PDUs, and storage with their physical locations.' },
+    { label: 'Parts', to: '/infrastructure/parts', icon: MemoryStick, milestone: 'M8', summary: 'Disks, memory, PSUs and other parts with their serial numbers, installed or spare.', keywords: 'disk ram memory psu cpu serial number spare warranty' },
     { label: 'IP Networks', to: '/ipam/prefixes', icon: Network, milestone: 'M3', summary: 'IPMI, Internet, and local networks by site, including device IP assignments.' },
     { label: 'Device Types', to: '/infrastructure/device-types', icon: Box, milestone: 'M2', summary: 'Manufacturer, model, rack unit height, depth, and interface templates.' },
     { label: 'Connections', to: '/infrastructure/connections', icon: Cable, milestone: 'M2', summary: 'Cables, endpoints, labels, and status.', hidden: true },

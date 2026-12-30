@@ -263,6 +263,14 @@ func (a *api) mount(r chi.Router) {
 			r.Post("/maintenance-windows", a.createMaintenanceWindow)
 			r.Post("/maintenance-windows/{windowID}/end", a.endMaintenanceWindow)
 
+			r.Get("/parts", a.listParts)
+			r.Post("/parts", a.createParts)
+			r.Get("/parts/{partID}", a.getPart)
+			r.Patch("/parts/{partID}", a.updatePart)
+			r.Post("/parts/{partID}/move", a.movePartTo)
+			r.Post("/parts/{partID}/replace", a.replacePart)
+			r.Get("/parts/{partID}/history", a.partHistory)
+
 			r.Get("/ipam/vrfs", a.listVrfs)
 			r.Post("/ipam/vrfs", a.createVrf)
 			r.Patch("/ipam/vrfs/{vrfID}", a.updateVrf)

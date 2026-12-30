@@ -402,6 +402,14 @@ func (s *Service) ArchiveDevice(ctx context.Context, in ArchiveInput, inTx func(
 			return newErr(KindConflict, "device_has_addresses", "Release the device's IP addresses before archiving it.",
 				map[string]any{"address_count": addrs})
 		}
+		parts, err := q.CountDeviceParts(ctx, dev.ID)
+		if err != nil {
+			return err
+		}
+		if parts > 0 {
+			return newErr(KindConflict, "device_has_parts", "Remove the device's parts before archiving it.",
+				map[string]any{"part_count": parts})
+		}
 		bmcs, err := q.CountDeviceBmcEndpoints(ctx, dev.ID)
 		if err != nil {
 			return err

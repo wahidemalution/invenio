@@ -18,6 +18,7 @@ import { categoryIcon } from './categoryIcon'
 import { categoryLabel, unitRange } from './elevation'
 import { InterfacesTab } from './InterfacesTab'
 import { BmcTab } from '@/features/bmc/BmcTab'
+import { PartsTab } from '@/features/parts/PartsTab'
 import { DeviceStatusStrip } from '@/features/monitoring/DeviceStatusStrip'
 import { HealthTab } from '@/features/monitoring/HealthTab'
 import { MONITOR_REFRESH_MS } from '@/features/monitoring/monitoring'
@@ -38,12 +39,12 @@ function ArchiveDialog({ device, onClose }: { device: Device; onClose: () => voi
   const [reason, setReason] = useState('')
   const [release, setRelease] = useState(false)
   const [error, setError] = useState('')
-  const [blocked, setBlocked] = useState<'cables' | 'addresses' | 'bmc' | null>(null)
+  const [blocked, setBlocked] = useState<'cables' | 'addresses' | 'parts' | 'bmc' | null>(null)
   const archive = useMutation({
     mutationFn: () => api.archiveDevice(device.id, { row_version: device.row_version, reason: reason.trim(), confirm_release_placement: release }),
     onSuccess: () => { for (const k of ['device', 'devices', 'elevation', 'racks', 'rack']) void client.invalidateQueries({ queryKey: [k] }); onClose() },
     onError: err => {
-      setBlocked(err instanceof ApiError && err.code === 'device_has_cables' ? 'cables' : err instanceof ApiError && err.code === 'device_has_addresses' ? 'addresses' : err instanceof ApiError && err.code === 'device_has_bmc' ? 'bmc' : null)
+      setBlocked(err instanceof ApiError && err.code === 'device_has_cables' ? 'cables' : err instanceof ApiError && err.code === 'device_has_addresses' ? 'addresses' : err instanceof ApiError && err.code === 'device_has_bmc' ? 'bmc' : err instanceof ApiError && err.code === 'device_has_parts' ? 'parts' : null)
       setError(errorText(err))
     }
   })
@@ -63,6 +64,7 @@ function ArchiveDialog({ device, onClose }: { device: Device; onClose: () => voi
         <FormError>{error}</FormError>
         {blocked === 'cables' && <p><Link className="device-link" to={`/infrastructure/connections?device_id=${device.id}`}>Disconnect the device's cables first. View them on the Connections page.</Link></p>}
         {blocked === 'bmc' && <p>Remove the BMC first, from the BMC tab.</p>}
+        {blocked === 'parts' && <p><Link className="device-link" to="?tab=parts" onClick={onClose}>Remove the installed parts first. View them on the Parts tab.</Link></p>}
         {blocked === 'addresses' && <p><Link className="device-link" to={`/ipam/addresses?device_id=${device.id}`}>Release the device's IP addresses first. View them on the IP addresses page.</Link></p>}
         <div className="form-actions">
           <Button type="submit" variant="destructive" disabled={!ready || archive.isPending}>{archive.isPending ? 'Archiving…' : 'Archive device'}</Button>
@@ -148,7 +150,7 @@ function LocationTab({ device: d, writable, onDialog }: { device: Device; writab
   </div>
 }
 
-const tabs = { summary: 'Summary', location: 'Location & history', interfaces: 'Interfaces', health: 'Health', bmc: 'BMC' }
+const tabs = { summary: 'Summary', location: 'Location & history', interfaces: 'Interfaces', parts: 'Parts', health: 'Health', bmc: 'BMC' }
 
 export function DeviceDetailPage() {
   const { deviceId = '' } = useParams()
@@ -212,6 +214,7 @@ export function DeviceDetailPage() {
       <TabsContent value="summary"><DeviceOverview device={d} mon={mon} monitored={monitored} statusPanel={<StatusPanel device={d} writable={writable} onDialog={setDialog} />} /></TabsContent>
       <TabsContent value="location"><LocationTab device={d} writable={writable} onDialog={setDialog} /></TabsContent>
       <TabsContent value="interfaces"><InterfacesTab device={d} writable={writable} /></TabsContent>
+      <TabsContent value="parts"><PartsTab device={d} writable={writable} /></TabsContent>
       <TabsContent value="health">{monitored ? <HealthTab device={d} mon={mon} comps={comps} /> : <p className="empty">You do not have permission to view monitoring at this site.</p>}</TabsContent>
       <TabsContent value="bmc"><BmcTab device={d} /></TabsContent>
     </Tabs>

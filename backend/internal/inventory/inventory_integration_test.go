@@ -478,6 +478,12 @@ func TestDatabaseConstraintsHoldWithoutService(t *testing.T) {
 	if got := code(err); !strings.HasPrefix(got, "42501") {
 		t.Fatalf("history must be append-only for the API role, got %s", got)
 	}
+	for _, sql := range []string{`DELETE FROM part_history`, `UPDATE part_history SET reason = 'x'`, `DELETE FROM parts`} {
+		_, err = f.api.Exec(f.ctx, sql)
+		if got := code(err); !strings.HasPrefix(got, "42501") {
+			t.Fatalf("%s must be refused for the API role, got %s", sql, got)
+		}
+	}
 }
 
 func TestReservationBlocksAndExpires(t *testing.T) {

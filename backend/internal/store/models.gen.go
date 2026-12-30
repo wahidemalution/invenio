@@ -524,6 +524,46 @@ type NotifyOutbox struct {
 	LastError     *string    `json:"last_error"`
 }
 
+type Part struct {
+	ID            uuid.UUID   `json:"id"`
+	Kind          string      `json:"kind"`
+	SerialNumber  *string     `json:"serial_number"`
+	PartNumber    *string     `json:"part_number"`
+	Manufacturer  *string     `json:"manufacturer"`
+	Model         *string     `json:"model"`
+	CapacityGb    *int32      `json:"capacity_gb"`
+	Media         *string     `json:"media"`
+	SpeedMts      *int32      `json:"speed_mts"`
+	PowerW        *int32      `json:"power_w"`
+	Status        string      `json:"status"`
+	SiteID        uuid.UUID   `json:"site_id"`
+	DeviceID      *uuid.UUID  `json:"device_id"`
+	Slot          *string     `json:"slot"`
+	Vendor        *string     `json:"vendor"`
+	PurchasedOn   pgtype.Date `json:"purchased_on"`
+	WarrantyUntil pgtype.Date `json:"warranty_until"`
+	Notes         *string     `json:"notes"`
+	RowVersion    int32       `json:"row_version"`
+	CreatedAt     time.Time   `json:"created_at"`
+	UpdatedAt     time.Time   `json:"updated_at"`
+}
+
+type PartHistory struct {
+	ID           int64      `json:"id"`
+	PartID       uuid.UUID  `json:"part_id"`
+	OccurredAt   time.Time  `json:"occurred_at"`
+	ActorID      *uuid.UUID `json:"actor_id"`
+	FromStatus   *string    `json:"from_status"`
+	FromSiteID   *uuid.UUID `json:"from_site_id"`
+	FromDeviceID *uuid.UUID `json:"from_device_id"`
+	FromSlot     *string    `json:"from_slot"`
+	ToStatus     string     `json:"to_status"`
+	ToSiteID     uuid.UUID  `json:"to_site_id"`
+	ToDeviceID   *uuid.UUID `json:"to_device_id"`
+	ToSlot       *string    `json:"to_slot"`
+	Reason       *string    `json:"reason"`
+}
+
 type Permission struct {
 	Key         string `json:"key"`
 	Description string `json:"description"`

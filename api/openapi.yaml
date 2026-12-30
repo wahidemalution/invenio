@@ -1083,6 +1083,133 @@ paths:
       responses:
         '204': { description: Removed. }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/parts:
+    get:
+      tags: [parts]
+      operationId: listParts
+      summary: Parts in scope (ADR-0026), ordered by site, device, kind and slot
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 100000, default: 1 }, description: 'Numbered page of `limit` rows. A page after the last one is empty.' }
+        - { name: site_id, in: query, schema: { type: string, format: uuid } }
+        - { name: device_id, in: query, schema: { type: string, format: uuid } }
+        - { name: kind, in: query, schema: { $ref: '#/components/schemas/PartKind' } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/PartStatus' } }
+        - { name: warranty, in: query, description: 'expired; soon: ends within 90 days; none: not recorded.', schema: { type: string, enum: [expired, soon, none] } }
+        - { name: no_serial, in: query, description: Only parts without a recorded serial number., schema: { type: boolean, default: false } }
+        - { name: q, in: query, description: 'Substring of serial number, part number, manufacturer, model or device name.', schema: { type: string, maxLength: 100 } }
+      responses:
+        '200':
+          description: Page of parts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartPage' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [parts]
+      operationId: createParts
+      summary: Record 1 to 64 parts of the same model, all or none (inventory.write for the site)
+      description: 409 part_serial_taken (details say where the part is, when readable), part_slot_taken, device_archived.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePartsRequest' }
+      responses:
+        '201':
+          description: Recorded.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreatePartsResult' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/parts/{partID}:
+    parameters:
+      - { name: partID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [parts]
+      operationId: getPart
+      summary: One part
+      responses:
+        '200':
+          description: The part.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Part' }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [parts]
+      operationId: updatePart
+      summary: Versioned change of what describes a part; its place changes with move
+      description: 409 stale_version, part_serial_taken.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdatePartRequest' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Part' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/parts/{partID}/move:
+    parameters:
+      - { name: partID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [parts]
+      operationId: movePart
+      summary: Install, remove, relocate or retire a part, with a history row
+      description: Needs inventory.write for both sites. 409 stale_version, part_slot_taken, device_archived.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MovePartRequest' }
+      responses:
+        '200':
+          description: Moved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Part' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/parts/{partID}/replace:
+    parameters:
+      - { name: partID, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [parts]
+      operationId: replacePart
+      summary: Remove an installed part and install a spare or a new part in its slot, in one step
+      description: Send either part_id with part_row_version, or new_part. 409 stale_version, part_not_installed, part_serial_taken.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReplacePartRequest' }
+      responses:
+        '200':
+          description: Replaced.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReplacePartResult' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/parts/{partID}/history:
+    parameters:
+      - { name: partID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [parts]
+      operationId: listPartHistory
+      summary: Where a part has been, newest first
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Page of history rows.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartHistoryPage' }
+        default: { $ref: '#/components/responses/Error' }
   /api/v1/ipam/vrfs:
     get:
       tags: [ipam]
@@ -3174,6 +3301,161 @@ components:
     IpamStatus:
       type: string
       enum: [active, reserved, deprecated]
+    PartKind: { type: string, enum: [disk, memory, psu, cpu, nic, raid, gpu, transceiver, other] }
+    PartStatus: { type: string, enum: [installed, spare, repair, retired] }
+    Part:
+      type: object
+      required: [id, kind, serial_number, part_number, manufacturer, model, capacity_gb, media, speed_mts, power_w, vendor, purchased_on, warranty_until, notes, status, site_id, site_code, device_id, device_name, slot, row_version, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/PartKind' }
+        serial_number: { type: [string, 'null'], description: Null when it is not known; never invented. }
+        part_number: { type: [string, 'null'], maxLength: 128 }
+        manufacturer: { type: [string, 'null'], maxLength: 100 }
+        model: { type: [string, 'null'], maxLength: 200 }
+        capacity_gb: { type: [integer, 'null'], minimum: 1, maximum: 1000000, description: 'As printed on the label; disk, memory and gpu only.' }
+        media: { type: [string, 'null'], enum: [ssd, hdd, nvme, null], description: Disk only. }
+        speed_mts: { type: [integer, 'null'], minimum: 1, maximum: 100000, description: Memory only. }
+        power_w: { type: [integer, 'null'], minimum: 1, maximum: 100000, description: PSU only. }
+        vendor: { type: [string, 'null'], maxLength: 200 }
+        purchased_on: { type: [string, 'null'], format: date }
+        warranty_until: { type: [string, 'null'], format: date }
+        notes: { type: [string, 'null'], maxLength: 2000 }
+        status: { $ref: '#/components/schemas/PartStatus' }
+        site_id: { type: string, format: uuid }
+        site_code: { type: string }
+        device_id: { type: [string, 'null'], format: uuid }
+        device_name: { type: [string, 'null'] }
+        slot: { type: [string, 'null'] }
+        row_version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    PartPage:
+      type: object
+      required: [items, total]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Part' } }
+        total: { type: integer, description: Rows that match every filter. }
+    CreatePartsRequest:
+      type: object
+      additionalProperties: false
+      required: [kind, status, items]
+      properties:
+        kind: { $ref: '#/components/schemas/PartKind' }
+        part_number: { type: [string, 'null'], maxLength: 128 }
+        manufacturer: { type: [string, 'null'], maxLength: 100 }
+        model: { type: [string, 'null'], maxLength: 200 }
+        capacity_gb: { type: [integer, 'null'], minimum: 1, maximum: 1000000, description: 'As printed on the label; disk, memory and gpu only.' }
+        media: { type: [string, 'null'], enum: [ssd, hdd, nvme, null], description: Disk only. }
+        speed_mts: { type: [integer, 'null'], minimum: 1, maximum: 100000, description: Memory only. }
+        power_w: { type: [integer, 'null'], minimum: 1, maximum: 100000, description: PSU only. }
+        vendor: { type: [string, 'null'], maxLength: 200 }
+        purchased_on: { type: [string, 'null'], format: date }
+        warranty_until: { type: [string, 'null'], format: date }
+        notes: { type: [string, 'null'], maxLength: 2000 }
+        status: { $ref: '#/components/schemas/PartStatus' }
+        site_id: { type: [string, 'null'], format: uuid, description: Required unless installed. }
+        device_id: { type: [string, 'null'], format: uuid, description: Required when installed. }
+        reason: { type: string, maxLength: 500 }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              serial_number: { type: [string, 'null'], maxLength: 128 }
+              slot: { type: [string, 'null'], maxLength: 100 }
+    CreatePartsResult:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Part' } }
+    UpdatePartRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version]
+      properties:
+        row_version: { type: integer }
+        serial_number: { type: [string, 'null'], maxLength: 128 }
+        part_number: { type: [string, 'null'], maxLength: 128 }
+        manufacturer: { type: [string, 'null'], maxLength: 100 }
+        model: { type: [string, 'null'], maxLength: 200 }
+        capacity_gb: { type: [integer, 'null'], minimum: 1, maximum: 1000000, description: 'As printed on the label; disk, memory and gpu only.' }
+        media: { type: [string, 'null'], enum: [ssd, hdd, nvme, null], description: Disk only. }
+        speed_mts: { type: [integer, 'null'], minimum: 1, maximum: 100000, description: Memory only. }
+        power_w: { type: [integer, 'null'], minimum: 1, maximum: 100000, description: PSU only. }
+        vendor: { type: [string, 'null'], maxLength: 200 }
+        purchased_on: { type: [string, 'null'], format: date }
+        warranty_until: { type: [string, 'null'], format: date }
+        notes: { type: [string, 'null'], maxLength: 2000 }
+    MovePartRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version, status, reason]
+      properties:
+        row_version: { type: integer }
+        status: { $ref: '#/components/schemas/PartStatus' }
+        site_id: { type: [string, 'null'], format: uuid, description: Required unless installed. }
+        device_id: { type: [string, 'null'], format: uuid, description: Required when installed. }
+        slot: { type: [string, 'null'], maxLength: 100 }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    ReplacePartRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version, old_status, reason]
+      properties:
+        row_version: { type: integer }
+        old_status: { type: string, enum: [spare, repair, retired], description: What happens to the removed part. }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        part_id: { type: [string, 'null'], format: uuid }
+        part_row_version: { type: integer }
+        new_part:
+          type: object
+          additionalProperties: false
+          properties:
+            serial_number: { type: [string, 'null'], maxLength: 128 }
+            part_number: { type: [string, 'null'], maxLength: 128 }
+            manufacturer: { type: [string, 'null'], maxLength: 100 }
+            model: { type: [string, 'null'], maxLength: 200 }
+            capacity_gb: { type: [integer, 'null'], minimum: 1, maximum: 1000000, description: 'As printed on the label; disk, memory and gpu only.' }
+            media: { type: [string, 'null'], enum: [ssd, hdd, nvme, null], description: Disk only. }
+            speed_mts: { type: [integer, 'null'], minimum: 1, maximum: 100000, description: Memory only. }
+            power_w: { type: [integer, 'null'], minimum: 1, maximum: 100000, description: PSU only. }
+            vendor: { type: [string, 'null'], maxLength: 200 }
+            purchased_on: { type: [string, 'null'], format: date }
+            warranty_until: { type: [string, 'null'], format: date }
+            notes: { type: [string, 'null'], maxLength: 2000 }
+    ReplacePartResult:
+      type: object
+      required: [removed, installed]
+      properties:
+        removed: { $ref: '#/components/schemas/Part' }
+        installed: { $ref: '#/components/schemas/Part' }
+    PartHistoryEntry:
+      type: object
+      description: One change of place. from_status is null on the row that recorded the part. A place at a site outside the caller's scope is null.
+      required: [id, occurred_at, from_status, from_site_code, from_device_name, from_slot, to_status, to_site_code, to_device_name, to_slot, reason, actor_username]
+      properties:
+        id: { type: integer }
+        occurred_at: { type: string, format: date-time }
+        from_status: { type: [string, 'null'] }
+        from_site_code: { type: [string, 'null'] }
+        from_device_name: { type: [string, 'null'] }
+        from_slot: { type: [string, 'null'] }
+        to_status: { $ref: '#/components/schemas/PartStatus' }
+        to_site_code: { type: [string, 'null'] }
+        to_device_name: { type: [string, 'null'] }
+        to_slot: { type: [string, 'null'] }
+        reason: { type: [string, 'null'] }
+        actor_username: { type: [string, 'null'] }
+    PartHistoryPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/PartHistoryEntry' } }
+        next_cursor: { type: [string, 'null'] }
     Vrf:
       type: object
       required: [id, name, description, is_default, row_version, prefix_count, created_at]

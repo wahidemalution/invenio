@@ -1,6 +1,8 @@
 // Fills the demo stack through the public API, so validation, permissions and
 // audit apply as for a person. All names and serials are synthetic. Hardware
 // readings are not written here: they come from polling the mock BMCs.
+import { seedParts } from './demo-parts.mjs'
+
 const { ORIGIN, DEMO_USER, DEMO_PASSWORD, PINS } = process.env
 const pins = Object.fromEntries(PINS.split(',').filter(Boolean).map(kv => kv.split('=')))
 let cookie = ''
@@ -169,6 +171,8 @@ await spare('DTP', 'DL-RW301', 254, pins[254])
 const old = await spare('TVI', 'DL-RW099', 123, pins[124])
 await post(`/bmc/credentials/${old.id}/retire`, { row_version: old.row_version })
 
+const parts = await seedParts(call)
+
 const at = hours => new Date(Date.now() + hours * 3600_000).toISOString()
 await post('/maintenance-windows', { site_id: siteIds.DTP, starts_at: at(48), ends_at: at(50), reason: 'Replace UPS battery (example)' })
-console.log(`Seeded ${dcs.length} sites, ${dcs.reduce((sum, dc) => sum + dc.racks, 0)} racks, ${devices} devices`)
+console.log(`Seeded ${dcs.length} sites, ${dcs.reduce((sum, dc) => sum + dc.racks, 0)} racks, ${devices} devices, ${parts} parts`)

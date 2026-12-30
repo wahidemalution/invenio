@@ -32,5 +32,6 @@ here **before** it is implemented.
 | [0023](0023-power-energy-console.md) | Power & Energy as a monitoring console | Accepted |
 | [0024](0024-infrastructure-lists.md) | Infrastructure lists as one compact table layout | Accepted |
 | [0025](0025-ip-popup-with-available-addresses.md) | View IPs is a popup with the available addresses | Accepted |
+| [0026](0026-parts-inventory.md) | Parts (disks, memory, PSUs) as assets of their own | Accepted |
 
 Template: Context, Options, Decision, Consequences.

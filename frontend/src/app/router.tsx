@@ -12,6 +12,7 @@ import { SitesPage } from '@/features/inventory/SitesPage'
 import { RacksPage } from '@/features/inventory/RacksPage'
 import { RackDetailPage } from '@/features/inventory/RackDetailPage'
 import { DevicesPage } from '@/features/inventory/DevicesPage'
+import { PartsPage } from '@/features/parts/PartsPage'
 import { DeviceDetailPage } from '@/features/inventory/DeviceDetailPage'
 import { ConnectionsPage } from '@/features/inventory/ConnectionsPage'
 import { PrefixesPage } from '@/features/inventory/PrefixesPage'
@@ -31,7 +32,7 @@ import { OldEnergyAddress, PowerEnergyPage } from '@/features/power/PowerEnergyP
 
 export const built = new Set([
   '/overview', '/settings/account', '/settings/users', '/settings/audit', '/settings/collectors', '/settings/vault',
-  '/infrastructure/sites', '/infrastructure/racks', '/infrastructure/devices', '/infrastructure/device-types', '/infrastructure/connections',
+  '/infrastructure/sites', '/infrastructure/racks', '/infrastructure/devices', '/infrastructure/parts', '/infrastructure/device-types', '/infrastructure/connections',
   '/ipam/prefixes', '/ipam/addresses', '/ipam/vlans', '/monitoring/health', '/monitoring/events',
   '/monitoring/alerts', '/monitoring/power', '/operations/maintenance', '/settings/system'
 ])
@@ -80,6 +81,7 @@ export const routes: RouteObject[] = [
           { path: 'infrastructure/racks', element: <RacksPage /> },
           { path: 'infrastructure/racks/:rackId', element: <RackDetailPage /> },
           { path: 'infrastructure/devices', element: <DevicesPage /> },
+          { path: 'infrastructure/parts', element: <PartsPage /> },
           { path: 'infrastructure/devices/:deviceId', element: <DeviceDetailPage /> },
           { path: 'infrastructure/device-types', element: <DeviceTypesPage /> },
           { path: 'infrastructure/connections', element: <ConnectionsPage /> },

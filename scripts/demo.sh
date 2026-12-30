@@ -39,6 +39,6 @@ done
 printf 'FAKE_PASSWORD_demo_0\n' | docker compose exec -T api /usr/local/bin/dcim admin bootstrap -username "$DEMO_USER" -display "Demo Account"
 docker run --rm --network invenio-dcim-demo_backend --cpus 1 --memory 256m --read-only -u "$(id -u):$(id -g)" \
   -e ORIGIN="$APP_PUBLIC_URL" -e DEMO_USER="$DEMO_USER" -e DEMO_PASSWORD="$DEMO_PASSWORD" -e PINS="$pins" \
-  -v "$PWD/scripts/demo-seed.mjs:/seed.mjs:ro" node:24.21.0-bookworm-slim node /seed.mjs
+  -v "$PWD/scripts/demo-seed.mjs:/seed/demo-seed.mjs:ro" -v "$PWD/scripts/demo-parts.mjs:/seed/demo-parts.mjs:ro" node:24.21.0-bookworm-slim node /seed/demo-seed.mjs
 
 echo "Demo: $APP_PUBLIC_URL  username: $DEMO_USER  password: $DEMO_PASSWORD"

@@ -67,7 +67,7 @@ describe('app shell', () => {
     expect(within(el).getAllByRole('button').map(b => [b.textContent, b.getAttribute('aria-expanded')])).toEqual([
       ['Infrastructure', 'true'], ['Monitoring', 'true'], ['Integrations', 'false'], ['Administration', 'false']
     ])
-    expect(labels(el)).toEqual(['Overview', 'Sites & Rooms', 'Racks', 'Devices', 'IP Networks', 'Device Types',
+    expect(labels(el)).toEqual(['Overview', 'Sites & Rooms', 'Racks', 'Devices', 'Parts', 'IP Networks', 'Device Types',
       'Alerts', 'Health', 'Power & Energy', 'Event Log'])
   })
 
@@ -77,7 +77,7 @@ describe('app shell', () => {
     const el = await nav()
     await userEvent.click(group(el, 'Integrations'))
     await userEvent.click(group(el, 'Administration'))
-    expect(labels(el)).toEqual(['Overview', 'Sites & Rooms', 'Racks', 'Devices', 'IP Networks', 'Device Types',
+    expect(labels(el)).toEqual(['Overview', 'Sites & Rooms', 'Racks', 'Devices', 'Parts', 'IP Networks', 'Device Types',
       'Alerts', 'Health', 'Power & Energy', 'Event Log',
       'BMC Connections', 'Credential Vault', 'Users', 'Audit Log', 'System'])
     for (const item of navItems.filter(i => !i.hidden && i.to !== '/settings/account')) {

@@ -24,6 +24,11 @@ export type Device = S['Device']
 export type DevicePlacement = S['DevicePlacement']
 export type PlacementHistoryEntry = S['PlacementHistoryEntry']
 export type DeviceHistoryEntry = S['DeviceHistoryEntry']
+export type Part = S['Part']
+export type PartKind = S['PartKind']
+export type PartStatus = S['PartStatus']
+export type PartHistoryEntry = S['PartHistoryEntry']
+export interface PartFilters { q?: string; kind?: string; status?: string; site_id?: string; device_id?: string; warranty?: string; no_serial?: boolean }
 export type InventoryImport = S['InventoryImport']
 export type ImportRow = S['ImportRow']
 export type Face = S['PlaceDeviceRequest']['face']
@@ -219,6 +224,17 @@ export const api = {
   changeDeviceSite: (id: string, body: S['ChangeDeviceSiteRequest']) => post<Device>(`/api/v1/devices/${enc(id)}/site`, body),
   /** Hostname, status and site changes (ADR-0017); placement moves are in deviceHistory. */
   deviceChanges: (id: string, cursor?: string) => getJSON<Page<DeviceHistoryEntry>>(`/api/v1/devices/${enc(id)}/history` + q({ limit: '50', cursor })),
+
+  /** One numbered page of parts with the total (ADR-0026). */
+  parts: (f: PartFilters, page: number, size: number) => getJSON<S['PartPage']>('/api/v1/parts' + q({
+    limit: String(size), page: String(page), site_id: f.site_id, device_id: f.device_id, kind: f.kind, status: f.status, warranty: f.warranty,
+    no_serial: f.no_serial ? 'true' : undefined, q: f.q
+  })),
+  createParts: (body: S['CreatePartsRequest']) => post<S['CreatePartsResult']>('/api/v1/parts', body),
+  updatePart: (id: string, body: S['UpdatePartRequest']) => patch<Part>(`/api/v1/parts/${enc(id)}`, body),
+  movePart: (id: string, body: S['MovePartRequest']) => post<Part>(`/api/v1/parts/${enc(id)}/move`, body),
+  replacePart: (id: string, body: S['ReplacePartRequest']) => post<S['ReplacePartResult']>(`/api/v1/parts/${enc(id)}/replace`, body),
+  partHistory: (id: string, cursor?: string) => getJSON<Page<PartHistoryEntry>>(`/api/v1/parts/${enc(id)}/history` + q({ limit: '20', cursor })),
 
   interfaces: (deviceId: string) => getJSON<Page<Interface>>(`/api/v1/devices/${enc(deviceId)}/interfaces`),
   createInterface: (deviceId: string, body: S['CreateInterfaceRequest']) => post<Interface>(`/api/v1/devices/${enc(deviceId)}/interfaces`, body),
