@@ -35,6 +35,10 @@ buttons per prefix.
   Search, filters and page are kept in the address.
 - **IP Networks**: one table for all VRFs with a heading row per VRF. Allocate
   address stays visible; Edit and Delete move to a menu.
+  View IPs opens one inset section: a summary (occupied of usable, one bar for
+  used, reserved and available, then prefix size, usable and excluded) and the
+  IP addresses, which load further on request. The bar is drawn only when the
+  counts add up to the usable addresses; the numbers stay as reported.
 - **Device Types**: search and filters run in the page, on the complete list.
 
 - **Font sizes**: the sizes in the handoff are not used. The owner asked to keep

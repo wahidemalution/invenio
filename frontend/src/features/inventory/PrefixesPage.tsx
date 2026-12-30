@@ -1,7 +1,7 @@
 import { Fragment, useId, useState, type FormEvent } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight } from 'lucide-react'
-import { api, type Prefix, type PrefixUtilization } from '@/api/client'
+import { api, type IpAddress, type Prefix, type PrefixUtilization } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { EditorSection, SplitEditor } from '@/components/editor/SplitEditor'
@@ -15,42 +15,14 @@ import { Status } from '@/components/status/Status'
 import { errorText } from '@/features/auth/messages'
 import { InterfaceBinder, type BinderPick } from './InterfaceBinder'
 import { AllocatePreview, PrefixPreview } from './networkPreviews'
-import { formatBig, formatPercent, groupByVrf, ipamStatusLabel, ipamStatusOptions, ipamStatusTone, networkTypeLabel, networkTypes, validatePrefix, type PrefixFormValues } from './ipam'
-import { PrefixAddresses } from './PrefixAddresses'
+import { groupByVrf, ipamStatusLabel, ipamStatusOptions, ipamStatusTone, networkTypeLabel, networkTypes, validatePrefix, type PrefixFormValues } from './ipam'
+import { AddressDialog } from './AddressesPage'
+import { PrefixAddressDetails } from './PrefixAddressDetails'
 import type { FieldErrors } from './forms'
 import { countText, ListPage, ListTable, ListToolbar, RowMenu } from './ListPage'
 import { useDebounced } from './useDebounced'
-import { fetchAll, QueryState, usePermission, useSites } from './shared'
+import { fetchAll, usePermission, useSites } from './shared'
 import { useVrfs } from './VlansPage'
-
-function Big({ value }: { value: string }) {
-  const b = formatBig(value)
-  return <>{b.exact}{b.compact && <small className="block muted">{b.compact}</small>}</>
-}
-
-/** Exact counts for one prefix. Loaded only when the user opens it, never for the whole list. */
-export function UtilizationPanel({ data }: { data: PrefixUtilization }) {
-  const rows: [string, string][] = [['Used', data.used], ['Reserved', data.reserved], ['Available', data.available], ['Usable', data.usable], ['Prefix size', data.size], ['Excluded', data.excluded]]
-  return <div className="util-panel">
-    <p className="util-lead"><strong>{formatPercent(data.used_percent)}</strong> occupied (used + reserved) of <Big value={data.usable} /> usable addresses.</p>
-    <dl className="facts">
-      {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd><Big value={v} /></dd></div>)}
-    </dl>
-    {!data.leaf && <p className="field-hint">Parent prefix: its address space is represented by {data.child_count} {data.child_count === 1 ? 'child prefix' : 'child prefixes'} covering <Big value={data.child_covered} /> addresses. This count is not deducted again, and addresses are allocated from child prefixes.</p>}
-  </div>
-}
-
-function UtilizationBar({ percent }: { percent: number | null }) {
-  if (percent === null) return <span className="muted">—</span>
-  return <span className="usage-bar rack-meter" aria-hidden="true"><i className="used" style={{ width: `${Math.min(100, percent)}%` }} /></span>
-}
-
-function Utilization({ prefix }: { prefix: Prefix }) {
-  const u = useQuery({ queryKey: ['prefix-util', prefix.id], queryFn: () => api.utilization(prefix.id) })
-  return <QueryState query={u} what="utilization" isEmpty={!u.data} emptyText="No utilization data.">
-    {u.data && <><UtilizationBar percent={u.data.used_percent} /><UtilizationPanel data={u.data} /></>}
-  </QueryState>
-}
 
 function refresh(client: ReturnType<typeof useQueryClient>) {
   for (const k of ['prefixes', 'prefix-util', 'addresses', 'vrfs']) void client.invalidateQueries({ queryKey: [k] })
@@ -196,7 +168,7 @@ export function AllocateDialog({ prefix, onClose }: { prefix: Prefix; onClose: (
   </SplitEditor>
 }
 
-type Dlg = { kind: 'create' } | { kind: 'edit' | 'delete' | 'allocate'; prefix: Prefix }
+type Dlg = { kind: 'create' } | { kind: 'edit' | 'delete' | 'allocate'; prefix: Prefix } | { kind: 'address'; prefix: Prefix; address?: IpAddress }
 
 const INDENT = 16
 const MAX_INDENT_LEVELS = 6
@@ -250,13 +222,15 @@ export function PrefixesPage() {
               <TableCell>{networkTypeLabel(p.role)}</TableCell>
               <TableCell><Status tone={ipamStatusTone[p.status]}>{ipamStatusLabel[p.status]}</Status></TableCell>
               <TableCell><div className="address-cell"><strong>{p.address_count}</strong>
-                <Button size="sm" variant="link" aria-expanded={open === p.id} aria-label={`View IPs ${p.network}`} onClick={() => setOpen(open === p.id ? null : p.id)}>View IPs<ChevronRight /></Button></div></TableCell>
+                <Button size="sm" variant="link" aria-expanded={open === p.id} aria-controls={open === p.id ? `${ids}ips` : undefined} aria-label={`View IPs ${p.network}`} onClick={() => setOpen(open === p.id ? null : p.id)}>View IPs<ChevronRight /></Button></div></TableCell>
               {writes && <TableCell className="cell-action">{writable(p) && <div className="list-actions">
                 {p.child_count === 0 && p.status === 'active' && <Button size="sm" variant="outline" aria-label={`Allocate an address from ${p.network}`} onClick={() => setDialog({ kind: 'allocate', prefix: p })}>Allocate address</Button>}
                 <RowMenu of={p.network} onEdit={() => setDialog({ kind: 'edit', prefix: p })} onDelete={() => setDialog({ kind: 'delete', prefix: p })} />
               </div>}</TableCell>}
             </TableRow>
-            {open === p.id && <TableRow className="nested-row"><TableCell colSpan={columns.length} className="wrap"><Utilization prefix={p} /><PrefixAddresses prefix={p} writable={writable(p)} /></TableCell></TableRow>}
+            {open === p.id && <TableRow className="nested-row prefix-row" id={`${ids}ips`}><TableCell colSpan={columns.length} className="wrap">
+              <PrefixAddressDetails prefix={p} writable={writable(p)} onAdd={() => setDialog({ kind: 'address', prefix: p })} onEdit={address => setDialog({ kind: 'address', prefix: p, address })} />
+            </TableCell></TableRow>}
           </Fragment>)}
         </TableBody>)}
       </ListTable>
@@ -265,6 +239,7 @@ export function PrefixesPage() {
     {dialog?.kind === 'create' && <PrefixDialog onClose={() => setDialog(null)} />}
     {dialog?.kind === 'edit' && <PrefixDialog prefix={dialog.prefix} onClose={() => setDialog(null)} />}
     {dialog?.kind === 'delete' && <DeletePrefixDialog prefix={dialog.prefix} onClose={() => setDialog(null)} />}
+    {dialog?.kind === 'address' && <AddressDialog address={dialog.address} siteId={dialog.prefix.site_id ?? undefined} onClose={() => setDialog(null)} />}
     {dialog?.kind === 'allocate' && <AllocateDialog prefix={dialog.prefix} onClose={() => setDialog(null)} />}
   </ListPage>
 }

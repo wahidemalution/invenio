@@ -217,7 +217,7 @@ test('an IPMI network lists the device that uses an address', async () => {
   await pick(dialog.getByLabel('Device', { exact: true }), DEVICE)
   await dialog.getByRole('button', { name: 'Create address' }).click()
   await expect(dialog).toBeHidden()
-  const used = page.getByRole('table', { name: `IPs used in ${CHILD}` })
+  const used = page.getByRole('table', { name: `IP addresses in ${CHILD}` })
   await expect(used.getByRole('row', { name: /10\.77\.1\.50/ }).getByRole('link', { name: DEVICE })).toBeVisible()
 })
 

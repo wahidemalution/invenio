@@ -531,6 +531,9 @@ errors.
   prefixes keep Edit and Delete in a menu. Font sizes are unchanged. Devices has numbered pages of 20: `GET /api/v1/devices` takes
   `page` and returns `total`. Results 2026-12-28: Go unit tests pass, 218 Go integration tests, Vitest 464/464, no known
   vulnerabilities, browser suite 76/76.
+- Alerts in the menu shows the number of active alerts (2026-12-30, ADR-0019), from the Overview's own request.
+- View IPs (2026-12-28, ADR-0024): utilization as one bar with its counts and the IP addresses in one inset section, with Load more
+  for networks of more than 50 addresses. Font sizes are unchanged. No API or Go change.
 - Demo data (2026-12-28): all 23 racks follow the layout of one of the owner's rack sheets (3 switches, 15 servers, patch panel and
   cable management as reservations, one removed server), with invented names, labels, serials and addresses. One server per rack
   has a mock BMC, so the ampere of a rack is that of one server.

@@ -86,6 +86,38 @@ describe('app shell', () => {
     expect(within(el).getByRole('link', { name: 'Audit Log' })).toHaveAttribute('href', '/settings/audit')
   })
 
+  const counts = (critical: number, warning: number) => ({ ...quiet, '/api/v1/overview': { status: 200, body: {
+    alerts: { critical, warning, acknowledged: 0, suppressed: 0, evaluated_at: '2026-12-09T03:00:00Z', evaluation_late: false },
+    power: { id: null, name: '', watts: null, fresh: 0, monitored: 0, total: 0, amps: null, amps_a: null, amps_b: null, amps_fresh: 0, open_alerts: 0 },
+    health: { ok: 0, warning: 0, critical: 0, unknown: 0, stale: 0 } } } })
+  it.each([
+    [1, 0, '1', 'Alerts, 1 active, 1 critical', 'status-critical'],
+    [2, 3, '5', 'Alerts, 5 active, 2 critical', 'status-critical'],
+    [0, 4, '4', 'Alerts, 4 active', 'status-warning'],
+    [0, 120, '99+', 'Alerts, 120 active', 'status-warning']
+  ])('shows the active alerts in the menu: %i critical, %i warning', async (critical, warning, shown, name, tone) => {
+    mockFetch(counts(critical, warning))
+    renderAt('/settings/account')
+    const link = await within(await nav()).findByRole('link', { name })
+    expect(within(link).getByText(shown)).toHaveClass(tone)
+  })
+  it('shows no alert count when there are none, or when it could not be loaded', async () => {
+    const fetched = mockFetch(counts(0, 0))
+    renderAt('/settings/account')
+    await vi.waitFor(() => expect(fetched).toHaveBeenCalledWith('/api/v1/overview', expect.anything()))
+    expect(within(await nav()).getByRole('link', { name: 'Alerts' }).textContent).toBe('Alerts')
+    cleanup()
+    mockFetch(quiet)
+    renderAt('/settings/account')
+    expect(within(await nav()).getByRole('link', { name: 'Alerts' }).textContent).toBe('Alerts')
+  })
+  it('does not ask for the alert count without the monitoring permission', async () => {
+    const fetched = mockFetch({ ...counts(1, 0), '/api/v1/auth/me': { status: 200, body: meBody({ permissions: allPerms.filter(p => p.permission !== 'monitoring.read') }) } })
+    renderAt('/settings/account')
+    expect(within(await nav()).getByRole('link', { name: 'Alerts' }).textContent).toBe('Alerts')
+    expect(fetched.mock.calls.some(c => c[0].startsWith('/api/v1/overview'))).toBe(false)
+  })
+
   it('opens the group of the current page, also on a detail page, and marks its parent', async () => {
     mockFetch(quiet)
     renderAt('/settings/vault/7d1f0c9a-0000-4000-8000-000000000001')

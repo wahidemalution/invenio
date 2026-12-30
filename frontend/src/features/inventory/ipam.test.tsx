@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { routes } from '@/app/router'
 import type { PrefixUtilization } from '@/api/client'
-import { UtilizationPanel } from './PrefixesPage'
+import { AddressUtilization } from './PrefixAddressDetails'
 
 const read = [{ permission: 'inventory.read', all_sites: true, site_ids: [] }]
 const write = [...read, { permission: 'inventory.write', all_sites: true, site_ids: [] }]
@@ -42,21 +42,49 @@ const pfx = (id: string, network: string, parent: string | null, over = {}) => (
   child_count: 0, address_count: 2, row_version: 1, created_at: '2026-12-01T00:00:00Z', ...over
 })
 
-describe('UtilizationPanel', () => {
+describe('AddressUtilization', () => {
+  const v4: PrefixUtilization = { prefix_id: 'p', network: '198.51.100.64/26', family: 4, size: '64', excluded: '2', usable: '62', used: '8', reserved: '1', available: '53',
+    child_covered: '0', child_count: 0, leaf: true, used_percent: 14.52 }
   const v6: PrefixUtilization = {
     prefix_id: 'p', network: '2001:db8::/32', family: 6, size: '79228162514264337593543950336', excluded: '1', usable: '79228162514264337593543950335',
     used: '3', reserved: '0', available: '79228162514264337593543950332', child_covered: '65536', child_count: 1, leaf: false, used_percent: 0
   }
-  it('shows exact IPv6 digits and explains a parent prefix', () => {
-    render(<UtilizationPanel data={v6} />)
-    expect(screen.getByText((t, el) => el?.tagName === 'DD' && t.replace(/\D/g, '').startsWith('79228162514264337593543950336'))).toBeInTheDocument()
+  const value = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent
+  const widths = () => [...screen.getByRole('img').children].map(e => parseFloat((e as HTMLElement).style.width))
+  it('shows what is occupied of the usable addresses, every count and a bar in proportion', () => {
+    render(<AddressUtilization data={v4} />)
+    expect(screen.getByRole('heading', { name: 'Address utilization' })).toBeInTheDocument()
+    expect(screen.getByText('9 of 62 usable addresses')).toBeInTheDocument()
+    expect(screen.getByText('14.52%')).toBeInTheDocument()
+    expect(['Used', 'Reserved', 'Available', 'Prefix size', 'Usable', 'Excluded'].map(value)).toEqual(['8', '1', '53', '64', '62', '2'])
+    expect(screen.getByRole('img', { name: '8 used, 1 reserved, 53 available of 62 usable addresses' })).toBeInTheDocument()
+    expect(widths()[0]).toBeCloseTo(12.9032, 3)
+    expect(widths()[1]).toBeCloseTo(1.6129, 3)
+  })
+  it('keeps every IPv6 digit and explains a parent prefix', () => {
+    render(<AddressUtilization data={v6} />)
+    expect(value('Prefix size')).toContain('79,228,162,514,264,337,593,543,950,336')
     expect(screen.getAllByText(/× 10\^28/).length).toBeGreaterThan(0)
     expect(screen.getByText(/Parent prefix/)).toBeInTheDocument()
   })
-  it('shows a dash when the percentage is null and keeps real zeros', () => {
-    render(<UtilizationPanel data={{ ...v6, usable: '0', used: '0', available: '0', used_percent: null, leaf: true }} />)
-    expect(screen.getByText('—')).toBeInTheDocument()
-    expect(screen.queryByText(/Parent prefix/)).not.toBeInTheDocument()
+  it('draws no bar and no percentage without usable addresses, and keeps real zeros', () => {
+    render(<AddressUtilization data={{ ...v4, usable: '0', used: '0', reserved: '0', available: '0', used_percent: null }} />)
+    expect(screen.getByText('No usable addresses')).toBeInTheDocument()
+    expect(screen.queryByRole('img')).not.toBeInTheDocument()
+    expect(screen.queryByText(/%/)).not.toBeInTheDocument()
+    expect(value('Used')).toBe('0')
+  })
+  it('keeps the reported numbers but draws no bar when they do not add up', () => {
+    render(<AddressUtilization data={{ ...v4, used: '80', used_percent: 130.65 }} />)
+    expect(screen.getByText('130.65%')).toBeInTheDocument()
+    expect(value('Used')).toBe('80')
+    expect(screen.queryByRole('img')).not.toBeInTheDocument()
+    expect(screen.getByText(/do not add up/)).toBeInTheDocument()
+  })
+  it('says unavailable for a missing count instead of zero', () => {
+    render(<AddressUtilization data={{ ...v4, usable: undefined as unknown as string, used_percent: null }} />)
+    expect(screen.getByText('Utilization unavailable')).toBeInTheDocument()
+    expect(value('Usable')).toBe('—')
   })
 })
 
@@ -202,17 +230,60 @@ describe('IP Networks (ADR-0014)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create prefix' }))
     await vi.waitFor(() => expect(sentBodies('POST', '/api/v1/ipam/prefixes')[0]).toMatchObject({ network: '192.168.30.0/24', role: 'ipmi' }))
   })
-  it('lists the IPs used in a network with their device', async () => {
-    mockApi(read, { ...data, '/api/v1/ipam/prefixes': page([pfx('a', '192.0.2.0/24', null, { role: 'ipmi' })]),
-      '/api/v1/ipam/prefixes/a/utilization': { prefix_id: 'a', network: '192.0.2.0/24', family: 4, size: '256', excluded: '2', usable: '254', used: '2', reserved: '0', available: '252', child_covered: '0', child_count: 0, leaf: true, used_percent: 0.79 },
+  const util = { prefix_id: 'a', network: '192.0.2.0/24', family: 4, size: '256', excluded: '2', usable: '254', used: '2', reserved: '0', available: '252', child_covered: '0', child_count: 0, leaf: true, used_percent: 0.79 }
+  it('lists the IP addresses of a network with their device, under the control that opens them', async () => {
+    mockApi(read, { ...data, '/api/v1/ipam/prefixes': page([pfx('a', '192.0.2.0/24', null, { role: 'ipmi' })]), '/api/v1/ipam/prefixes/a/utilization': util,
       '/api/v1/ipam/addresses': page([addr('x1', '192.0.2.10', { device_id: 'd1', device_name: 'srv-r640' }), addr('x2', '192.0.2.11')]) })
     renderAt('/ipam/prefixes')
-    await userEvent.click(await screen.findByRole('button', { name: 'View IPs 192.0.2.0/24' }))
-    const used = await screen.findByRole('table', { name: 'IPs used in 192.0.2.0/24' })
-    expect(within(used).getByRole('link', { name: 'srv-r640' })).toHaveAttribute('href', '/infrastructure/devices/d1')
-    expect(within(used).getByText('Not assigned to a device')).toBeInTheDocument()
+    const view = await screen.findByRole('button', { name: 'View IPs 192.0.2.0/24' })
+    await userEvent.click(view)
+    const table = await screen.findByRole('table', { name: 'IP addresses in 192.0.2.0/24' })
+    expect(document.getElementById(view.getAttribute('aria-controls')!)).toContainElement(table)
+    expect(within(table).getAllByRole('columnheader').map(h => h.textContent)).toEqual(['IP address', 'Device', 'Status', 'Description'])
+    expect(within(table).getByRole('link', { name: 'srv-r640' })).toHaveAttribute('href', '/infrastructure/devices/d1')
+    expect(within(table).getByText('Not assigned to a device')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'IP addresses' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Add IP to/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Load more/ })).not.toBeInTheDocument()
     const calls = (fetch as unknown as { mock: { calls: string[][] } }).mock.calls.map(c => c[0])
     expect(calls.some(c => c?.startsWith('/api/v1/ipam/addresses?') && c.includes('prefix_id=a'))).toBe(true)
+    await userEvent.click(view)
+    expect(table).not.toBeInTheDocument()
+    expect(view).not.toHaveAttribute('aria-controls')
+  })
+  it('says how many of the recorded addresses are shown and loads the rest', async () => {
+    mockApi(read, { ...data, '/api/v1/ipam/prefixes': page([pfx('a', '192.0.2.0/24', null, { address_count: 3 })]), '/api/v1/ipam/prefixes/a/utilization': util })
+    const base = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (!url.startsWith('/api/v1/ipam/addresses')) return base(input, init)
+      return new Response(JSON.stringify(url.includes('cursor=c2') ? page([addr('x3', '192.0.2.12')]) : { items: [addr('x1', '192.0.2.10'), addr('x2', '192.0.2.11')], next_cursor: 'c2' }), { status: 200 })
+    })
+    renderAt('/ipam/prefixes')
+    await userEvent.click(await screen.findByRole('button', { name: 'View IPs 192.0.2.0/24' }))
+    expect(await screen.findByText('Showing the first 2 of 3 IP addresses')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Load more IP addresses' }))
+    expect(await screen.findByText('192.0.2.12')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Load more IP addresses' })).not.toBeInTheDocument()
+  })
+  it('keeps the list when only the utilization fails, and the other way round', async () => {
+    mockApi(write, { ...data, '/api/v1/ipam/prefixes': page([pfx('a', '192.0.2.0/24', null)]), '/api/v1/ipam/prefixes/a/utilization': 500, '/api/v1/ipam/addresses': page([]) })
+    renderAt('/ipam/prefixes')
+    await userEvent.click(await screen.findByRole('button', { name: 'View IPs 192.0.2.0/24' }))
+    expect(within(await screen.findByRole('alert')).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(await screen.findByText('No IP addresses yet.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add IP to 192.0.2.0/24' })).toBeInTheDocument()
+  })
+  it('edits an address and returns the focus to its row', async () => {
+    mockApi(write, { ...data, '/api/v1/ipam/prefixes': page([pfx('a', '192.0.2.0/24', null)]), '/api/v1/ipam/prefixes/a/utilization': util, '/api/v1/ipam/addresses': page([addr('x1', '192.0.2.10')]) })
+    renderAt('/ipam/prefixes')
+    await userEvent.click(await screen.findByRole('button', { name: 'View IPs 192.0.2.0/24' }))
+    const edit = await screen.findByRole('button', { name: 'Edit 192.0.2.10' })
+    await userEvent.click(edit)
+    await screen.findByRole('dialog', { name: /192\.0\.2\.10/ })
+    await userEvent.keyboard('{Escape}')
+    await vi.waitFor(() => expect(edit).toHaveFocus())
+    expect(screen.getByRole('table', { name: 'IP addresses in 192.0.2.0/24' })).toBeInTheDocument()
   })
   it('binds a new address to a device, with the interface optional', async () => {
     mockApi(write, { ...data, '/api/v1/ipam/prefixes': page([pfx('a', '192.0.2.0/24', null)]), '/api/v1/ipam/addresses': page([]),

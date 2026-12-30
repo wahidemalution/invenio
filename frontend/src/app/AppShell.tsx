@@ -1,8 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, ChevronsUpDown, LogOut, Menu, Moon, Search, Sun } from 'lucide-react'
 import { api, type MeResponse } from '@/api/client'
 import { can, initials, useClearSession, useSession } from '@/features/auth/session'
+import { MONITOR_REFRESH_MS } from '@/features/monitoring/monitoring'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -21,6 +24,21 @@ function Brand() {
   return <Link className="brand" to="/overview">
     <img src={mark} alt="" /><span>Invenio<small>DCIM For Good People</small></span>
   </Link>
+}
+
+/** Active alerts as on the Overview, from the same cached request; nothing when there are none or the number is unknown (ADR-0019). */
+function AlertCount() {
+  const { data: me } = useSession()
+  const { data } = useQuery({ queryKey: ['overview'], queryFn: () => api.overview(), enabled: can(me, 'monitoring.read'), refetchInterval: MONITOR_REFRESH_MS })
+  if (!data) return null
+  const { critical, warning } = data.alerts
+  const total = critical + warning
+  if (!total) return null
+  const text = `${total} active${critical ? `, ${critical} critical` : ''}`
+  return <>
+    <Badge variant="outline" className={`nav-count status-${critical ? 'critical' : 'warning'}`} aria-hidden="true" title={text}>{total > 99 ? '99+' : total}</Badge>
+    <span className="sr-only">, {text}</span>
+  </>
 }
 
 function SidebarLinks({ onNavigate }: { onNavigate?: () => void }) {
@@ -43,7 +61,7 @@ function SidebarLinks({ onNavigate }: { onNavigate?: () => void }) {
         <ul id={listId} hidden={!!group.label && !open}>
           {items.map(({ label, to, icon: Icon }) => <li key={to}>
             <Button asChild variant="ghost" className="nav-item">
-              <NavLink to={to} onClick={onNavigate}><Icon />{label}</NavLink>
+              <NavLink to={to} onClick={onNavigate}><Icon />{label}{to === '/monitoring/alerts' && <AlertCount />}</NavLink>
             </Button></li>)}
         </ul>
       </div>

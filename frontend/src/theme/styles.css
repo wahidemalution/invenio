@@ -126,6 +126,7 @@
 }
 .nav-item[aria-current="page"] { background: var(--accent); color: var(--foreground); font-weight: 650; }
 .nav-item svg { stroke-width: 1.65px; }
+.nav-count { margin-left: auto; min-width: 20px; padding: 1px 6px; justify-content: center; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .sidebar-account { flex: none; border-top: 1px solid var(--border); padding: 9px 10px; }
 .account { display: flex; text-align: left; justify-content: flex-start; width: 100%; height: 42px; padding: 4px 6px; }
 .avatar {
@@ -795,12 +796,6 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
 @media (max-width: 720px) { .end-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* M3: IPAM */
-.prefix-addresses { margin-top: 14px; }
-.prefix-addresses .section-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
-.prefix-addresses h4 { margin: 0; font-size: 13px; font-weight: 600; }
-.util-panel { display: grid; gap: 10px; max-width: 640px; }
-.util-lead { font-size: 13px; }
-.util-panel .facts dd { overflow-wrap: anywhere; }
 .vlan-pick { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 320px; overflow: auto; }
 .vlan-pick li { display: grid; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--border); }
 /* BMC review: radio choices with a one-line explanation under each. */
@@ -1044,7 +1039,13 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
 .sites-table { min-width: 880px; }
 .racks-table { min-width: 760px; }
 .devices-table { min-width: 900px; }
-.prefixes-table { min-width: 780px; }
+/* Fixed columns, so that opening View IPs does not move them. */
+.prefixes-table { min-width: 780px; table-layout: fixed; }
+.prefixes-table > thead th:nth-child(1) { width: 24%; }
+.prefixes-table > thead th:nth-child(2) { width: 11%; }
+.prefixes-table > thead th:nth-child(3) { width: 11%; }
+.prefixes-table > thead th:nth-child(4) { width: 13%; }
+.prefixes-table > thead th:nth-child(6) { width: 28%; }
 .types-table { min-width: 700px; }
 .racks-table th:nth-child(3) { width: 38%; }
 .racks-table th:nth-child(4) { width: 9%; }
@@ -1057,6 +1058,39 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
 .nested-box { border: 1px solid var(--border); border-radius: 6px; background: var(--card); overflow: hidden; }
 .nested-row [data-slot="table"] [data-slot="table-head"] { height: 34px; }
 .nested-row [data-slot="table"] [data-slot="table-cell"] { height: 42px; padding-block: 5px; }
+/* View IPs: utilization and addresses of one prefix. On a narrow screen the texts keep to the visible width while the table scrolls. */
+.list-page .prefix-row > [data-slot="table-cell"] { padding: 14px 16px; }
+[data-slot="table-container"]:has(> .prefixes-table) { container-type: inline-size; }
+.util-summary, .ip-head, .ip-foot { position: sticky; left: 17px; width: min(100%, 100cqw - 34px); }
+.util-summary { display: grid; gap: 10px; padding: 14px 14px 12px; font-size: 13px; }
+.util-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 16px; }
+/* Not hidden: that would be a scroll box of its own and switch off the sticky texts. */
+.prefix-details { overflow: clip; }
+.prefix-details h3 { font-size: 13px; font-weight: 600; }
+.util-head h3 + p { color: var(--muted-foreground); }
+.util-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; }
+.util-bar, .util-legend .available { background: color-mix(in srgb, var(--foreground) 11%, var(--card)); }
+:is(.util-bar, .util-legend) .used { background: color-mix(in srgb, var(--foreground) 72%, var(--card)); }
+:is(.util-bar, .util-legend) .reserved { background: var(--warning); }
+.util-legend, .util-meta { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12.5px; }
+.util-legend > div { flex: 1 1 0; display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+.util-legend i { width: 9px; height: 9px; border-radius: 2px; }
+.util-legend dd { font-weight: 600; }
+.util-meta > div { display: flex; gap: 5px; }
+.util-meta, .util-legend dt { color: var(--muted-foreground); }
+.util-summary dd { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.ip-head { display: flex; align-items: center; gap: 6px; padding: 10px 14px; }
+.util-summary + .ip-head { box-shadow: inset 0 1px var(--border); }
+.ip-head button { margin-left: auto; }
+.ip-table { border-top: 1px solid var(--border); table-layout: fixed; }
+.ip-table th:nth-child(1) { width: 22%; }
+.ip-table th:nth-child(2) { width: 26%; }
+.ip-table th:nth-child(3) { width: 14%; }
+.ip-table th:nth-child(5) { width: 10%; }
+.nested-row .ip-table [data-slot="table-cell"] { height: 46px; }
+.ip-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 14px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted-foreground); }
+.ip-foot a { text-decoration: underline; text-underline-offset: 3px; }
+.ip-foot button { margin-left: auto; }
 .list-page .group-row > th { font-size: 12px; background: var(--muted); color: var(--foreground); }
 .group-row small { margin-left: 10px; font-size: 11px; font-weight: 400; color: var(--muted-foreground); }
 .address-cell { display: grid; justify-items: start; }
@@ -1077,4 +1111,5 @@ table[aria-label="Alert list"] td { padding-block: 5px; }
   .list-page .page-header button, .list-page td button { min-height: 44px; }
   .list-page td button[data-size="icon-sm"] { min-width: 44px; }
   .list-page .nested-row > [data-slot="table-cell"] { padding-left: 16px; }
+  .util-legend > div { flex-basis: auto; }
 }

@@ -33,8 +33,11 @@ for the sidebar.
   under Infrastructure, Maintenance Windows under Monitoring.
 - Text stays at the old size (items 12 px, headings 11 px, rows 31 px) instead of
   the handoff's 14 px: the owner chose this after seeing both.
-- No alert count in the menu. The shell has no such number now, and the handoff
-  excludes a new polling request for it.
+- Alerts shows the number of active alerts (2026-12-30, asked for by the owner;
+  this replaces the first decision to show none). It is the figure of the
+  Overview: open and acknowledged, critical plus warning, for the sites the user
+  can see, from the same request. Red with a critical alert, otherwise amber. No
+  alerts, no permission or no answer shows no badge, never a 0.
 
 ## Consequences
 
