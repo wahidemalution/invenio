@@ -25,11 +25,12 @@ export function boundText(a: Pick<IpAddress, 'device_name' | 'interface_name'>):
   return a.interface_name ? `${a.device_name}:${a.interface_name}` : a.device_name ?? ''
 }
 
-function refresh(client: ReturnType<typeof useQueryClient>) {
-  for (const k of ['addresses', 'prefix-util', 'prefixes', 'interfaces']) void client.invalidateQueries({ queryKey: [k] })
+/** Rereads everything that shows or counts recorded addresses. */
+export function refreshAddresses(client: ReturnType<typeof useQueryClient>) {
+  for (const k of ['addresses', 'available', 'prefix-util', 'prefixes', 'interfaces']) void client.invalidateQueries({ queryKey: [k] })
 }
 
-export function AddressDialog({ address, siteId, onClose }: { address?: IpAddress; siteId?: string; onClose: () => void }) {
+export function AddressDialog({ address, siteId, onSaved, onClose }: { address?: IpAddress; siteId?: string; onSaved?: () => void; onClose: () => void }) {
   const client = useQueryClient()
   const vrfs = useVrfs()
   const formId = useId()
@@ -49,7 +50,7 @@ export function AddressDialog({ address, siteId, onClose }: { address?: IpAddres
       }
       return api.createAddress({ vrf_id: v.vrf_id, address: v.address, status: v.status, description: v.description, device_id: deviceId || null, interface_id: interfaceId || null })
     },
-    onSuccess: () => { refresh(client); onClose() },
+    onSuccess: () => { refreshAddresses(client); (onSaved ?? onClose)() },
     onError: err => setError(errorText(err))
   })
   function read() {
@@ -98,10 +99,10 @@ export function AddressDialog({ address, siteId, onClose }: { address?: IpAddres
   </SplitEditor>
 }
 
-function DeleteAddressDialog({ address, onClose }: { address: IpAddress; onClose: () => void }) {
+export function DeleteAddressDialog({ address, onDeleted, onClose }: { address: IpAddress; onDeleted?: () => void; onClose: () => void }) {
   const client = useQueryClient()
   const [error, setError] = useState('')
-  const del = useMutation({ mutationFn: () => api.deleteAddress(address.id), onSuccess: () => { refresh(client); onClose() }, onError: err => setError(errorText(err)) })
+  const del = useMutation({ mutationFn: () => api.deleteAddress(address.id), onSuccess: () => { refreshAddresses(client); (onDeleted ?? onClose)() }, onError: err => setError(errorText(err)) })
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="overlay">
       <DialogHeader>

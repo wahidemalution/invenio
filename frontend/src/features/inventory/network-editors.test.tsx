@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import type { Cable, IpAddress, Prefix, Vlan, Vrf } from '@/api/client'
-import { AllocateDialog, PrefixDialog } from './PrefixesPage'
+import { PrefixDialog } from './PrefixesPage'
 import { AddressDialog } from './AddressesPage'
 import { VlanDialog, VrfDialog } from './VlansPage'
 import { CreateCableDialog, EditCableDialog } from './ConnectionsPage'
@@ -102,40 +102,6 @@ describe('prefix editor', () => {
     stub([])
     wrap(<PrefixDialog prefix={prefix} onClose={() => {}} />)
     expect(preview()).not.toHaveTextContent(/Occupied|usable/)
-  })
-})
-
-describe('allocate editor', () => {
-  it('previews the target and binding, never a guessed address, then shows the server result', async () => {
-    const sent: Sent[] = []
-    stub(sent, { id: 'a9', address: '192.0.2.1' })
-    const onClose = vi.fn()
-    wrap(<AllocateDialog prefix={prefix} onClose={onClose} />)
-    const user = userEvent.setup()
-    expect(preview()).toHaveTextContent('The server picks the lowest free usable address.')
-    expect(preview()).toHaveTextContent('AddressAssigned by the server')
-    expect(preview().textContent?.match(/\d+\.\d+\.\d+\.\d+/g)).toEqual(['192.0.2.0'])
-    await user.selectOptions(await screen.findByLabelText('Device'), await screen.findByRole('option', { name: 'sw-01 (DC1)' }))
-    await user.selectOptions(screen.getByLabelText('Interface'), await screen.findByRole('option', { name: 'eth0 (RJ45)' }))
-    expect(preview()).toHaveTextContent('Devicesw-01')
-    expect(preview()).toHaveTextContent('Interfaceeth0')
-    await user.click(screen.getByRole('button', { name: 'Allocate address' }))
-    expect(await screen.findByRole('status')).toHaveTextContent('Address allocated: 192.0.2.1')
-    expect(sent[0]).toEqual({ method: 'POST', path: '/api/v1/ipam/prefixes/p1/allocate', body: { status: 'active', description: null, interface_id: 'i1' } })
-    await user.click(screen.getAllByRole('button', { name: 'Close' })[0]!)
-    expect(onClose).toHaveBeenCalledTimes(1)
-  })
-
-  it('asks before dropping a typed description', async () => {
-    stub([])
-    const onClose = vi.fn()
-    wrap(<AllocateDialog prefix={prefix} onClose={onClose} />)
-    const user = userEvent.setup()
-    await user.type(screen.getByLabelText('Description'), 'idrac')
-    await user.keyboard('{Escape}')
-    expect(screen.getByRole('alert')).toHaveTextContent('Discard your changes?')
-    await user.click(screen.getByRole('button', { name: 'Discard changes' }))
-    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })
 

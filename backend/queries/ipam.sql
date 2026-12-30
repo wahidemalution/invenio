@@ -134,7 +134,8 @@ SELECT masklen(network)::int AS mask, count(*)::bigint AS n FROM prefixes WHERE 
 -- name: PrefixAddressCounts :one
 -- Every address in the range belongs to exactly one prefix, so counting by range counts once.
 SELECT count(*) FILTER (WHERE a.status = 'reserved')::bigint AS reserved,
-       count(*) FILTER (WHERE a.status <> 'reserved')::bigint AS used
+       count(*) FILTER (WHERE a.status <> 'reserved')::bigint AS used,
+       count(*) FILTER (WHERE a.status = 'deprecated')::bigint AS deprecated
 FROM ip_addresses a JOIN prefixes p ON p.id = sqlc.arg(prefix_id)::uuid
 WHERE a.vrf_id = p.vrf_id AND a.address <<= p.network
   -- The prefix's own network/broadcast/anycast are already in "excluded"; a child /31 or /32 may sit on them.
@@ -184,7 +185,8 @@ WHERE (sqlc.arg(all_sites)::boolean OR a.site_id = ANY(sqlc.arg(site_ids)::uuid[
   AND (sqlc.narg(device_id)::uuid IS NULL OR a.device_id = sqlc.narg(device_id)::uuid)
   AND (sqlc.narg(status)::text IS NULL OR a.status = sqlc.narg(status)::text)
   AND (sqlc.narg(unassigned)::boolean IS NOT TRUE OR a.device_id IS NULL)
-  AND (sqlc.narg(q)::text IS NULL OR host(a.address) LIKE sqlc.narg(q)::text || '%' OR lower(coalesce(a.description, '')) LIKE '%' || lower(sqlc.narg(q)::text) || '%')
+  AND (sqlc.narg(q)::text IS NULL OR host(a.address) LIKE sqlc.narg(q)::text || '%' OR host(a.address) LIKE '%.' || sqlc.narg(q)::text
+    OR lower(d.name) LIKE '%' || lower(sqlc.narg(q)::text) || '%' OR lower(coalesce(a.description, '')) LIKE '%' || lower(sqlc.narg(q)::text) || '%')
   AND (a.address, a.id) > (COALESCE(NULLIF(sqlc.arg(after_key)::text, ''), '0.0.0.0')::inet, sqlc.arg(after_id)::uuid)
 ORDER BY a.address, a.id
 LIMIT sqlc.arg(page_limit);
@@ -200,6 +202,12 @@ SELECT candidate::inet AS address FROM (
   WHERE a.vrf_id = sqlc.arg(vrf_id)::uuid AND a.address >= sqlc.arg(first_addr)::inet AND a.address < sqlc.arg(last_addr)::inet
     AND NOT EXISTS (SELECT 1 FROM ip_addresses b WHERE b.vrf_id = a.vrf_id AND b.address = a.address + 1)
 ) c ORDER BY candidate LIMIT 1;
+
+-- name: RecordedInRange :many
+-- Recorded addresses of the VRF in [first_addr, last_addr], lowest first; the caller lists the gaps.
+SELECT address FROM ip_addresses
+WHERE vrf_id = sqlc.arg(vrf_id)::uuid AND address >= sqlc.arg(first_addr)::inet AND address <= sqlc.arg(last_addr)::inet
+ORDER BY address LIMIT sqlc.arg(page_limit);
 
 -- name: ListInterfaceAddresses :many
 -- Addresses bound to the interfaces of one device. No LIMIT: the per-device interface cap bounds it and a silent cut would look like missing data.

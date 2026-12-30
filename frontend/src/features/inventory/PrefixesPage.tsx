@@ -1,7 +1,6 @@
-import { Fragment, useId, useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronRight } from 'lucide-react'
-import { api, type IpAddress, type Prefix, type PrefixUtilization } from '@/api/client'
+import { api, type Prefix, type PrefixUtilization } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { EditorSection, SplitEditor } from '@/components/editor/SplitEditor'
@@ -13,11 +12,9 @@ import { SelectField } from '@/components/form/Controls'
 import { Field, FormError } from '@/components/form/Field'
 import { Status } from '@/components/status/Status'
 import { errorText } from '@/features/auth/messages'
-import { InterfaceBinder, type BinderPick } from './InterfaceBinder'
-import { AllocatePreview, PrefixPreview } from './networkPreviews'
+import { PrefixPreview } from './networkPreviews'
 import { groupByVrf, ipamStatusLabel, ipamStatusOptions, ipamStatusTone, networkTypeLabel, networkTypes, validatePrefix, type PrefixFormValues } from './ipam'
-import { AddressDialog } from './AddressesPage'
-import { PrefixAddressDetails } from './PrefixAddressDetails'
+import { PrefixIpsDialog } from './PrefixIpsDialog'
 import type { FieldErrors } from './forms'
 import { countText, ListPage, ListTable, ListToolbar, RowMenu } from './ListPage'
 import { useDebounced } from './useDebounced'
@@ -124,51 +121,7 @@ function DeletePrefixDialog({ prefix, onClose }: { prefix: Prefix; onClose: () =
   </Dialog>
 }
 
-export function AllocateDialog({ prefix, onClose }: { prefix: Prefix; onClose: () => void }) {
-  const client = useQueryClient()
-  const formId = useId()
-  const [description, setDescription] = useState('')
-  const [interfaceId, setInterfaceId] = useState('')
-  const [pick, setPick] = useState<BinderPick>({ device: null, iface: null })
-  const [error, setError] = useState('')
-  const [result, setResult] = useState('')
-  const alloc = useMutation({
-    mutationFn: () => api.allocate(prefix.id, { status: 'active', description: description.trim() === '' ? null : description.trim(), interface_id: interfaceId || null }),
-    onSuccess: a => { setResult(a.address); refresh(client) },
-    onError: err => setError(errorText(err))
-  })
-  const title = `Allocate an address from ${prefix.network}`
-  // The address is shown only once the server has assigned it; the request is gone, so a plain dialog closes at once.
-  if (result) return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-    <DialogContent className="overlay">
-      <DialogHeader>
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>Allocates the lowest available usable address. Does not change DNS, DHCP, or routing.</DialogDescription>
-      </DialogHeader>
-      <p className="form-success" role="status">Address allocated: <strong className="mono">{result}</strong></p>
-      <div className="form-actions"><Button onClick={onClose}>Close</Button></div>
-    </DialogContent>
-  </Dialog>
-  return <SplitEditor
-    title={title}
-    description="Allocates the lowest available usable address. Does not change DNS, DHCP, or routing."
-    formId={formId} busy={alloc.isPending} busyLabel="Allocating…" dirty={description !== '' || pick.device !== null || interfaceId !== ''} onClose={onClose}
-    submitLabel="Allocate address"
-    footerNote="The address is assigned when you select the button."
-    preview={<AllocatePreview network={prefix.network} vrf={prefix.vrf_name} site={prefix.site_code ?? 'Global'} device={pick.device} iface={interfaceId ? pick.iface : null} description={description} />}>
-    <form id={formId} noValidate onSubmit={e => { e.preventDefault(); setError(''); alloc.mutate() }}>
-      <EditorSection title="Address">
-        <Field label="Description" value={description} onChange={e => setDescription(e.target.value)} maxLength={200} autoFocus />
-      </EditorSection>
-      <EditorSection title="Interface binding">
-        <InterfaceBinder siteId={prefix.site_id ?? undefined} interfaceId={interfaceId} onChange={setInterfaceId} onPick={setPick} idPrefix="alloc" />
-      </EditorSection>
-      <FormError>{error}</FormError>
-    </form>
-  </SplitEditor>
-}
-
-type Dlg = { kind: 'create' } | { kind: 'edit' | 'delete' | 'allocate'; prefix: Prefix } | { kind: 'address'; prefix: Prefix; address?: IpAddress }
+type Dlg = { kind: 'create' } | { kind: 'edit' | 'delete' | 'ips'; prefix: Prefix }
 
 const INDENT = 16
 const MAX_INDENT_LEVELS = 6
@@ -183,7 +136,6 @@ export function PrefixesPage() {
   const [text, setText] = useState('')
   const [contains, setContains] = useState('')
   const [dialog, setDialog] = useState<Dlg | null>(null)
-  const [open, setOpen] = useState<string | null>(null)
   const ids = useId()
   const q = useDebounced(text.trim()), ip = useDebounced(contains.trim())
   const filters = { vrf_id: vrfId || undefined, family: family || undefined, status: status || undefined, q: q || undefined, contains: ip || undefined }
@@ -191,10 +143,9 @@ export function PrefixesPage() {
   const items = list.data ?? []
   const groups = groupByVrf(items, vrfs.data?.find(v => v.is_default)?.id)
   const writable = (p: Prefix) => p.site_id ? perm.can('inventory.write', p.site_id) : perm.global('inventory.write')
-  const writes = items.some(writable)
   const filtered = !!(vrfId || family || status || text.trim() || contains.trim() || q || ip)
   const clear = () => { setVrfId(''); setFamily(''); setStatus(''); setText(''); setContains('') }
-  const columns = [{ label: 'Prefix' }, { label: 'Site' }, { label: 'Type' }, { label: 'Status' }, { label: 'Addresses' }, ...(writes ? [{ label: 'Actions', className: 'cell-action' }] : [])]
+  const columns = [{ label: 'Prefix' }, { label: 'Site' }, { label: 'Type' }, { label: 'Status' }, { label: 'Addresses' }, { label: 'Actions', className: 'cell-action' }]
   const count = (n: number) => countText(n, n, 'prefix', 'prefixes')
 
   return <ListPage dialogOpen={dialog !== null}>
@@ -214,24 +165,18 @@ export function PrefixesPage() {
         emptyText="No prefixes yet." noMatchText="No prefixes match your filters.">
         {groups.map(g => <TableBody key={g.vrfId} aria-labelledby={`${ids}${g.vrfId}`}>
           <TableRow className="group-row"><TableHead scope="rowgroup" colSpan={columns.length}><span id={`${ids}${g.vrfId}`}>VRF: {g.vrfName}</span><small>{count(g.rows.length)}</small></TableHead></TableRow>
-          {g.rows.map(({ prefix: p, depth }) => <Fragment key={p.id}>
-            <TableRow>
-              <TableCell className="wrap"><div className="tree-cell identity" style={{ paddingLeft: `${Math.min(depth, MAX_INDENT_LEVELS) * INDENT}px` }} data-depth={depth}>
-                <strong className="mono">{p.network}</strong>{p.description && <small>{p.description}</small>}</div></TableCell>
-              <TableCell>{p.site_code ?? 'Global'}</TableCell>
-              <TableCell>{networkTypeLabel(p.role)}</TableCell>
-              <TableCell><Status tone={ipamStatusTone[p.status]}>{ipamStatusLabel[p.status]}</Status></TableCell>
-              <TableCell><div className="address-cell"><strong>{p.address_count}</strong>
-                <Button size="sm" variant="link" aria-expanded={open === p.id} aria-controls={open === p.id ? `${ids}ips` : undefined} aria-label={`View IPs ${p.network}`} onClick={() => setOpen(open === p.id ? null : p.id)}>View IPs<ChevronRight /></Button></div></TableCell>
-              {writes && <TableCell className="cell-action">{writable(p) && <div className="list-actions">
-                {p.child_count === 0 && p.status === 'active' && <Button size="sm" variant="outline" aria-label={`Allocate an address from ${p.network}`} onClick={() => setDialog({ kind: 'allocate', prefix: p })}>Allocate address</Button>}
-                <RowMenu of={p.network} onEdit={() => setDialog({ kind: 'edit', prefix: p })} onDelete={() => setDialog({ kind: 'delete', prefix: p })} />
-              </div>}</TableCell>}
-            </TableRow>
-            {open === p.id && <TableRow className="nested-row prefix-row" id={`${ids}ips`}><TableCell colSpan={columns.length} className="wrap">
-              <PrefixAddressDetails prefix={p} writable={writable(p)} onAdd={() => setDialog({ kind: 'address', prefix: p })} onEdit={address => setDialog({ kind: 'address', prefix: p, address })} />
-            </TableCell></TableRow>}
-          </Fragment>)}
+          {g.rows.map(({ prefix: p, depth }) => <TableRow key={p.id}>
+            <TableCell className="wrap"><div className="tree-cell identity" style={{ paddingLeft: `${Math.min(depth, MAX_INDENT_LEVELS) * INDENT}px` }} data-depth={depth}>
+              <strong className="mono">{p.network}</strong>{p.description && <small>{p.description}</small>}</div></TableCell>
+            <TableCell>{p.site_code ?? 'Global'}</TableCell>
+            <TableCell>{networkTypeLabel(p.role)}</TableCell>
+            <TableCell><Status tone={ipamStatusTone[p.status]}>{ipamStatusLabel[p.status]}</Status></TableCell>
+            <TableCell><strong>{p.address_count}</strong></TableCell>
+            <TableCell className="cell-action"><div className="list-actions">
+              <Button size="sm" variant="outline" aria-label={`View IPs ${p.network}`} onClick={() => setDialog({ kind: 'ips', prefix: p })}>View IPs</Button>
+              {writable(p) && <RowMenu of={p.network} onEdit={() => setDialog({ kind: 'edit', prefix: p })} onDelete={() => setDialog({ kind: 'delete', prefix: p })} />}
+            </div></TableCell>
+          </TableRow>)}
         </TableBody>)}
       </ListTable>
     </Card>
@@ -239,7 +184,6 @@ export function PrefixesPage() {
     {dialog?.kind === 'create' && <PrefixDialog onClose={() => setDialog(null)} />}
     {dialog?.kind === 'edit' && <PrefixDialog prefix={dialog.prefix} onClose={() => setDialog(null)} />}
     {dialog?.kind === 'delete' && <DeletePrefixDialog prefix={dialog.prefix} onClose={() => setDialog(null)} />}
-    {dialog?.kind === 'address' && <AddressDialog address={dialog.address} siteId={dialog.prefix.site_id ?? undefined} onClose={() => setDialog(null)} />}
-    {dialog?.kind === 'allocate' && <AllocateDialog prefix={dialog.prefix} onClose={() => setDialog(null)} />}
+    {dialog?.kind === 'ips' && <PrefixIpsDialog prefix={dialog.prefix} writable={writable(dialog.prefix)} onClose={() => setDialog(null)} />}
   </ListPage>
 }

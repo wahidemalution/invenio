@@ -615,7 +615,8 @@ WHERE ($1::boolean OR a.site_id = ANY($2::uuid[]))
   AND ($7::uuid IS NULL OR a.device_id = $7::uuid)
   AND ($8::text IS NULL OR a.status = $8::text)
   AND ($9::boolean IS NOT TRUE OR a.device_id IS NULL)
-  AND ($10::text IS NULL OR host(a.address) LIKE $10::text || '%' OR lower(coalesce(a.description, '')) LIKE '%' || lower($10::text) || '%')
+  AND ($10::text IS NULL OR host(a.address) LIKE $10::text || '%' OR host(a.address) LIKE '%.' || $10::text
+    OR lower(d.name) LIKE '%' || lower($10::text) || '%' OR lower(coalesce(a.description, '')) LIKE '%' || lower($10::text) || '%')
   AND (a.address, a.id) > (COALESCE(NULLIF($11::text, ''), '0.0.0.0')::inet, $12::uuid)
 ORDER BY a.address, a.id
 LIMIT $13
@@ -1201,7 +1202,8 @@ func (q *Queries) NextFreeAddress(ctx context.Context, arg NextFreeAddressParams
 
 const prefixAddressCounts = `-- name: PrefixAddressCounts :one
 SELECT count(*) FILTER (WHERE a.status = 'reserved')::bigint AS reserved,
-       count(*) FILTER (WHERE a.status <> 'reserved')::bigint AS used
+       count(*) FILTER (WHERE a.status <> 'reserved')::bigint AS used,
+       count(*) FILTER (WHERE a.status = 'deprecated')::bigint AS deprecated
 FROM ip_addresses a JOIN prefixes p ON p.id = $1::uuid
 WHERE a.vrf_id = p.vrf_id AND a.address <<= p.network
   -- The prefix's own network/broadcast/anycast are already in "excluded"; a child /31 or /32 may sit on them.
@@ -1211,15 +1213,16 @@ WHERE a.vrf_id = p.vrf_id AND a.address <<= p.network
 `
 
 type PrefixAddressCountsRow struct {
-	Reserved int64 `json:"reserved"`
-	Used     int64 `json:"used"`
+	Reserved   int64 `json:"reserved"`
+	Used       int64 `json:"used"`
+	Deprecated int64 `json:"deprecated"`
 }
 
 // Every address in the range belongs to exactly one prefix, so counting by range counts once.
 func (q *Queries) PrefixAddressCounts(ctx context.Context, prefixID uuid.UUID) (PrefixAddressCountsRow, error) {
 	row := q.db.QueryRow(ctx, prefixAddressCounts, prefixID)
 	var i PrefixAddressCountsRow
-	err := row.Scan(&i.Reserved, &i.Used)
+	err := row.Scan(&i.Reserved, &i.Used, &i.Deprecated)
 	return i, err
 }
 
@@ -1302,6 +1305,45 @@ func (q *Queries) PrefixView(ctx context.Context, id uuid.UUID) (PrefixViewRow, 
 		&i.ParentSiteID,
 	)
 	return i, err
+}
+
+const recordedInRange = `-- name: RecordedInRange :many
+SELECT address FROM ip_addresses
+WHERE vrf_id = $1::uuid AND address >= $2::inet AND address <= $3::inet
+ORDER BY address LIMIT $4
+`
+
+type RecordedInRangeParams struct {
+	VrfID     uuid.UUID  `json:"vrf_id"`
+	FirstAddr netip.Addr `json:"first_addr"`
+	LastAddr  netip.Addr `json:"last_addr"`
+	PageLimit int32      `json:"page_limit"`
+}
+
+// Recorded addresses of the VRF in [first_addr, last_addr], lowest first; the caller lists the gaps.
+func (q *Queries) RecordedInRange(ctx context.Context, arg RecordedInRangeParams) ([]netip.Addr, error) {
+	rows, err := q.db.Query(ctx, recordedInRange,
+		arg.VrfID,
+		arg.FirstAddr,
+		arg.LastAddr,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []netip.Addr
+	for rows.Next() {
+		var address netip.Addr
+		if err := rows.Scan(&address); err != nil {
+			return nil, err
+		}
+		items = append(items, address)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const reparentAddresses = `-- name: ReparentAddresses :execrows

@@ -1231,6 +1231,26 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PrefixUtilization' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/ipam/prefixes/{prefixID}/available:
+    parameters:
+      - { name: prefixID, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [ipam]
+      operationId: listAvailableAddresses
+      summary: Usable addresses of a leaf prefix that have no record in its VRF, lowest first
+      description: |
+        "Available" means not recorded; nothing is pinged or scanned. 409 prefix_not_leaf.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - { name: q, in: query, description: 'Start of the address or its last part, for IPv4 networks up to a /16. Larger networks and IPv6 need a complete address (422 otherwise).', schema: { type: string } }
+      responses:
+        '200':
+          description: Page of addresses.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AvailableAddressPage' }
+        default: { $ref: '#/components/responses/Error' }
   /api/v1/ipam/prefixes/{prefixID}/allocate:
     parameters:
       - { name: prefixID, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1268,7 +1288,7 @@ paths:
         - { name: device_id, in: query, schema: { type: string, format: uuid } }
         - { name: status, in: query, schema: { type: string, enum: [active, reserved, deprecated] } }
         - { name: unassigned, in: query, description: Only addresses not bound to a device., schema: { type: boolean } }
-        - { name: q, in: query, description: Address text prefix or description substring., schema: { type: string } }
+        - { name: q, in: query, description: 'Start of the address, its last part, or part of the description or device name.', schema: { type: string } }
       responses:
         '200':
           description: Page of addresses.
@@ -3231,12 +3251,18 @@ components:
         status: { $ref: '#/components/schemas/IpamStatus' }
         role: { type: [string, 'null'] }
         description: { type: [string, 'null'] }
+    AvailableAddressPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { type: string } }
+        next_cursor: { type: [string, 'null'] }
     PrefixUtilization:
       type: object
       description: |
         All counts are decimal strings (IPv6 sizes exceed 64 bits). Each address is counted once.
         available = usable - used - reserved. child_covered is the size of direct children and is not subtracted again.
-      required: [prefix_id, network, family, size, excluded, usable, used, reserved, available, child_covered, child_count, leaf, used_percent]
+      required: [prefix_id, network, family, size, excluded, usable, used, deprecated, reserved, available, child_covered, child_count, leaf, used_percent]
       properties:
         prefix_id: { type: string, format: uuid }
         network: { type: string }
@@ -3245,6 +3271,7 @@ components:
         excluded: { type: string, description: Network and broadcast (IPv4 up to /30) or anycast (IPv6 up to /126). }
         usable: { type: string }
         used: { type: string, description: Active and deprecated addresses in the range. }
+        deprecated: { type: string, description: The deprecated part of used. }
         reserved: { type: string }
         available: { type: string }
         child_covered: { type: string }

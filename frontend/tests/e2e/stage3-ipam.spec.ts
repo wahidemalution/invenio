@@ -47,21 +47,23 @@ async function openPrefixDialog() {
   return page.getByRole('dialog', { name: 'Add prefix' })
 }
 
-async function allocate(opts: { device?: string; iface?: string } = {}) {
+async function openIps() {
   await page.goto('/ipam/prefixes')
-  await page.getByRole('button', { name: `Allocate an address from ${CHILD}` }).click()
-  const dialog = page.getByRole('dialog', { name: `Allocate an address from ${CHILD}` })
-  if (opts.device) {
-    await dialog.getByLabel('Search devices', { exact: true }).fill(opts.device)
-    await pick(dialog.getByLabel('Device', { exact: true }), opts.device)
-    await pick(dialog.getByLabel('Interface', { exact: true }), opts.iface ?? 'eth0')
-  }
-  await dialog.getByRole('button', { name: 'Allocate address' }).click()
-  const result = dialog.getByRole('status')
-  await expect(result).toContainText('Address allocated')
-  const address = (await result.locator('strong').innerText()).trim()
-  await dialog.getByRole('button', { name: 'Close' }).first().click()
-  return address
+  await page.getByRole('button', { name: `View IPs ${CHILD}` }).click()
+  const dialog = page.getByRole('dialog', { name: `IP addresses in ${CHILD}` })
+  await expect(dialog.getByRole('table', { name: `Available addresses in ${CHILD}` })).toBeVisible()
+  return dialog
+}
+
+/** Assigns an available address to a device from the popup. */
+async function assign(ips: Locator, address: string, device: string, iface?: string) {
+  await ips.getByRole('button', { name: `Assign ${address}`, exact: true }).click()
+  const form = page.getByRole('dialog', { name: `Assign ${address}` })
+  await form.getByLabel('Search devices').fill(device)
+  await form.getByRole('radio', { name: new RegExp(device) }).check()
+  if (iface) await pick(form.getByLabel('Interface (optional)'), iface)
+  await form.getByRole('button', { name: 'Assign address' }).click()
+  await expect(ips.getByText(`${address} is assigned to ${device}.`)).toBeVisible()
 }
 
 test('create a VRF', async () => {
@@ -87,12 +89,13 @@ test('create a parent and a child prefix; the child is indented', async () => {
   const table = page.getByRole('rowgroup', { name: `VRF: ${VRF}` })
   await expect(table.locator('.tree-cell[data-depth="0"]', { hasText: PARENT })).toBeVisible()
   await expect(table.locator('.tree-cell[data-depth="1"]', { hasText: CHILD })).toBeVisible()
-  // The parent is not an allocation target; the active leaf is.
-  await expect(table.getByRole('button', { name: `Allocate an address from ${PARENT}` })).toHaveCount(0)
-  await expect(table.getByRole('button', { name: `Allocate an address from ${CHILD}` })).toBeVisible()
-
-  await table.getByRole('button', { name: `View IPs ${CHILD}` }).click()
-  await expect(page.getByText(/of .* usable addresses/)).toBeVisible()
+  // A parent is represented by its children, so only the child lists available addresses.
+  await table.getByRole('button', { name: `View IPs ${PARENT}` }).click()
+  const parent = page.getByRole('dialog', { name: `IP addresses in ${PARENT}` })
+  await expect(parent.getByRole('tab', { name: 'Active' })).toBeVisible()
+  await expect(parent.getByRole('tab', { name: /Available/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect((await openIps()).getByText(/of .* usable addresses/)).toBeVisible()
 })
 
 test('create an address and refuse a duplicate with a clear message', async () => {
@@ -117,11 +120,29 @@ test('create an address and refuse a duplicate with a clear message', async () =
   await expect(again).toBeHidden()
 })
 
-test('allocation returns the lowest free usable address, then the next one', async () => {
-  const first = await allocate()
-  expect(first).toBe('10.77.1.1')
-  const second = await allocate()
-  expect(second).toBe('10.77.1.2')
+test('lists the available addresses lowest first; a reserved one leaves the list and can be released', async () => {
+  const ips = await openIps()
+  const first = ips.locator('tbody tr').first()
+  await expect(first).toContainText('10.77.1.1')
+  await expect(ips.getByRole('button', { name: 'Assign 10.77.1.10', exact: true })).toHaveCount(0) // recorded above
+  for (const address of ['10.77.1.1', '10.77.1.2']) {
+    await ips.getByRole('button', { name: `Reserve ${address}`, exact: true }).click()
+    const form = page.getByRole('dialog', { name: `Reserve ${address}` })
+    await form.getByLabel('Reserved for (optional)').fill('Gateway')
+    await form.getByRole('button', { name: 'Reserve address' }).click()
+    await expect(ips.getByText(`${address} is reserved.`)).toBeVisible()
+  }
+  await expect(first).toContainText('10.77.1.3')
+
+  await ips.getByRole('tab', { name: /Reserved/ }).click()
+  const reserved = ips.getByRole('table', { name: `Reserved addresses in ${CHILD}` })
+  await expect(reserved.locator('tbody tr')).toHaveCount(2)
+  await reserved.getByRole('button', { name: 'Delete 10.77.1.1' }).click()
+  await page.getByRole('dialog', { name: 'Delete address 10.77.1.1' }).getByRole('button', { name: 'Delete address' }).click()
+  await expect(ips.getByText('10.77.1.1 is available again.')).toBeVisible()
+  await expect(reserved.locator('tbody tr')).toHaveCount(1)
+  await ips.getByRole('tab', { name: /Available/ }).click()
+  await expect(first).toContainText('10.77.1.1')
 })
 
 test('create a VLAN, a device with idrac and eth0, and attach the VLAN', async () => {
@@ -183,9 +204,8 @@ test('create a VLAN, a device with idrac and eth0, and attach the VLAN', async (
   await expect(page.getByRole('table', { name: 'Device interfaces' })).toContainText(`VLAN ${VID} ${VLAN_NAME} (untagged)`)
 })
 
-test('an address allocated to the interface shows on the device and in the address list', async () => {
-  const address = await allocate({ device: DEVICE, iface: 'eth0' })
-  expect(address).toBe('10.77.1.3')
+test('an address assigned to the interface shows on the device and in the address list', async () => {
+  await assign(await openIps(), '10.77.1.3', DEVICE, 'eth0')
   await page.goto('/infrastructure/devices')
   await page.getByLabel('Search devices').fill(DEVICE)
   await page.getByRole('link', { name: new RegExp(DEVICE) }).click()
@@ -208,17 +228,13 @@ test('an IPMI network lists the device that uses an address', async () => {
   await expect(edit).toBeHidden()
   await expect(table.getByRole('row', { name: new RegExp(CHILD.replace(/[./]/g, '\\$&')) }).getByText('IPMI', { exact: true })).toBeVisible()
 
-  await table.getByRole('button', { name: `View IPs ${CHILD}` }).click()
-  await page.getByRole('button', { name: `Add IP to ${CHILD}` }).click()
-  const dialog = page.getByRole('dialog', { name: 'Add IP address' })
-  await pick(dialog.getByLabel('VRF', { exact: true }), VRF)
-  await dialog.getByLabel('IP address').fill('10.77.1.50')
-  await dialog.getByLabel('Search devices', { exact: true }).fill(DEVICE)
-  await pick(dialog.getByLabel('Device', { exact: true }), DEVICE)
-  await dialog.getByRole('button', { name: 'Create address' }).click()
-  await expect(dialog).toBeHidden()
-  const used = page.getByRole('table', { name: `IP addresses in ${CHILD}` })
-  await expect(used.getByRole('row', { name: /10\.77\.1\.50/ }).getByRole('link', { name: DEVICE })).toBeVisible()
+  const ips = await openIps()
+  await ips.getByRole('searchbox', { name: 'Search addresses' }).fill('50')
+  await assign(ips, '10.77.1.50', DEVICE)
+  await expect(ips.getByText('No available address matches your search.')).toBeVisible()
+  await ips.getByRole('tab', { name: /Active/ }).click()
+  const active = ips.getByRole('table', { name: `Active addresses in ${CHILD}` })
+  await expect(active.getByRole('row', { name: /10\.77\.1\.50/ }).getByRole('link', { name: DEVICE })).toBeVisible()
 })
 
 test('archiving a device with addresses is refused with a link to them', async () => {

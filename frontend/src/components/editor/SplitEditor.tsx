@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -19,6 +19,8 @@ interface SplitEditorProps {
   onClose: () => void
   footerNote?: ReactNode
   submitVariant?: 'default' | 'destructive'
+  /** Start in the first field. For an editor over another dialog, whose focus trap undoes autoFocus. */
+  focusForm?: boolean
 }
 
 /**
@@ -28,7 +30,7 @@ interface SplitEditorProps {
  * before its changes are dropped, and nothing closes while a save is running.
  */
 export function SplitEditor({
-  title, description, formId, preview, children, submitLabel, busyLabel = 'Saving…', busy, canSubmit = true, dirty, onClose, footerNote, submitVariant = 'default'
+  title, description, formId, preview, children, submitLabel, busyLabel = 'Saving…', busy, canSubmit = true, dirty, onClose, footerNote, submitVariant = 'default', focusForm = false
 }: SplitEditorProps) {
   const [asked, setAsked] = useState(false)
   const confirming = asked && dirty
@@ -40,8 +42,15 @@ export function SplitEditor({
     else onClose()
   }
 
+  const form = useRef<HTMLDivElement>(null)
+  function focusFirst(e: Event) {
+    if (!focusForm) return
+    e.preventDefault()
+    form.current?.querySelector<HTMLElement>('input, select, textarea')?.focus()
+  }
+
   return <Dialog open onOpenChange={open => { if (!open) requestClose() }}>
-    <DialogContent className="split-editor" showCloseButton={false} {...(description ? {} : { 'aria-describedby': undefined })}>
+    <DialogContent className="split-editor" showCloseButton={false} onOpenAutoFocus={focusFirst} {...(description ? {} : { 'aria-describedby': undefined })}>
       <header className="split-editor-head">
         <div className="split-editor-titles">
           <DialogTitle>{title}</DialogTitle>
@@ -54,7 +63,7 @@ export function SplitEditor({
       </header>
       <div className="split-editor-body">
         <section className="split-editor-preview" aria-label="Preview">{preview}</section>
-        <div className="split-editor-form">{children}</div>
+        <div ref={form} className="split-editor-form">{children}</div>
       </div>
       <footer className="split-editor-foot">
         {confirming

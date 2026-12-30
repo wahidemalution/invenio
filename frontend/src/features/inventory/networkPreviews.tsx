@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Cable, IpamStatus, PrefixUtilization } from '@/api/client'
-import { EditorNotice, EditorPreview, PreviewCard } from '@/components/editor/SplitEditor'
+import { EditorPreview, PreviewCard } from '@/components/editor/SplitEditor'
 import { Fact, Facts } from '@/components/layout/Facts'
 import { Status } from '@/components/status/Status'
 import { cableStatusLabel } from './cables'
@@ -32,24 +32,6 @@ export function PrefixPreview({ network, vrf, site, status, role, description, e
         {utilization && <Fact label="Occupied">{`${formatPercent(utilization.used_percent)} of ${formatBig(utilization.usable).exact} usable`}</Fact>}
         <Fact label="Description" wide>{text(description)}</Fact>
       </Facts>
-    </PreviewCard>
-  </EditorPreview>
-}
-
-/** Allocation request: the target prefix and binding. The address itself is unknown until the server answers. */
-export function AllocatePreview({ network, vrf, site, device, iface, description }: {
-  network: string; vrf: string; site: string; device: string | null; iface: string | null; description: string
-}) {
-  return <EditorPreview state="Request, not saved">
-    <PreviewCard title={<span className="mono">{network}</span>} subtitle={`VRF ${vrf}`}>
-      <Facts label="Allocation preview">
-        <Fact label="Site">{site}</Fact>
-        <Fact label="Address">Assigned by the server</Fact>
-        <Fact label="Device">{device ?? NONE}</Fact>
-        <Fact label="Interface">{iface ?? NONE}</Fact>
-        <Fact label="Description" wide>{text(description)}</Fact>
-      </Facts>
-      <EditorNotice title="The server picks the lowest free usable address.">DNS, DHCP and routing are not changed.</EditorNotice>
     </PreviewCard>
   </EditorPreview>
 }

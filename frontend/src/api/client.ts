@@ -243,7 +243,7 @@ export const api = {
   updatePrefix: (id: string, body: S['UpdatePrefixRequest']) => patch<Prefix>(`/api/v1/ipam/prefixes/${enc(id)}`, body),
   deletePrefix: (id: string) => send<void>('DELETE', `/api/v1/ipam/prefixes/${enc(id)}`),
   utilization: (id: string) => getJSON<PrefixUtilization>(`/api/v1/ipam/prefixes/${enc(id)}/utilization`),
-  allocate: (id: string, body: S['AllocateRequest']) => post<IpAddress>(`/api/v1/ipam/prefixes/${enc(id)}/allocate`, body),
+  availableAddresses: (id: string, f: { q?: string }, cursor?: string) => getJSON<S['AvailableAddressPage']>(`/api/v1/ipam/prefixes/${enc(id)}/available` + q({ limit: '50', ...f, cursor })),
 
   addresses: (f: AddressFilters, cursor?: string) => getJSON<Page<IpAddress>>('/api/v1/ipam/addresses' + q({
     limit: '50', cursor, vrf_id: f.vrf_id, prefix_id: f.prefix_id, site_id: f.site_id, device_id: f.device_id, status: f.status, q: f.q,

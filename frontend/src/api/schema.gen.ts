@@ -1074,6 +1074,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ipam/prefixes/{prefixID}/available": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                prefixID: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Usable addresses of a leaf prefix that have no record in its VRF, lowest first
+         * @description "Available" means not recorded; nothing is pinged or scanned. 409 prefix_not_leaf.
+         */
+        get: operations["listAvailableAddresses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ipam/prefixes/{prefixID}/allocate": {
         parameters: {
             query?: never;
@@ -2936,6 +2958,10 @@ export interface components {
             role?: string | null;
             description?: string | null;
         };
+        AvailableAddressPage: {
+            items: string[];
+            next_cursor: string | null;
+        };
         /**
          * @description All counts are decimal strings (IPv6 sizes exceed 64 bits). Each address is counted once.
          *     available = usable - used - reserved. child_covered is the size of direct children and is not subtracted again.
@@ -2952,6 +2978,8 @@ export interface components {
             usable: string;
             /** @description Active and deprecated addresses in the range. */
             used: string;
+            /** @description The deprecated part of used. */
+            deprecated: string;
             reserved: string;
             available: string;
             child_covered: string;
@@ -5979,6 +6007,35 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listAvailableAddresses: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Start of the address or its last part, for IPv4 networks up to a /16. Larger networks and IPv6 need a complete address (422 otherwise). */
+                q?: string;
+            };
+            header?: never;
+            path: {
+                prefixID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of addresses. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailableAddressPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     allocateAddress: {
         parameters: {
             query?: never;
@@ -6020,7 +6077,7 @@ export interface operations {
                 status?: "active" | "reserved" | "deprecated";
                 /** @description Only addresses not bound to a device. */
                 unassigned?: boolean;
-                /** @description Address text prefix or description substring. */
+                /** @description Start of the address, its last part, or part of the description or device name. */
                 q?: string;
             };
             header?: never;

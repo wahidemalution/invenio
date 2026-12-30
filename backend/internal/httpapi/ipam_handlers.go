@@ -713,6 +713,7 @@ type utilizationDTO struct {
 	Excluded     string   `json:"excluded"`
 	Usable       string   `json:"usable"`
 	Used         string   `json:"used"`
+	Deprecated   string   `json:"deprecated"`
 	Reserved     string   `json:"reserved"`
 	Available    string   `json:"available"`
 	ChildCovered string   `json:"child_covered"`
@@ -749,7 +750,7 @@ func computeUtilization(ctx context.Context, q *store.Queries, p store.PrefixVie
 		fam = 6
 	}
 	out := utilizationDTO{PrefixID: p.ID.String(), Network: p.Network.String(), Family: fam, Size: ipam.Size(p.Network).String(),
-		Excluded: strconv.FormatInt(ipam.Excluded(p.Network), 10), Usable: usable.String(), Used: used.String(), Reserved: reserved.String(),
+		Excluded: strconv.FormatInt(ipam.Excluded(p.Network), 10), Usable: usable.String(), Used: used.String(), Deprecated: strconv.FormatInt(counts.Deprecated, 10), Reserved: reserved.String(),
 		Available: available.String(), ChildCovered: covered.String(), ChildCount: p.ChildCount, Leaf: p.ChildCount == 0}
 	if pct, ok := ipam.Percent(new(big.Int).Add(used, reserved), usable); ok {
 		out.UsedPercent = &pct

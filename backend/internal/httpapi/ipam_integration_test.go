@@ -423,6 +423,96 @@ func TestIPAMUtilizationExactAndNoDoubleCounting(t *testing.T) {
 	}
 }
 
+// ADR-0025: the addresses of a prefix without a record, in order and in pages.
+func TestIPAMAvailableAddresses(t *testing.T) {
+	e := setup(t)
+	admin := e.bootstrap()
+	list := func(id, query string) string {
+		t.Helper()
+		r := admin.do("GET", "/ipam/prefixes/"+id+"/available"+query, nil)
+		expect(t, r, 200, "")
+		out := []string{}
+		for _, v := range r.body["items"].([]any) {
+			out = append(out, v.(string))
+		}
+		return strings.Join(out, " ")
+	}
+	small := admin.prefix(t, "192.0.2.0/29", nil) // usable .1 to .6
+	for ip, status := range map[string]string{"192.0.2.1": "active", "192.0.2.3": "reserved", "192.0.2.4": "deprecated", "192.0.2.6": "active"} {
+		expect(t, admin.addr(ip, map[string]any{"status": status}), 201, "")
+	}
+	if got := list(small, ""); got != "192.0.2.2 192.0.2.5" {
+		t.Fatalf("small = %q", got)
+	}
+	if u := admin.do("GET", "/ipam/prefixes/"+small+"/utilization", nil); u.body["deprecated"] != "1" || u.body["used"] != "3" || u.body["available"] != "2" {
+		t.Fatalf("utilization: %s", u.raw)
+	}
+
+	// Pages follow each other without a gap or a repeat, and the last one ends.
+	wide := admin.prefix(t, "10.30.0.0/24", nil)
+	expect(t, admin.addr("10.30.0.3", nil), 201, "")
+	seen, cursor, pages := map[string]bool{}, "", 0
+	for {
+		r := admin.do("GET", "/ipam/prefixes/"+wide+"/available?limit=100"+cursor, nil)
+		expect(t, r, 200, "")
+		for _, v := range r.body["items"].([]any) {
+			if seen[v.(string)] {
+				t.Fatalf("%v listed twice", v)
+			}
+			seen[v.(string)] = true
+		}
+		pages++
+		next, ok := r.body["next_cursor"].(string)
+		if !ok {
+			break
+		}
+		cursor = "&cursor=" + next
+	}
+	if len(seen) != 253 || pages != 3 || seen["10.30.0.3"] || seen["10.30.0.0"] || seen["10.30.0.255"] || !seen["10.30.0.254"] {
+		t.Fatalf("%d addresses in %d pages", len(seen), pages)
+	}
+	// The start of an address, its last part, a recorded one, and one outside the prefix.
+	for q, want := range map[string]string{"10.30.0.25": "10.30.0.25 10.30.0.250 10.30.0.251 10.30.0.252 10.30.0.253 10.30.0.254", "77": "10.30.0.77", "10.30.0.3": "10.30.0.30 10.30.0.31 10.30.0.32 10.30.0.33 10.30.0.34 10.30.0.35 10.30.0.36 10.30.0.37 10.30.0.38 10.30.0.39", "10.31": ""} {
+		if got := list(wide, "?q="+q); got != want {
+			t.Errorf("q=%s: %q, want %q", q, got, want)
+		}
+	}
+
+	// IPv6 is never enumerated; it takes a complete address only.
+	six := admin.prefix(t, "2001:db8::/32", nil)
+	expect(t, admin.addr("2001:db8::1", nil), 201, "")
+	if got := list(six, "?limit=2"); got != "2001:db8::2 2001:db8::3" {
+		t.Errorf("IPv6 = %q", got)
+	}
+	if got := list(six, "?q=2001:db8:0:0::9"); got != "2001:db8::9" {
+		t.Errorf("IPv6 search = %q", got)
+	}
+	for _, q := range []string{"2001:db8::1", "2001:db9::1"} {
+		if got := list(six, "?q="+q); got != "" {
+			t.Errorf("IPv6 %s = %q", q, got)
+		}
+	}
+	expect(t, admin.do("GET", "/ipam/prefixes/"+six+"/available?q=2001", nil), 422, "validation_failed")
+	expect(t, admin.do("GET", "/ipam/prefixes/"+six+"/available?cursor=x", nil), 422, "validation_failed")
+
+	// The end of the address space does not wrap, and a full prefix has none.
+	if got := list(admin.prefix(t, "255.255.255.254/31", nil), ""); got != "255.255.255.254 255.255.255.255" {
+		t.Errorf("end of space = %q", got)
+	}
+	one := admin.prefix(t, "10.31.0.1/32", nil)
+	expect(t, admin.addr("10.31.0.1", nil), 201, "")
+	if got := list(one, ""); got != "" {
+		t.Errorf("full = %q", got)
+	}
+	admin.prefix(t, "10.30.0.0/25", nil)
+	expect(t, admin.do("GET", "/ipam/prefixes/"+wide+"/available", nil), 409, "prefix_not_leaf")
+
+	// The recorded list is found by the last part too.
+	if r := admin.do("GET", "/ipam/addresses?q=6&prefix_id="+small, nil); len(r.body["items"].([]any)) != 1 {
+		t.Errorf("last part: %s", r.raw)
+	}
+}
+
 // Gate: a BMC address is linked to inventory through the device's bmc interface.
 func TestIPAMBindsBMCAddressToInventory(t *testing.T) {
 	e := setup(t)

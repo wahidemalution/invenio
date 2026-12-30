@@ -273,6 +273,7 @@ func (a *api) mount(r chi.Router) {
 			r.Patch("/ipam/prefixes/{prefixID}", a.updatePrefix)
 			r.Delete("/ipam/prefixes/{prefixID}", a.deletePrefix)
 			r.Get("/ipam/prefixes/{prefixID}/utilization", a.prefixUtilization)
+			r.Get("/ipam/prefixes/{prefixID}/available", a.listAvailable)
 			r.Post("/ipam/prefixes/{prefixID}/allocate", a.allocateAddress)
 			r.Get("/ipam/addresses", a.listAddresses)
 			r.Post("/ipam/addresses", a.createAddress)
