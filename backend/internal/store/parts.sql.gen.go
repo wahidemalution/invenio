@@ -27,23 +27,27 @@ func (q *Queries) CountDeviceParts(ctx context.Context, deviceID uuid.UUID) (int
 const countParts = `-- name: CountParts :one
 SELECT count(*)::int
 FROM parts p
+JOIN part_types t ON t.id = p.type_id
+JOIN manufacturers m ON m.id = p.manufacturer_id
 LEFT JOIN devices d ON d.id = p.device_id
 WHERE ($1::boolean OR p.site_id = ANY($2::uuid[]))
   AND ($3::uuid IS NULL OR p.site_id = $3::uuid)
   AND ($4::uuid IS NULL OR p.device_id = $4::uuid)
-  AND ($5::text IS NULL OR p.kind = $5::text)
-  AND ($6::text IS NULL OR p.status = $6::text)
-  AND (NOT $7::boolean OR p.serial_number IS NULL)
-  AND ($8::text IS NULL
-       OR ($8::text = 'none' AND p.warranty_until IS NULL)
-       OR ($8::text = 'expired' AND p.warranty_until < current_date)
-       OR ($8::text = 'soon' AND p.warranty_until BETWEEN current_date AND current_date + 90))
-  AND ($9::text IS NULL
-       OR p.serial_number ILIKE '%' || $9::text || '%'
-       OR p.part_number ILIKE '%' || $9::text || '%'
-       OR p.manufacturer ILIKE '%' || $9::text || '%'
-       OR p.model ILIKE '%' || $9::text || '%'
-       OR d.name ILIKE '%' || $9::text || '%')
+  AND ($5::uuid IS NULL OR p.type_id = $5::uuid)
+  AND ($6::uuid IS NULL OR p.vendor_id = $6::uuid)
+  AND ($7::text IS NULL OR p.kind = $7::text)
+  AND ($8::text IS NULL OR p.status = $8::text)
+  AND (NOT $9::boolean OR p.serial_number IS NULL)
+  AND ($10::text IS NULL
+       OR ($10::text = 'none' AND p.warranty_until IS NULL)
+       OR ($10::text = 'expired' AND p.warranty_until < current_date)
+       OR ($10::text = 'soon' AND p.warranty_until BETWEEN current_date AND current_date + 90))
+  AND ($11::text IS NULL
+       OR p.serial_number ILIKE '%' || $11::text || '%'
+       OR t.part_number ILIKE '%' || $11::text || '%'
+       OR m.name ILIKE '%' || $11::text || '%'
+       OR t.model ILIKE '%' || $11::text || '%'
+       OR d.name ILIKE '%' || $11::text || '%')
 `
 
 type CountPartsParams struct {
@@ -51,6 +55,8 @@ type CountPartsParams struct {
 	SiteIds  []uuid.UUID `json:"site_ids"`
 	SiteID   *uuid.UUID  `json:"site_id"`
 	DeviceID *uuid.UUID  `json:"device_id"`
+	TypeID   *uuid.UUID  `json:"type_id"`
+	VendorID *uuid.UUID  `json:"vendor_id"`
 	Kind     *string     `json:"kind"`
 	Status   *string     `json:"status"`
 	NoSerial bool        `json:"no_serial"`
@@ -65,6 +71,8 @@ func (q *Queries) CountParts(ctx context.Context, arg CountPartsParams) (int32, 
 		arg.SiteIds,
 		arg.SiteID,
 		arg.DeviceID,
+		arg.TypeID,
+		arg.VendorID,
 		arg.Kind,
 		arg.Status,
 		arg.NoSerial,
@@ -77,48 +85,37 @@ func (q *Queries) CountParts(ctx context.Context, arg CountPartsParams) (int32, 
 }
 
 const createPart = `-- name: CreatePart :one
-INSERT INTO parts (kind, serial_number, part_number, manufacturer, model, capacity_gb, media, speed_mts, power_w,
-  status, site_id, device_id, slot, vendor, purchased_on, warranty_until, notes)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-RETURNING id, kind, serial_number, part_number, manufacturer, model, capacity_gb, media, speed_mts, power_w, status, site_id, device_id, slot, vendor, purchased_on, warranty_until, notes, row_version, created_at, updated_at
+INSERT INTO parts (kind, type_id, manufacturer_id, serial_number, status, site_id, device_id, slot, vendor_id, purchased_on, warranty_until, notes)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+RETURNING id, kind, serial_number, status, site_id, device_id, slot, purchased_on, warranty_until, notes, row_version, created_at, updated_at, type_id, manufacturer_id, vendor_id
 `
 
 type CreatePartParams struct {
-	Kind          string      `json:"kind"`
-	SerialNumber  *string     `json:"serial_number"`
-	PartNumber    *string     `json:"part_number"`
-	Manufacturer  *string     `json:"manufacturer"`
-	Model         *string     `json:"model"`
-	CapacityGb    *int32      `json:"capacity_gb"`
-	Media         *string     `json:"media"`
-	SpeedMts      *int32      `json:"speed_mts"`
-	PowerW        *int32      `json:"power_w"`
-	Status        string      `json:"status"`
-	SiteID        uuid.UUID   `json:"site_id"`
-	DeviceID      *uuid.UUID  `json:"device_id"`
-	Slot          *string     `json:"slot"`
-	Vendor        *string     `json:"vendor"`
-	PurchasedOn   pgtype.Date `json:"purchased_on"`
-	WarrantyUntil pgtype.Date `json:"warranty_until"`
-	Notes         *string     `json:"notes"`
+	Kind           string      `json:"kind"`
+	TypeID         uuid.UUID   `json:"type_id"`
+	ManufacturerID uuid.UUID   `json:"manufacturer_id"`
+	SerialNumber   *string     `json:"serial_number"`
+	Status         string      `json:"status"`
+	SiteID         uuid.UUID   `json:"site_id"`
+	DeviceID       *uuid.UUID  `json:"device_id"`
+	Slot           *string     `json:"slot"`
+	VendorID       *uuid.UUID  `json:"vendor_id"`
+	PurchasedOn    pgtype.Date `json:"purchased_on"`
+	WarrantyUntil  pgtype.Date `json:"warranty_until"`
+	Notes          *string     `json:"notes"`
 }
 
 func (q *Queries) CreatePart(ctx context.Context, arg CreatePartParams) (Part, error) {
 	row := q.db.QueryRow(ctx, createPart,
 		arg.Kind,
+		arg.TypeID,
+		arg.ManufacturerID,
 		arg.SerialNumber,
-		arg.PartNumber,
-		arg.Manufacturer,
-		arg.Model,
-		arg.CapacityGb,
-		arg.Media,
-		arg.SpeedMts,
-		arg.PowerW,
 		arg.Status,
 		arg.SiteID,
 		arg.DeviceID,
 		arg.Slot,
-		arg.Vendor,
+		arg.VendorID,
 		arg.PurchasedOn,
 		arg.WarrantyUntil,
 		arg.Notes,
@@ -128,20 +125,64 @@ func (q *Queries) CreatePart(ctx context.Context, arg CreatePartParams) (Part, e
 		&i.ID,
 		&i.Kind,
 		&i.SerialNumber,
-		&i.PartNumber,
-		&i.Manufacturer,
-		&i.Model,
-		&i.CapacityGb,
-		&i.Media,
-		&i.SpeedMts,
-		&i.PowerW,
 		&i.Status,
 		&i.SiteID,
 		&i.DeviceID,
 		&i.Slot,
-		&i.Vendor,
 		&i.PurchasedOn,
 		&i.WarrantyUntil,
+		&i.Notes,
+		&i.RowVersion,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.TypeID,
+		&i.ManufacturerID,
+		&i.VendorID,
+	)
+	return i, err
+}
+
+const createPartType = `-- name: CreatePartType :one
+INSERT INTO part_types (kind, manufacturer_id, model, part_number, capacity_gb, media, speed_mts, power_w, notes)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, kind, manufacturer_id, model, part_number, capacity_gb, media, speed_mts, power_w, notes, row_version, created_at, updated_at
+`
+
+type CreatePartTypeParams struct {
+	Kind           string    `json:"kind"`
+	ManufacturerID uuid.UUID `json:"manufacturer_id"`
+	Model          string    `json:"model"`
+	PartNumber     *string   `json:"part_number"`
+	CapacityGb     *int32    `json:"capacity_gb"`
+	Media          *string   `json:"media"`
+	SpeedMts       *int32    `json:"speed_mts"`
+	PowerW         *int32    `json:"power_w"`
+	Notes          *string   `json:"notes"`
+}
+
+func (q *Queries) CreatePartType(ctx context.Context, arg CreatePartTypeParams) (PartType, error) {
+	row := q.db.QueryRow(ctx, createPartType,
+		arg.Kind,
+		arg.ManufacturerID,
+		arg.Model,
+		arg.PartNumber,
+		arg.CapacityGb,
+		arg.Media,
+		arg.SpeedMts,
+		arg.PowerW,
+		arg.Notes,
+	)
+	var i PartType
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.ManufacturerID,
+		&i.Model,
+		&i.PartNumber,
+		&i.CapacityGb,
+		&i.Media,
+		&i.SpeedMts,
+		&i.PowerW,
 		&i.Notes,
 		&i.RowVersion,
 		&i.CreatedAt,
@@ -150,52 +191,127 @@ func (q *Queries) CreatePart(ctx context.Context, arg CreatePartParams) (Part, e
 	return i, err
 }
 
+const createVendor = `-- name: CreateVendor :one
+INSERT INTO vendors (name, contact_name, phone, email, notes) VALUES ($1, $2, $3, $4, $5) RETURNING id, name, contact_name, phone, email, notes, row_version, created_at, updated_at
+`
+
+type CreateVendorParams struct {
+	Name        string  `json:"name"`
+	ContactName *string `json:"contact_name"`
+	Phone       *string `json:"phone"`
+	Email       *string `json:"email"`
+	Notes       *string `json:"notes"`
+}
+
+func (q *Queries) CreateVendor(ctx context.Context, arg CreateVendorParams) (Vendor, error) {
+	row := q.db.QueryRow(ctx, createVendor,
+		arg.Name,
+		arg.ContactName,
+		arg.Phone,
+		arg.Email,
+		arg.Notes,
+	)
+	var i Vendor
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ContactName,
+		&i.Phone,
+		&i.Email,
+		&i.Notes,
+		&i.RowVersion,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const deletePartType = `-- name: DeletePartType :execrows
+DELETE FROM part_types WHERE id = $1
+`
+
+func (q *Queries) DeletePartType(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePartType, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteVendor = `-- name: DeleteVendor :execrows
+DELETE FROM vendors WHERE id = $1
+`
+
+func (q *Queries) DeleteVendor(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteVendor, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const findPartBySerial = `-- name: FindPartBySerial :one
-SELECT p.id, p.kind, p.serial_number, p.part_number, p.manufacturer, p.model, p.capacity_gb, p.media, p.speed_mts, p.power_w, p.status, p.site_id, p.device_id, p.slot, p.vendor, p.purchased_on, p.warranty_until, p.notes, p.row_version, p.created_at, p.updated_at, s.code AS site_code, d.name AS device_name
+SELECT p.id, p.kind, p.serial_number, p.status, p.site_id, p.device_id, p.slot, p.purchased_on, p.warranty_until, p.notes, p.row_version, p.created_at, p.updated_at, p.type_id, p.manufacturer_id, p.vendor_id, t.id, t.kind, t.manufacturer_id, t.model, t.part_number, t.capacity_gb, t.media, t.speed_mts, t.power_w, t.notes, t.row_version, t.created_at, t.updated_at, m.name AS manufacturer_name, v.name AS vendor_name, s.code AS site_code, d.name AS device_name
 FROM parts p
+JOIN part_types t ON t.id = p.type_id
+JOIN manufacturers m ON m.id = p.manufacturer_id
+LEFT JOIN vendors v ON v.id = p.vendor_id
 JOIN sites s ON s.id = p.site_id
 LEFT JOIN devices d ON d.id = p.device_id
-WHERE p.kind = $1 AND lower(coalesce(p.manufacturer, '')) = lower($2::text)
+WHERE p.kind = $1 AND p.manufacturer_id = $2
   AND lower(p.serial_number) = lower($3::text)
 `
 
 type FindPartBySerialParams struct {
-	Kind         string `json:"kind"`
-	Manufacturer string `json:"manufacturer"`
-	SerialNumber string `json:"serial_number"`
+	Kind           string    `json:"kind"`
+	ManufacturerID uuid.UUID `json:"manufacturer_id"`
+	SerialNumber   string    `json:"serial_number"`
 }
 
 type FindPartBySerialRow struct {
-	Part       Part    `json:"part"`
-	SiteCode   string  `json:"site_code"`
-	DeviceName *string `json:"device_name"`
+	Part             Part     `json:"part"`
+	PartType         PartType `json:"part_type"`
+	ManufacturerName string   `json:"manufacturer_name"`
+	VendorName       *string  `json:"vendor_name"`
+	SiteCode         string   `json:"site_code"`
+	DeviceName       *string  `json:"device_name"`
 }
 
 func (q *Queries) FindPartBySerial(ctx context.Context, arg FindPartBySerialParams) (FindPartBySerialRow, error) {
-	row := q.db.QueryRow(ctx, findPartBySerial, arg.Kind, arg.Manufacturer, arg.SerialNumber)
+	row := q.db.QueryRow(ctx, findPartBySerial, arg.Kind, arg.ManufacturerID, arg.SerialNumber)
 	var i FindPartBySerialRow
 	err := row.Scan(
 		&i.Part.ID,
 		&i.Part.Kind,
 		&i.Part.SerialNumber,
-		&i.Part.PartNumber,
-		&i.Part.Manufacturer,
-		&i.Part.Model,
-		&i.Part.CapacityGb,
-		&i.Part.Media,
-		&i.Part.SpeedMts,
-		&i.Part.PowerW,
 		&i.Part.Status,
 		&i.Part.SiteID,
 		&i.Part.DeviceID,
 		&i.Part.Slot,
-		&i.Part.Vendor,
 		&i.Part.PurchasedOn,
 		&i.Part.WarrantyUntil,
 		&i.Part.Notes,
 		&i.Part.RowVersion,
 		&i.Part.CreatedAt,
 		&i.Part.UpdatedAt,
+		&i.Part.TypeID,
+		&i.Part.ManufacturerID,
+		&i.Part.VendorID,
+		&i.PartType.ID,
+		&i.PartType.Kind,
+		&i.PartType.ManufacturerID,
+		&i.PartType.Model,
+		&i.PartType.PartNumber,
+		&i.PartType.CapacityGb,
+		&i.PartType.Media,
+		&i.PartType.SpeedMts,
+		&i.PartType.PowerW,
+		&i.PartType.Notes,
+		&i.PartType.RowVersion,
+		&i.PartType.CreatedAt,
+		&i.PartType.UpdatedAt,
+		&i.ManufacturerName,
+		&i.VendorName,
 		&i.SiteCode,
 		&i.DeviceName,
 	)
@@ -203,17 +319,23 @@ func (q *Queries) FindPartBySerial(ctx context.Context, arg FindPartBySerialPara
 }
 
 const getPart = `-- name: GetPart :one
-SELECT p.id, p.kind, p.serial_number, p.part_number, p.manufacturer, p.model, p.capacity_gb, p.media, p.speed_mts, p.power_w, p.status, p.site_id, p.device_id, p.slot, p.vendor, p.purchased_on, p.warranty_until, p.notes, p.row_version, p.created_at, p.updated_at, s.code AS site_code, d.name AS device_name
+SELECT p.id, p.kind, p.serial_number, p.status, p.site_id, p.device_id, p.slot, p.purchased_on, p.warranty_until, p.notes, p.row_version, p.created_at, p.updated_at, p.type_id, p.manufacturer_id, p.vendor_id, t.id, t.kind, t.manufacturer_id, t.model, t.part_number, t.capacity_gb, t.media, t.speed_mts, t.power_w, t.notes, t.row_version, t.created_at, t.updated_at, m.name AS manufacturer_name, v.name AS vendor_name, s.code AS site_code, d.name AS device_name
 FROM parts p
+JOIN part_types t ON t.id = p.type_id
+JOIN manufacturers m ON m.id = p.manufacturer_id
+LEFT JOIN vendors v ON v.id = p.vendor_id
 JOIN sites s ON s.id = p.site_id
 LEFT JOIN devices d ON d.id = p.device_id
 WHERE p.id = $1
 `
 
 type GetPartRow struct {
-	Part       Part    `json:"part"`
-	SiteCode   string  `json:"site_code"`
-	DeviceName *string `json:"device_name"`
+	Part             Part     `json:"part"`
+	PartType         PartType `json:"part_type"`
+	ManufacturerName string   `json:"manufacturer_name"`
+	VendorName       *string  `json:"vendor_name"`
+	SiteCode         string   `json:"site_code"`
+	DeviceName       *string  `json:"device_name"`
 }
 
 func (q *Queries) GetPart(ctx context.Context, id uuid.UUID) (GetPartRow, error) {
@@ -223,26 +345,98 @@ func (q *Queries) GetPart(ctx context.Context, id uuid.UUID) (GetPartRow, error)
 		&i.Part.ID,
 		&i.Part.Kind,
 		&i.Part.SerialNumber,
-		&i.Part.PartNumber,
-		&i.Part.Manufacturer,
-		&i.Part.Model,
-		&i.Part.CapacityGb,
-		&i.Part.Media,
-		&i.Part.SpeedMts,
-		&i.Part.PowerW,
 		&i.Part.Status,
 		&i.Part.SiteID,
 		&i.Part.DeviceID,
 		&i.Part.Slot,
-		&i.Part.Vendor,
 		&i.Part.PurchasedOn,
 		&i.Part.WarrantyUntil,
 		&i.Part.Notes,
 		&i.Part.RowVersion,
 		&i.Part.CreatedAt,
 		&i.Part.UpdatedAt,
+		&i.Part.TypeID,
+		&i.Part.ManufacturerID,
+		&i.Part.VendorID,
+		&i.PartType.ID,
+		&i.PartType.Kind,
+		&i.PartType.ManufacturerID,
+		&i.PartType.Model,
+		&i.PartType.PartNumber,
+		&i.PartType.CapacityGb,
+		&i.PartType.Media,
+		&i.PartType.SpeedMts,
+		&i.PartType.PowerW,
+		&i.PartType.Notes,
+		&i.PartType.RowVersion,
+		&i.PartType.CreatedAt,
+		&i.PartType.UpdatedAt,
+		&i.ManufacturerName,
+		&i.VendorName,
 		&i.SiteCode,
 		&i.DeviceName,
+	)
+	return i, err
+}
+
+const getPartType = `-- name: GetPartType :one
+SELECT t.id, t.kind, t.manufacturer_id, t.model, t.part_number, t.capacity_gb, t.media, t.speed_mts, t.power_w, t.notes, t.row_version, t.created_at, t.updated_at, m.name AS manufacturer_name, (SELECT count(*)::int FROM parts p WHERE p.type_id = t.id) AS part_count
+FROM part_types t JOIN manufacturers m ON m.id = t.manufacturer_id
+WHERE t.id = $1
+`
+
+type GetPartTypeRow struct {
+	PartType         PartType `json:"part_type"`
+	ManufacturerName string   `json:"manufacturer_name"`
+	PartCount        int32    `json:"part_count"`
+}
+
+func (q *Queries) GetPartType(ctx context.Context, id uuid.UUID) (GetPartTypeRow, error) {
+	row := q.db.QueryRow(ctx, getPartType, id)
+	var i GetPartTypeRow
+	err := row.Scan(
+		&i.PartType.ID,
+		&i.PartType.Kind,
+		&i.PartType.ManufacturerID,
+		&i.PartType.Model,
+		&i.PartType.PartNumber,
+		&i.PartType.CapacityGb,
+		&i.PartType.Media,
+		&i.PartType.SpeedMts,
+		&i.PartType.PowerW,
+		&i.PartType.Notes,
+		&i.PartType.RowVersion,
+		&i.PartType.CreatedAt,
+		&i.PartType.UpdatedAt,
+		&i.ManufacturerName,
+		&i.PartCount,
+	)
+	return i, err
+}
+
+const getVendor = `-- name: GetVendor :one
+SELECT v.id, v.name, v.contact_name, v.phone, v.email, v.notes, v.row_version, v.created_at, v.updated_at, (SELECT count(*)::int FROM parts p WHERE p.vendor_id = v.id) AS part_count FROM vendors v WHERE v.id = $1
+`
+
+type GetVendorRow struct {
+	Vendor    Vendor `json:"vendor"`
+	PartCount int32  `json:"part_count"`
+}
+
+func (q *Queries) GetVendor(ctx context.Context, id uuid.UUID) (GetVendorRow, error) {
+	row := q.db.QueryRow(ctx, getVendor, id)
+	var i GetVendorRow
+	err := row.Scan(
+		&i.Vendor.ID,
+		&i.Vendor.Name,
+		&i.Vendor.ContactName,
+		&i.Vendor.Phone,
+		&i.Vendor.Email,
+		&i.Vendor.Notes,
+		&i.Vendor.RowVersion,
+		&i.Vendor.CreatedAt,
+		&i.Vendor.UpdatedAt,
+		&i.PartCount,
 	)
 	return i, err
 }
@@ -362,29 +556,96 @@ func (q *Queries) ListPartHistory(ctx context.Context, arg ListPartHistoryParams
 	return items, nil
 }
 
+const listPartTypes = `-- name: ListPartTypes :many
+
+SELECT t.id, t.kind, t.manufacturer_id, t.model, t.part_number, t.capacity_gb, t.media, t.speed_mts, t.power_w, t.notes, t.row_version, t.created_at, t.updated_at, m.name AS manufacturer_name,
+  (SELECT count(*)::int FROM parts p WHERE p.type_id = t.id) AS part_count,
+  lower(m.name || ' ' || t.model || ' ' || coalesce(t.part_number, '')) AS sort_key
+FROM part_types t JOIN manufacturers m ON m.id = t.manufacturer_id
+WHERE (lower(m.name || ' ' || t.model || ' ' || coalesce(t.part_number, '')), t.id) > ($1::text, $2::uuid)
+ORDER BY lower(m.name || ' ' || t.model || ' ' || coalesce(t.part_number, '')), t.id
+LIMIT $3
+`
+
+type ListPartTypesParams struct {
+	AfterKey  string    `json:"after_key"`
+	AfterID   uuid.UUID `json:"after_id"`
+	PageLimit int32     `json:"page_limit"`
+}
+
+type ListPartTypesRow struct {
+	PartType         PartType `json:"part_type"`
+	ManufacturerName string   `json:"manufacturer_name"`
+	PartCount        int32    `json:"part_count"`
+	SortKey          string   `json:"sort_key"`
+}
+
+// ---- Catalogs (ADR-0027) ----------------------------------------------------
+func (q *Queries) ListPartTypes(ctx context.Context, arg ListPartTypesParams) ([]ListPartTypesRow, error) {
+	rows, err := q.db.Query(ctx, listPartTypes, arg.AfterKey, arg.AfterID, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPartTypesRow
+	for rows.Next() {
+		var i ListPartTypesRow
+		if err := rows.Scan(
+			&i.PartType.ID,
+			&i.PartType.Kind,
+			&i.PartType.ManufacturerID,
+			&i.PartType.Model,
+			&i.PartType.PartNumber,
+			&i.PartType.CapacityGb,
+			&i.PartType.Media,
+			&i.PartType.SpeedMts,
+			&i.PartType.PowerW,
+			&i.PartType.Notes,
+			&i.PartType.RowVersion,
+			&i.PartType.CreatedAt,
+			&i.PartType.UpdatedAt,
+			&i.ManufacturerName,
+			&i.PartCount,
+			&i.SortKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listParts = `-- name: ListParts :many
-SELECT p.id, p.kind, p.serial_number, p.part_number, p.manufacturer, p.model, p.capacity_gb, p.media, p.speed_mts, p.power_w, p.status, p.site_id, p.device_id, p.slot, p.vendor, p.purchased_on, p.warranty_until, p.notes, p.row_version, p.created_at, p.updated_at, s.code AS site_code, d.name AS device_name
+SELECT p.id, p.kind, p.serial_number, p.status, p.site_id, p.device_id, p.slot, p.purchased_on, p.warranty_until, p.notes, p.row_version, p.created_at, p.updated_at, p.type_id, p.manufacturer_id, p.vendor_id, t.id, t.kind, t.manufacturer_id, t.model, t.part_number, t.capacity_gb, t.media, t.speed_mts, t.power_w, t.notes, t.row_version, t.created_at, t.updated_at, m.name AS manufacturer_name, v.name AS vendor_name, s.code AS site_code, d.name AS device_name
 FROM parts p
+JOIN part_types t ON t.id = p.type_id
+JOIN manufacturers m ON m.id = p.manufacturer_id
+LEFT JOIN vendors v ON v.id = p.vendor_id
 JOIN sites s ON s.id = p.site_id
 LEFT JOIN devices d ON d.id = p.device_id
 WHERE ($1::boolean OR p.site_id = ANY($2::uuid[]))
   AND ($3::uuid IS NULL OR p.site_id = $3::uuid)
   AND ($4::uuid IS NULL OR p.device_id = $4::uuid)
-  AND ($5::text IS NULL OR p.kind = $5::text)
-  AND ($6::text IS NULL OR p.status = $6::text)
-  AND (NOT $7::boolean OR p.serial_number IS NULL)
-  AND ($8::text IS NULL
-       OR ($8::text = 'none' AND p.warranty_until IS NULL)
-       OR ($8::text = 'expired' AND p.warranty_until < current_date)
-       OR ($8::text = 'soon' AND p.warranty_until BETWEEN current_date AND current_date + 90))
-  AND ($9::text IS NULL
-       OR p.serial_number ILIKE '%' || $9::text || '%'
-       OR p.part_number ILIKE '%' || $9::text || '%'
-       OR p.manufacturer ILIKE '%' || $9::text || '%'
-       OR p.model ILIKE '%' || $9::text || '%'
-       OR d.name ILIKE '%' || $9::text || '%')
+  AND ($5::uuid IS NULL OR p.type_id = $5::uuid)
+  AND ($6::uuid IS NULL OR p.vendor_id = $6::uuid)
+  AND ($7::text IS NULL OR p.kind = $7::text)
+  AND ($8::text IS NULL OR p.status = $8::text)
+  AND (NOT $9::boolean OR p.serial_number IS NULL)
+  AND ($10::text IS NULL
+       OR ($10::text = 'none' AND p.warranty_until IS NULL)
+       OR ($10::text = 'expired' AND p.warranty_until < current_date)
+       OR ($10::text = 'soon' AND p.warranty_until BETWEEN current_date AND current_date + 90))
+  AND ($11::text IS NULL
+       OR p.serial_number ILIKE '%' || $11::text || '%'
+       OR t.part_number ILIKE '%' || $11::text || '%'
+       OR m.name ILIKE '%' || $11::text || '%'
+       OR t.model ILIKE '%' || $11::text || '%'
+       OR d.name ILIKE '%' || $11::text || '%')
 ORDER BY s.code, lower(d.name) NULLS LAST, p.kind, lower(p.slot) NULLS LAST, lower(p.serial_number) NULLS LAST, p.id
-LIMIT $11 OFFSET $10
+LIMIT $13 OFFSET $12
 `
 
 type ListPartsParams struct {
@@ -392,6 +653,8 @@ type ListPartsParams struct {
 	SiteIds   []uuid.UUID `json:"site_ids"`
 	SiteID    *uuid.UUID  `json:"site_id"`
 	DeviceID  *uuid.UUID  `json:"device_id"`
+	TypeID    *uuid.UUID  `json:"type_id"`
+	VendorID  *uuid.UUID  `json:"vendor_id"`
 	Kind      *string     `json:"kind"`
 	Status    *string     `json:"status"`
 	NoSerial  bool        `json:"no_serial"`
@@ -402,9 +665,12 @@ type ListPartsParams struct {
 }
 
 type ListPartsRow struct {
-	Part       Part    `json:"part"`
-	SiteCode   string  `json:"site_code"`
-	DeviceName *string `json:"device_name"`
+	Part             Part     `json:"part"`
+	PartType         PartType `json:"part_type"`
+	ManufacturerName string   `json:"manufacturer_name"`
+	VendorName       *string  `json:"vendor_name"`
+	SiteCode         string   `json:"site_code"`
+	DeviceName       *string  `json:"device_name"`
 }
 
 func (q *Queries) ListParts(ctx context.Context, arg ListPartsParams) ([]ListPartsRow, error) {
@@ -413,6 +679,8 @@ func (q *Queries) ListParts(ctx context.Context, arg ListPartsParams) ([]ListPar
 		arg.SiteIds,
 		arg.SiteID,
 		arg.DeviceID,
+		arg.TypeID,
+		arg.VendorID,
 		arg.Kind,
 		arg.Status,
 		arg.NoSerial,
@@ -432,24 +700,34 @@ func (q *Queries) ListParts(ctx context.Context, arg ListPartsParams) ([]ListPar
 			&i.Part.ID,
 			&i.Part.Kind,
 			&i.Part.SerialNumber,
-			&i.Part.PartNumber,
-			&i.Part.Manufacturer,
-			&i.Part.Model,
-			&i.Part.CapacityGb,
-			&i.Part.Media,
-			&i.Part.SpeedMts,
-			&i.Part.PowerW,
 			&i.Part.Status,
 			&i.Part.SiteID,
 			&i.Part.DeviceID,
 			&i.Part.Slot,
-			&i.Part.Vendor,
 			&i.Part.PurchasedOn,
 			&i.Part.WarrantyUntil,
 			&i.Part.Notes,
 			&i.Part.RowVersion,
 			&i.Part.CreatedAt,
 			&i.Part.UpdatedAt,
+			&i.Part.TypeID,
+			&i.Part.ManufacturerID,
+			&i.Part.VendorID,
+			&i.PartType.ID,
+			&i.PartType.Kind,
+			&i.PartType.ManufacturerID,
+			&i.PartType.Model,
+			&i.PartType.PartNumber,
+			&i.PartType.CapacityGb,
+			&i.PartType.Media,
+			&i.PartType.SpeedMts,
+			&i.PartType.PowerW,
+			&i.PartType.Notes,
+			&i.PartType.RowVersion,
+			&i.PartType.CreatedAt,
+			&i.PartType.UpdatedAt,
+			&i.ManufacturerName,
+			&i.VendorName,
 			&i.SiteCode,
 			&i.DeviceName,
 		); err != nil {
@@ -463,8 +741,60 @@ func (q *Queries) ListParts(ctx context.Context, arg ListPartsParams) ([]ListPar
 	return items, nil
 }
 
+const listVendors = `-- name: ListVendors :many
+SELECT v.id, v.name, v.contact_name, v.phone, v.email, v.notes, v.row_version, v.created_at, v.updated_at, (SELECT count(*)::int FROM parts p WHERE p.vendor_id = v.id) AS part_count, lower(v.name) AS sort_key
+FROM vendors v
+WHERE (lower(v.name), v.id) > ($1::text, $2::uuid)
+ORDER BY lower(v.name), v.id
+LIMIT $3
+`
+
+type ListVendorsParams struct {
+	AfterKey  string    `json:"after_key"`
+	AfterID   uuid.UUID `json:"after_id"`
+	PageLimit int32     `json:"page_limit"`
+}
+
+type ListVendorsRow struct {
+	Vendor    Vendor `json:"vendor"`
+	PartCount int32  `json:"part_count"`
+	SortKey   string `json:"sort_key"`
+}
+
+func (q *Queries) ListVendors(ctx context.Context, arg ListVendorsParams) ([]ListVendorsRow, error) {
+	rows, err := q.db.Query(ctx, listVendors, arg.AfterKey, arg.AfterID, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListVendorsRow
+	for rows.Next() {
+		var i ListVendorsRow
+		if err := rows.Scan(
+			&i.Vendor.ID,
+			&i.Vendor.Name,
+			&i.Vendor.ContactName,
+			&i.Vendor.Phone,
+			&i.Vendor.Email,
+			&i.Vendor.Notes,
+			&i.Vendor.RowVersion,
+			&i.Vendor.CreatedAt,
+			&i.Vendor.UpdatedAt,
+			&i.PartCount,
+			&i.SortKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockParts = `-- name: LockParts :many
-SELECT id, kind, serial_number, part_number, manufacturer, model, capacity_gb, media, speed_mts, power_w, status, site_id, device_id, slot, vendor, purchased_on, warranty_until, notes, row_version, created_at, updated_at FROM parts WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE
+SELECT id, kind, serial_number, status, site_id, device_id, slot, purchased_on, warranty_until, notes, row_version, created_at, updated_at, type_id, manufacturer_id, vendor_id FROM parts WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE
 `
 
 // In id order, so that two people replacing parts at once cannot block each other.
@@ -481,24 +811,19 @@ func (q *Queries) LockParts(ctx context.Context, ids []uuid.UUID) ([]Part, error
 			&i.ID,
 			&i.Kind,
 			&i.SerialNumber,
-			&i.PartNumber,
-			&i.Manufacturer,
-			&i.Model,
-			&i.CapacityGb,
-			&i.Media,
-			&i.SpeedMts,
-			&i.PowerW,
 			&i.Status,
 			&i.SiteID,
 			&i.DeviceID,
 			&i.Slot,
-			&i.Vendor,
 			&i.PurchasedOn,
 			&i.WarrantyUntil,
 			&i.Notes,
 			&i.RowVersion,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.TypeID,
+			&i.ManufacturerID,
+			&i.VendorID,
 		); err != nil {
 			return nil, err
 		}
@@ -513,7 +838,7 @@ func (q *Queries) LockParts(ctx context.Context, ids []uuid.UUID) ([]Part, error
 const movePart = `-- name: MovePart :one
 UPDATE parts SET status = $2, site_id = $3, device_id = $4, slot = $5, row_version = row_version + 1
 WHERE id = $1
-RETURNING id, kind, serial_number, part_number, manufacturer, model, capacity_gb, media, speed_mts, power_w, status, site_id, device_id, slot, vendor, purchased_on, warranty_until, notes, row_version, created_at, updated_at
+RETURNING id, kind, serial_number, status, site_id, device_id, slot, purchased_on, warranty_until, notes, row_version, created_at, updated_at, type_id, manufacturer_id, vendor_id
 `
 
 type MovePartParams struct {
@@ -537,63 +862,48 @@ func (q *Queries) MovePart(ctx context.Context, arg MovePartParams) (Part, error
 		&i.ID,
 		&i.Kind,
 		&i.SerialNumber,
-		&i.PartNumber,
-		&i.Manufacturer,
-		&i.Model,
-		&i.CapacityGb,
-		&i.Media,
-		&i.SpeedMts,
-		&i.PowerW,
 		&i.Status,
 		&i.SiteID,
 		&i.DeviceID,
 		&i.Slot,
-		&i.Vendor,
 		&i.PurchasedOn,
 		&i.WarrantyUntil,
 		&i.Notes,
 		&i.RowVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TypeID,
+		&i.ManufacturerID,
+		&i.VendorID,
 	)
 	return i, err
 }
 
 const updatePart = `-- name: UpdatePart :one
-UPDATE parts SET serial_number = $2, part_number = $3, manufacturer = $4, model = $5, capacity_gb = $6, media = $7,
-  speed_mts = $8, power_w = $9, vendor = $10, purchased_on = $11, warranty_until = $12, notes = $13, row_version = row_version + 1
+UPDATE parts SET type_id = $2, manufacturer_id = $3, serial_number = $4, vendor_id = $5, purchased_on = $6, warranty_until = $7, notes = $8,
+  row_version = row_version + 1
 WHERE id = $1
-RETURNING id, kind, serial_number, part_number, manufacturer, model, capacity_gb, media, speed_mts, power_w, status, site_id, device_id, slot, vendor, purchased_on, warranty_until, notes, row_version, created_at, updated_at
+RETURNING id, kind, serial_number, status, site_id, device_id, slot, purchased_on, warranty_until, notes, row_version, created_at, updated_at, type_id, manufacturer_id, vendor_id
 `
 
 type UpdatePartParams struct {
-	ID            uuid.UUID   `json:"id"`
-	SerialNumber  *string     `json:"serial_number"`
-	PartNumber    *string     `json:"part_number"`
-	Manufacturer  *string     `json:"manufacturer"`
-	Model         *string     `json:"model"`
-	CapacityGb    *int32      `json:"capacity_gb"`
-	Media         *string     `json:"media"`
-	SpeedMts      *int32      `json:"speed_mts"`
-	PowerW        *int32      `json:"power_w"`
-	Vendor        *string     `json:"vendor"`
-	PurchasedOn   pgtype.Date `json:"purchased_on"`
-	WarrantyUntil pgtype.Date `json:"warranty_until"`
-	Notes         *string     `json:"notes"`
+	ID             uuid.UUID   `json:"id"`
+	TypeID         uuid.UUID   `json:"type_id"`
+	ManufacturerID uuid.UUID   `json:"manufacturer_id"`
+	SerialNumber   *string     `json:"serial_number"`
+	VendorID       *uuid.UUID  `json:"vendor_id"`
+	PurchasedOn    pgtype.Date `json:"purchased_on"`
+	WarrantyUntil  pgtype.Date `json:"warranty_until"`
+	Notes          *string     `json:"notes"`
 }
 
 func (q *Queries) UpdatePart(ctx context.Context, arg UpdatePartParams) (Part, error) {
 	row := q.db.QueryRow(ctx, updatePart,
 		arg.ID,
+		arg.TypeID,
+		arg.ManufacturerID,
 		arg.SerialNumber,
-		arg.PartNumber,
-		arg.Manufacturer,
-		arg.Model,
-		arg.CapacityGb,
-		arg.Media,
-		arg.SpeedMts,
-		arg.PowerW,
-		arg.Vendor,
+		arg.VendorID,
 		arg.PurchasedOn,
 		arg.WarrantyUntil,
 		arg.Notes,
@@ -603,20 +913,105 @@ func (q *Queries) UpdatePart(ctx context.Context, arg UpdatePartParams) (Part, e
 		&i.ID,
 		&i.Kind,
 		&i.SerialNumber,
-		&i.PartNumber,
-		&i.Manufacturer,
-		&i.Model,
-		&i.CapacityGb,
-		&i.Media,
-		&i.SpeedMts,
-		&i.PowerW,
 		&i.Status,
 		&i.SiteID,
 		&i.DeviceID,
 		&i.Slot,
-		&i.Vendor,
 		&i.PurchasedOn,
 		&i.WarrantyUntil,
+		&i.Notes,
+		&i.RowVersion,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.TypeID,
+		&i.ManufacturerID,
+		&i.VendorID,
+	)
+	return i, err
+}
+
+const updatePartType = `-- name: UpdatePartType :one
+UPDATE part_types SET model = $2, part_number = $3, capacity_gb = $4, media = $5, speed_mts = $6, power_w = $7, notes = $8, row_version = row_version + 1
+WHERE id = $1 AND row_version = $9
+RETURNING id, kind, manufacturer_id, model, part_number, capacity_gb, media, speed_mts, power_w, notes, row_version, created_at, updated_at
+`
+
+type UpdatePartTypeParams struct {
+	ID              uuid.UUID `json:"id"`
+	Model           string    `json:"model"`
+	PartNumber      *string   `json:"part_number"`
+	CapacityGb      *int32    `json:"capacity_gb"`
+	Media           *string   `json:"media"`
+	SpeedMts        *int32    `json:"speed_mts"`
+	PowerW          *int32    `json:"power_w"`
+	Notes           *string   `json:"notes"`
+	ExpectedVersion int32     `json:"expected_version"`
+}
+
+func (q *Queries) UpdatePartType(ctx context.Context, arg UpdatePartTypeParams) (PartType, error) {
+	row := q.db.QueryRow(ctx, updatePartType,
+		arg.ID,
+		arg.Model,
+		arg.PartNumber,
+		arg.CapacityGb,
+		arg.Media,
+		arg.SpeedMts,
+		arg.PowerW,
+		arg.Notes,
+		arg.ExpectedVersion,
+	)
+	var i PartType
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.ManufacturerID,
+		&i.Model,
+		&i.PartNumber,
+		&i.CapacityGb,
+		&i.Media,
+		&i.SpeedMts,
+		&i.PowerW,
+		&i.Notes,
+		&i.RowVersion,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateVendor = `-- name: UpdateVendor :one
+UPDATE vendors SET name = $2, contact_name = $3, phone = $4, email = $5, notes = $6, row_version = row_version + 1
+WHERE id = $1 AND row_version = $7
+RETURNING id, name, contact_name, phone, email, notes, row_version, created_at, updated_at
+`
+
+type UpdateVendorParams struct {
+	ID              uuid.UUID `json:"id"`
+	Name            string    `json:"name"`
+	ContactName     *string   `json:"contact_name"`
+	Phone           *string   `json:"phone"`
+	Email           *string   `json:"email"`
+	Notes           *string   `json:"notes"`
+	ExpectedVersion int32     `json:"expected_version"`
+}
+
+func (q *Queries) UpdateVendor(ctx context.Context, arg UpdateVendorParams) (Vendor, error) {
+	row := q.db.QueryRow(ctx, updateVendor,
+		arg.ID,
+		arg.Name,
+		arg.ContactName,
+		arg.Phone,
+		arg.Email,
+		arg.Notes,
+		arg.ExpectedVersion,
+	)
+	var i Vendor
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ContactName,
+		&i.Phone,
+		&i.Email,
 		&i.Notes,
 		&i.RowVersion,
 		&i.CreatedAt,

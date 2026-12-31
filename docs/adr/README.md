@@ -33,5 +33,6 @@ here **before** it is implemented.
 | [0024](0024-infrastructure-lists.md) | Infrastructure lists as one compact table layout | Accepted |
 | [0025](0025-ip-popup-with-available-addresses.md) | View IPs is a popup with the available addresses | Accepted |
 | [0026](0026-parts-inventory.md) | Parts (disks, memory, PSUs) as assets of their own | Accepted |
+| [0027](0027-part-types-vendors-bulk-devices.md) | Part types, vendors, and adding several devices at once | Accepted |
 
 Template: Context, Options, Decision, Consequences.

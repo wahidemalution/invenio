@@ -525,27 +525,22 @@ type NotifyOutbox struct {
 }
 
 type Part struct {
-	ID            uuid.UUID   `json:"id"`
-	Kind          string      `json:"kind"`
-	SerialNumber  *string     `json:"serial_number"`
-	PartNumber    *string     `json:"part_number"`
-	Manufacturer  *string     `json:"manufacturer"`
-	Model         *string     `json:"model"`
-	CapacityGb    *int32      `json:"capacity_gb"`
-	Media         *string     `json:"media"`
-	SpeedMts      *int32      `json:"speed_mts"`
-	PowerW        *int32      `json:"power_w"`
-	Status        string      `json:"status"`
-	SiteID        uuid.UUID   `json:"site_id"`
-	DeviceID      *uuid.UUID  `json:"device_id"`
-	Slot          *string     `json:"slot"`
-	Vendor        *string     `json:"vendor"`
-	PurchasedOn   pgtype.Date `json:"purchased_on"`
-	WarrantyUntil pgtype.Date `json:"warranty_until"`
-	Notes         *string     `json:"notes"`
-	RowVersion    int32       `json:"row_version"`
-	CreatedAt     time.Time   `json:"created_at"`
-	UpdatedAt     time.Time   `json:"updated_at"`
+	ID             uuid.UUID   `json:"id"`
+	Kind           string      `json:"kind"`
+	SerialNumber   *string     `json:"serial_number"`
+	Status         string      `json:"status"`
+	SiteID         uuid.UUID   `json:"site_id"`
+	DeviceID       *uuid.UUID  `json:"device_id"`
+	Slot           *string     `json:"slot"`
+	PurchasedOn    pgtype.Date `json:"purchased_on"`
+	WarrantyUntil  pgtype.Date `json:"warranty_until"`
+	Notes          *string     `json:"notes"`
+	RowVersion     int32       `json:"row_version"`
+	CreatedAt      time.Time   `json:"created_at"`
+	UpdatedAt      time.Time   `json:"updated_at"`
+	TypeID         uuid.UUID   `json:"type_id"`
+	ManufacturerID uuid.UUID   `json:"manufacturer_id"`
+	VendorID       *uuid.UUID  `json:"vendor_id"`
 }
 
 type PartHistory struct {
@@ -562,6 +557,22 @@ type PartHistory struct {
 	ToDeviceID   *uuid.UUID `json:"to_device_id"`
 	ToSlot       *string    `json:"to_slot"`
 	Reason       *string    `json:"reason"`
+}
+
+type PartType struct {
+	ID             uuid.UUID `json:"id"`
+	Kind           string    `json:"kind"`
+	ManufacturerID uuid.UUID `json:"manufacturer_id"`
+	Model          string    `json:"model"`
+	PartNumber     *string   `json:"part_number"`
+	CapacityGb     *int32    `json:"capacity_gb"`
+	Media          *string   `json:"media"`
+	SpeedMts       *int32    `json:"speed_mts"`
+	PowerW         *int32    `json:"power_w"`
+	Notes          *string   `json:"notes"`
+	RowVersion     int32     `json:"row_version"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 type Permission struct {
@@ -804,6 +815,18 @@ type VaultStatus struct {
 	LastBackupAt    *time.Time `json:"last_backup_at"`
 	BackupFailed    bool       `json:"backup_failed"`
 	InstalledAt     *time.Time `json:"installed_at"`
+}
+
+type Vendor struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	ContactName *string   `json:"contact_name"`
+	Phone       *string   `json:"phone"`
+	Email       *string   `json:"email"`
+	Notes       *string   `json:"notes"`
+	RowVersion  int32     `json:"row_version"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 type Vlan struct {

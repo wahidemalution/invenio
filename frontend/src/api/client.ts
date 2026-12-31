@@ -28,7 +28,9 @@ export type Part = S['Part']
 export type PartKind = S['PartKind']
 export type PartStatus = S['PartStatus']
 export type PartHistoryEntry = S['PartHistoryEntry']
-export interface PartFilters { q?: string; kind?: string; status?: string; site_id?: string; device_id?: string; warranty?: string; no_serial?: boolean }
+export type PartType = S['PartType']
+export type Vendor = S['Vendor']
+export interface PartFilters { q?: string; kind?: string; status?: string; site_id?: string; device_id?: string; type_id?: string; vendor_id?: string; warranty?: string; no_serial?: boolean }
 export type InventoryImport = S['InventoryImport']
 export type ImportRow = S['ImportRow']
 export type Face = S['PlaceDeviceRequest']['face']
@@ -214,6 +216,7 @@ export const api = {
   })),
   device: (id: string) => getJSON<Device>(`/api/v1/devices/${enc(id)}`),
   createDevice: (body: S['CreateDeviceRequest']) => post<Device>('/api/v1/devices', body),
+  createDevices: (body: S['CreateDevicesRequest']) => post<S['CreateDevicesResult']>('/api/v1/devices/bulk', body),
   updateDevice: (id: string, body: S['UpdateDeviceRequest']) => patch<Device>(`/api/v1/devices/${enc(id)}`, body),
   archiveDevice: (id: string, body: S['ArchiveDeviceRequest']) => post<Device>(`/api/v1/devices/${enc(id)}/archive`, body),
   placeDevice: (id: string, body: S['PlaceDeviceRequest']) => post<S['PlaceDeviceResult']>(`/api/v1/devices/${enc(id)}/placements`, body),
@@ -227,9 +230,17 @@ export const api = {
 
   /** One numbered page of parts with the total (ADR-0026). */
   parts: (f: PartFilters, page: number, size: number) => getJSON<S['PartPage']>('/api/v1/parts' + q({
-    limit: String(size), page: String(page), site_id: f.site_id, device_id: f.device_id, kind: f.kind, status: f.status, warranty: f.warranty,
+    limit: String(size), page: String(page), site_id: f.site_id, device_id: f.device_id, type_id: f.type_id, vendor_id: f.vendor_id, kind: f.kind, status: f.status, warranty: f.warranty,
     no_serial: f.no_serial ? 'true' : undefined, q: f.q
   })),
+  partTypes: (cursor?: string) => getJSON<Page<PartType>>('/api/v1/part-types' + q({ limit: '200', cursor })),
+  createPartType: (body: S['CreatePartTypeRequest']) => post<PartType>('/api/v1/part-types', body),
+  updatePartType: (id: string, body: S['UpdatePartTypeRequest']) => patch<PartType>(`/api/v1/part-types/${enc(id)}`, body),
+  deletePartType: (id: string) => send<void>('DELETE', `/api/v1/part-types/${enc(id)}`),
+  vendors: (cursor?: string) => getJSON<Page<Vendor>>('/api/v1/vendors' + q({ limit: '200', cursor })),
+  createVendor: (body: S['CreateVendorRequest']) => post<Vendor>('/api/v1/vendors', body),
+  updateVendor: (id: string, body: S['UpdateVendorRequest']) => patch<Vendor>(`/api/v1/vendors/${enc(id)}`, body),
+  deleteVendor: (id: string) => send<void>('DELETE', `/api/v1/vendors/${enc(id)}`),
   createParts: (body: S['CreatePartsRequest']) => post<S['CreatePartsResult']>('/api/v1/parts', body),
   updatePart: (id: string, body: S['UpdatePartRequest']) => patch<Part>(`/api/v1/parts/${enc(id)}`, body),
   movePart: (id: string, body: S['MovePartRequest']) => post<Part>(`/api/v1/parts/${enc(id)}/move`, body),

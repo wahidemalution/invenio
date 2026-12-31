@@ -48,7 +48,7 @@ export function PartActions({ part, onOpen }: { part: Part; onOpen: (d: Open) =>
 
 export function PartModel({ part }: { part: Part }) {
   const spec = specText(part)
-  return <div className="identity"><strong>{modelText(part) || <span className="muted">No model</span>}</strong>{spec && <small>{spec}</small>}</div>
+  return <div className="identity"><strong>{modelText(part)}</strong>{spec && <small>{spec}</small>}</div>
 }
 export function PartSerial({ part }: { part: Part }) {
   return part.serial_number ? <span className="mono">{part.serial_number}</span> : <span className="muted">No serial number</span>

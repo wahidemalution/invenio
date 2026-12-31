@@ -11,6 +11,7 @@ import { CheckField, SelectField } from '@/components/form/Controls'
 import { Field } from '@/components/form/Field'
 import { Status } from '@/components/status/Status'
 import { categoryLabel, lifecycleLabel, unitRange } from './elevation'
+import { AddDevicesDialog } from './AddDevicesDialog'
 import { DeviceDialog } from './DeviceDialog'
 import { ImportDialog } from './ImportDialog'
 import { ListPage, ListTable, ListToolbar } from './ListPage'
@@ -32,6 +33,8 @@ export function DevicesPage() {
   const [search, setSearch] = useSearchText(get('q'), v => set({ q: v }))
   const [creating, setCreating] = useState(false)
   const [importing, setImporting] = useState(false)
+  const [several, setSeveral] = useState(false)
+  const [notice, setNotice] = useState('')
   const top = useRef<HTMLDivElement>(null)
   const filters: DeviceFilters = { q: get('q') || undefined, site_id: get('site') || undefined, category: get('category') || undefined, lifecycle: get('status') || undefined,
     unplaced: get('unplaced') === '1' || undefined, include_archived: get('archived') === '1' || undefined }
@@ -47,12 +50,13 @@ export function DevicesPage() {
   const filtered = !!search.trim() || Object.values(filters).some(Boolean)
   const clear = () => { setSearch(''); set({ q: '', site: '', category: '', status: '', unplaced: '', archived: '' }) }
 
-  return <ListPage dialogOpen={creating || importing}>
+  return <ListPage dialogOpen={creating || importing || several}>
     <div className="page-header">
       <div><h1>Devices</h1><p>Track physical devices and their locations.</p></div>
       {writable && <div className="form-actions">
         <Button variant="outline" onClick={() => setImporting(true)}>Import CSV</Button>
-        <Button onClick={() => setCreating(true)}>Add device</Button>
+        <Button variant="outline" onClick={() => { setNotice(''); setSeveral(true) }}>Add several</Button>
+        <Button onClick={() => { setNotice(''); setCreating(true) }}>Add device</Button>
       </div>}
     </div>
     <div ref={top} className="scroll-anchor"><Card className="section">
@@ -67,6 +71,7 @@ export function DevicesPage() {
         <CheckField label="Not installed in a rack" checked={!!filters.unplaced} onChange={e => set({ unplaced: e.target.checked ? '1' : '' })} />
         <CheckField label="Show archived" checked={!!filters.include_archived} onChange={e => set({ archived: e.target.checked ? '1' : '' })} />
       </ListToolbar>
+      <p className="part-notice" role="status">{notice}</p>
       <ListTable label="Devices" what="devices" className="devices-table" columns={columns} query={devices} busy={devices.isPlaceholderData || beyond} isEmpty={!rows.length} filtered={filtered} onClear={clear}
         emptyText="No devices yet." noMatchText="No devices match your search or filters.">
         <TableBody>{rows.map(d => <TableRow key={d.id}>
@@ -86,6 +91,7 @@ export function DevicesPage() {
     </Card></div>
     {creating && <DeviceDialog onClose={() => setCreating(false)} />}
     {importing && <ImportDialog onClose={() => setImporting(false)} />}
+    {several && <AddDevicesDialog onClose={() => setSeveral(false)} onDone={text => { setSeveral(false); setNotice(text) }} />}
   </ListPage>
 }
 

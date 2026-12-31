@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { errorText } from '@/features/auth/messages'
 import { orNone, useSites } from '@/features/inventory/shared'
 import { formatTime, useDisplayTimezone } from '@/lib/time'
-import { checkPart, ModelFields, partForm, partValues, type PartErrors } from './PartFields'
+import { usePartTypeField } from './PartFields'
 import { DevicePicker, SparePicker } from './PartPickers'
 import { describePart, formatDate, historyFrom, historyText, partError, partKindLabel, partName, partStatusLabel, partStatusTone, refreshParts, removedTo } from './parts'
 
@@ -86,28 +86,26 @@ export function ReplacePartDialog({ part, ...rest }: { part: Part } & Done) {
   const [source, setSource] = useState<'spare' | 'new'>('spare')
   const [spare, setSpare] = useState<Part>()
   const [serial, setSerial] = useState('')
-  const [form, setForm] = useState(() => ({ ...partForm(part), vendor: '', purchased_on: '', warranty_until: '', notes: '' }))
-  const [errors, setErrors] = useState<PartErrors>({})
+  const [typeId, setTypeId] = useState(part.type_id)
+  const { field, dialog } = usePartTypeField({ kind: part.kind, value: typeId, onChange: setTypeId, current: part })
   const [oldStatus, setOldStatus] = useState<'spare' | 'repair' | 'retired'>('spare')
   function ready() {
     if (source === 'spare') return spare ? null : 'Select a spare part, or enter a new one.'
-    const found = checkPart(part.kind, form)
-    setErrors(found)
-    return Object.keys(found).length ? 'Check the marked fields.' : null
+    return typeId ? null : 'Select a part type.'
   }
-  return <MoveForm {...rest} title={`Replace ${partName(part)}`} description={`${partKindLabel[part.kind]} in ${part.device_name}${part.slot ? `, ${part.slot}` : ''}. The new part takes its place.`}
+  return <><MoveForm {...rest} title={`Replace ${partName(part)}`} description={`${partKindLabel[part.kind]} in ${part.device_name}${part.slot ? `, ${part.slot}` : ''}. The new part takes its place.`}
     submitLabel="Replace part" done={`${partName(part)} is replaced.`} ready={ready}
     run={reason => api.replacePart(part.id, { row_version: part.row_version, old_status: oldStatus, reason,
-      ...(source === 'spare' ? { part_id: spare!.id, part_row_version: spare!.row_version } : { new_part: { serial_number: serial.trim() || null, ...partValues(part.kind, form) } }) })}>
+      ...(source === 'spare' ? { part_id: spare!.id, part_row_version: spare!.row_version } : { new_part: { serial_number: serial.trim() || null, type_id: typeId } }) })}>
     <fieldset className="part-source"><legend>Replace with</legend>
       {([['spare', 'Spare part'], ['new', 'New part']] as const).map(([v, label]) => <label key={v}><input type="radio" name="source" checked={source === v} onChange={() => setSource(v)} />{label}</label>)}
     </fieldset>
     {source === 'spare' ? <SparePicker kind={part.kind} siteId={part.site_id} chosen={spare?.id ?? ''} onPick={setSpare} /> : <>
       <Field label="Serial number" value={serial} onChange={e => setSerial(e.target.value)} maxLength={128} spellCheck={false} />
-      <ModelFields kind={part.kind} form={form} errors={errors} onChange={setForm} />
+      {field}
     </>}
     <SelectField label="Removed part goes to" value={oldStatus} options={removedTo} onChange={e => setOldStatus(e.target.value as typeof oldStatus)} />
-  </MoveForm>
+  </MoveForm>{dialog}</>
 }
 
 export function PartDetailsDialog({ part, onClose }: { part: Part; onClose: () => void }) {

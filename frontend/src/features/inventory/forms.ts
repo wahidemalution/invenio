@@ -164,3 +164,12 @@ export function validateDeviceType(v: DeviceTypeFormValues, mode: 'create' | 'ed
     }
   }
 }
+
+/** "srv-09" and 3 give srv-09, srv-10, srv-11: the last number counts on and keeps its width. */
+export function nameSeries(first: string, count: number): string[] {
+  const at = /^(.*?)(\d+)(\D*)$/.exec(first)
+  return Array.from({ length: count }, (_, i) => {
+    if (i === 0 || !first.trim()) return first
+    return at ? `${at[1]}${String(BigInt(at[2]!) + BigInt(i)).padStart(at[2]!.length, '0')}${at[3]}` : `${first}-${i + 1}`
+  })
+}

@@ -638,6 +638,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/devices/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create 1 to 64 devices of one type and site, all or none (ADR-0027)
+         * @description Conflicts and invalid rows carry details.row, counted from 1. 409 device_name_taken, asset_tag_taken, serial_taken.
+         */
+        post: operations["createDevices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/devices/{deviceID}": {
         parameters: {
             query?: never;
@@ -1075,6 +1095,100 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/part-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** PartTypes (ADR-0027), readable by every inventory reader */
+        get: operations["listPartTypes"];
+        put?: never;
+        /**
+         * Create (global inventory.write)
+         * @description 409 part_type_taken.
+         */
+        post: operations["createPartType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/part-types/{partTypeID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                partTypeID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete one that no part uses (global inventory.write)
+         * @description 409 part_type_in_use.
+         */
+        delete: operations["deletePartType"];
+        options?: never;
+        head?: never;
+        /**
+         * Versioned update (global inventory.write)
+         * @description 409 stale_version, part_type_taken.
+         */
+        patch: operations["updatePartType"];
+        trace?: never;
+    };
+    "/api/v1/vendors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vendors (ADR-0027), readable by every inventory reader */
+        get: operations["listVendors"];
+        put?: never;
+        /**
+         * Create (global inventory.write)
+         * @description 409 vendor_taken.
+         */
+        post: operations["createVendor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vendors/{vendorID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vendorID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete one that no part uses (global inventory.write)
+         * @description 409 vendor_in_use.
+         */
+        delete: operations["deleteVendor"];
+        options?: never;
+        head?: never;
+        /**
+         * Versioned update (global inventory.write)
+         * @description 409 stale_version, vendor_taken.
+         */
+        patch: operations["updateVendor"];
         trace?: never;
     };
     "/api/v1/ipam/vrfs": {
@@ -2994,11 +3108,15 @@ export interface components {
             /** Format: uuid */
             id: string;
             kind: components["schemas"]["PartKind"];
+            /** Format: uuid */
+            type_id: string;
+            /** Format: uuid */
+            vendor_id: string | null;
             /** @description Null when it is not known; never invented. */
             serial_number: string | null;
             part_number: string | null;
-            manufacturer: string | null;
-            model: string | null;
+            manufacturer: string;
+            model: string;
             /** @description As printed on the label; disk, memory and gpu only. */
             capacity_gb: number | null;
             /**
@@ -3036,22 +3154,10 @@ export interface components {
             total: number;
         };
         CreatePartsRequest: {
-            kind: components["schemas"]["PartKind"];
-            part_number?: string | null;
-            manufacturer?: string | null;
-            model?: string | null;
-            /** @description As printed on the label; disk, memory and gpu only. */
-            capacity_gb?: number | null;
-            /**
-             * @description Disk only.
-             * @enum {string|null}
-             */
-            media?: "ssd" | "hdd" | "nvme" | null;
-            /** @description Memory only. */
-            speed_mts?: number | null;
-            /** @description PSU only. */
-            power_w?: number | null;
-            vendor?: string | null;
+            /** Format: uuid */
+            type_id: string;
+            /** Format: uuid */
+            vendor_id?: string | null;
             /** Format: date */
             purchased_on?: string | null;
             /** Format: date */
@@ -3079,22 +3185,14 @@ export interface components {
         };
         UpdatePartRequest: {
             row_version: number;
-            serial_number?: string | null;
-            part_number?: string | null;
-            manufacturer?: string | null;
-            model?: string | null;
-            /** @description As printed on the label; disk, memory and gpu only. */
-            capacity_gb?: number | null;
             /**
-             * @description Disk only.
-             * @enum {string|null}
+             * Format: uuid
+             * @description A type of the same kind.
              */
-            media?: "ssd" | "hdd" | "nvme" | null;
-            /** @description Memory only. */
-            speed_mts?: number | null;
-            /** @description PSU only. */
-            power_w?: number | null;
-            vendor?: string | null;
+            type_id?: string;
+            /** Format: uuid */
+            vendor_id?: string | null;
+            serial_number?: string | null;
             /** Format: date */
             purchased_on?: string | null;
             /** Format: date */
@@ -3129,22 +3227,14 @@ export interface components {
             part_id?: string | null;
             part_row_version?: number;
             new_part?: {
-                serial_number?: string | null;
-                part_number?: string | null;
-                manufacturer?: string | null;
-                model?: string | null;
-                /** @description As printed on the label; disk, memory and gpu only. */
-                capacity_gb?: number | null;
                 /**
-                 * @description Disk only.
-                 * @enum {string|null}
+                 * Format: uuid
+                 * @description A type of the same kind.
                  */
-                media?: "ssd" | "hdd" | "nvme" | null;
-                /** @description Memory only. */
-                speed_mts?: number | null;
-                /** @description PSU only. */
-                power_w?: number | null;
-                vendor?: string | null;
+                type_id: string;
+                /** Format: uuid */
+                vendor_id?: string | null;
+                serial_number?: string | null;
                 /** Format: date */
                 purchased_on?: string | null;
                 /** Format: date */
@@ -3175,6 +3265,123 @@ export interface components {
         PartHistoryPage: {
             items: components["schemas"]["PartHistoryEntry"][];
             next_cursor: string | null;
+        };
+        PartType: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["PartKind"];
+            /** Format: uuid */
+            manufacturer_id: string;
+            manufacturer: string;
+            model: string;
+            part_number: string | null;
+            /** @description As printed on the label; disk, memory and gpu only. */
+            capacity_gb: number | null;
+            /**
+             * @description Disk only.
+             * @enum {string|null}
+             */
+            media: "ssd" | "hdd" | "nvme" | null;
+            /** @description Memory only. */
+            speed_mts: number | null;
+            /** @description PSU only. */
+            power_w: number | null;
+            notes: string | null;
+            row_version: number;
+            /** @description Parts at every site, also those outside the scope of the caller. */
+            part_count: number;
+        };
+        PartTypePage: {
+            items: components["schemas"]["PartType"][];
+            next_cursor: string | null;
+        };
+        CreatePartTypeRequest: {
+            kind: components["schemas"]["PartKind"];
+            /** @description Created when it does not exist. */
+            manufacturer: string;
+            model: string;
+            part_number?: string | null;
+            /** @description As printed on the label; disk, memory and gpu only. */
+            capacity_gb?: number | null;
+            /**
+             * @description Disk only.
+             * @enum {string|null}
+             */
+            media?: "ssd" | "hdd" | "nvme" | null;
+            /** @description Memory only. */
+            speed_mts?: number | null;
+            /** @description PSU only. */
+            power_w?: number | null;
+            notes?: string | null;
+        };
+        UpdatePartTypeRequest: {
+            row_version: number;
+            model?: string;
+            part_number?: string | null;
+            /** @description As printed on the label; disk, memory and gpu only. */
+            capacity_gb?: number | null;
+            /**
+             * @description Disk only.
+             * @enum {string|null}
+             */
+            media?: "ssd" | "hdd" | "nvme" | null;
+            /** @description Memory only. */
+            speed_mts?: number | null;
+            /** @description PSU only. */
+            power_w?: number | null;
+            notes?: string | null;
+        };
+        Vendor: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            contact_name: string | null;
+            phone: string | null;
+            email: string | null;
+            notes: string | null;
+            row_version: number;
+            /** @description Parts at every site, also those outside the scope of the caller. */
+            part_count: number;
+        };
+        VendorPage: {
+            items: components["schemas"]["Vendor"][];
+            next_cursor: string | null;
+        };
+        CreateVendorRequest: {
+            name: string;
+            contact_name?: string | null;
+            phone?: string | null;
+            email?: string | null;
+            notes?: string | null;
+        };
+        UpdateVendorRequest: {
+            row_version: number;
+            name?: string;
+            contact_name?: string | null;
+            phone?: string | null;
+            email?: string | null;
+            notes?: string | null;
+        };
+        CreateDevicesRequest: {
+            /** Format: uuid */
+            site_id: string;
+            /** Format: uuid */
+            type_id: string;
+            owner_label?: string | null;
+            notes?: string | null;
+            /**
+             * @description Applies to the rows that have a serial number.
+             * @default false
+             */
+            serial_verified: boolean;
+            items: {
+                name: string;
+                serial_number?: string | null;
+                asset_tag?: string | null;
+            }[];
+        };
+        CreateDevicesResult: {
+            items: components["schemas"]["Device"][];
         };
         Vrf: {
             /** Format: uuid */
@@ -5468,6 +5675,31 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    createDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDevicesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateDevicesResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     getDevice: {
         parameters: {
             query?: never;
@@ -6065,6 +6297,8 @@ export interface operations {
                 page?: number;
                 site_id?: string;
                 device_id?: string;
+                type_id?: string;
+                vendor_id?: string;
                 kind?: components["schemas"]["PartKind"];
                 status?: components["schemas"]["PartStatus"];
                 /** @description expired; soon: ends within 90 days; none: not recorded. */
@@ -6243,6 +6477,202 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PartHistoryPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listPartTypes: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartTypePage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createPartType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePartTypeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartType"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deletePartType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                partTypeID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updatePartType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                partTypeID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePartTypeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartType"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listVendors: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque value from `next_cursor` of the previous page. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createVendor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateVendorRequest"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vendor"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteVendor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vendorID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateVendor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vendorID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateVendorRequest"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Vendor"];
                 };
             };
             default: components["responses"]["Error"];

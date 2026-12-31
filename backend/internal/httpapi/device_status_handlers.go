@@ -217,7 +217,7 @@ func (a *api) changeDeviceSite(w http.ResponseWriter, r *http.Request) {
 		return a.recordAudit(r, q, "devices.site", "device", dev.ID, &dest,
 			map[string]any{"from_site_id": dev.SiteID.String(), "to_site_id": dest.String(), "reason": reason})
 	})
-	if deviceUniqueConflict(w, r, err) {
+	if deviceUniqueConflict(w, r, err, nil) {
 		return
 	}
 	if err != nil {

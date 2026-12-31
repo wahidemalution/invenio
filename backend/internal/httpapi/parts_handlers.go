@@ -16,7 +16,7 @@ import (
 	"invenio/backend/internal/store"
 )
 
-const maxPartsAtOnce = 64
+const maxPartsAtOnce = 200
 
 var partKinds = []string{"disk", "memory", "psu", "cpu", "nic", "raid", "gpu", "transceiver", "other"}
 var partStatuses = []string{"installed", "spare", "repair", "retired"}
@@ -24,10 +24,11 @@ var partStatuses = []string{"installed", "spare", "repair", "retired"}
 type partDTO struct {
 	ID            string    `json:"id"`
 	Kind          string    `json:"kind"`
+	TypeID        string    `json:"type_id"`
 	SerialNumber  *string   `json:"serial_number"`
 	PartNumber    *string   `json:"part_number"`
-	Manufacturer  *string   `json:"manufacturer"`
-	Model         *string   `json:"model"`
+	Manufacturer  string    `json:"manufacturer"`
+	Model         string    `json:"model"`
 	CapacityGB    *int32    `json:"capacity_gb"`
 	Media         *string   `json:"media"`
 	SpeedMTs      *int32    `json:"speed_mts"`
@@ -38,6 +39,7 @@ type partDTO struct {
 	DeviceID      *string   `json:"device_id"`
 	DeviceName    *string   `json:"device_name"`
 	Slot          *string   `json:"slot"`
+	VendorID      *string   `json:"vendor_id"`
 	Vendor        *string   `json:"vendor"`
 	PurchasedOn   *string   `json:"purchased_on"`
 	WarrantyUntil *string   `json:"warranty_until"`
@@ -63,24 +65,19 @@ func dateText(d pgtype.Date) *string {
 	return &s
 }
 
-func toPartDTO(p store.Part, siteCode string, device *string) partDTO {
-	return partDTO{ID: p.ID.String(), Kind: p.Kind, SerialNumber: p.SerialNumber, PartNumber: p.PartNumber, Manufacturer: p.Manufacturer,
-		Model: p.Model, CapacityGB: p.CapacityGb, Media: p.Media, SpeedMTs: p.SpeedMts, PowerW: p.PowerW, Status: p.Status,
-		SiteID: p.SiteID.String(), SiteCode: siteCode, DeviceID: uuidText(p.DeviceID), DeviceName: device, Slot: p.Slot, Vendor: p.Vendor,
-		PurchasedOn: dateText(p.PurchasedOn), WarrantyUntil: dateText(p.WarrantyUntil), Notes: p.Notes, RowVersion: p.RowVersion,
-		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
+func toPartDTO(row store.GetPartRow) partDTO {
+	p, t := row.Part, row.PartType
+	return partDTO{ID: p.ID.String(), Kind: p.Kind, TypeID: t.ID.String(), SerialNumber: p.SerialNumber, PartNumber: t.PartNumber, Manufacturer: row.ManufacturerName,
+		Model: t.Model, CapacityGB: t.CapacityGb, Media: t.Media, SpeedMTs: t.SpeedMts, PowerW: t.PowerW, Status: p.Status,
+		SiteID: p.SiteID.String(), SiteCode: row.SiteCode, DeviceID: uuidText(p.DeviceID), DeviceName: row.DeviceName, Slot: p.Slot,
+		VendorID: uuidText(p.VendorID), Vendor: row.VendorName, PurchasedOn: dateText(p.PurchasedOn), WarrantyUntil: dateText(p.WarrantyUntil),
+		Notes: p.Notes, RowVersion: p.RowVersion, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
 }
 
-// partFields is what describes a part, apart from its serial number and place.
+// partFields is what is entered for a part, apart from its serial number and place.
 type partFields struct {
-	PartNumber    *string `json:"part_number"`
-	Manufacturer  *string `json:"manufacturer"`
-	Model         *string `json:"model"`
-	CapacityGB    *int32  `json:"capacity_gb"`
-	Media         *string `json:"media"`
-	SpeedMTs      *int32  `json:"speed_mts"`
-	PowerW        *int32  `json:"power_w"`
-	Vendor        *string `json:"vendor"`
+	TypeID        string  `json:"type_id"`
+	VendorID      *string `json:"vendor_id"`
 	PurchasedOn   *string `json:"purchased_on"`
 	WarrantyUntil *string `json:"warranty_until"`
 	Notes         *string `json:"notes"`
@@ -106,52 +103,38 @@ func partDate(field string, p *string) (pgtype.Date, error) {
 	return pgtype.Date{Time: t, Valid: true}, nil
 }
 
-// apply checks the fields for the kind of part and writes them to p.
-func (f partFields) apply(p *store.CreatePartParams) error {
-	for _, x := range []struct {
-		field, label string
-		from         *string
-		to           **string
-		limit        int
-	}{
-		{"part_number", "Part number", f.PartNumber, &p.PartNumber, 128},
-		{"manufacturer", "Manufacturer", f.Manufacturer, &p.Manufacturer, 100},
-		{"model", "Model", f.Model, &p.Model, 200},
-		{"vendor", "Vendor", f.Vendor, &p.Vendor, 200},
-		{"notes", "Notes", f.Notes, &p.Notes, 2000},
-	} {
-		v, err := partText(x.field, x.label, x.from, x.limit)
+// apply checks the fields and writes them to p. When p has a kind already, the type must be of that kind.
+func (f partFields) apply(r *http.Request, q *store.Queries, p *store.CreatePartParams) error {
+	id, err := uuid.Parse(f.TypeID)
+	if err != nil {
+		return &fieldError{"type_id", "Select a part type."}
+	}
+	t, err := q.GetPartType(r.Context(), id)
+	if err == pgx.ErrNoRows {
+		return &fieldError{"type_id", "The part type does not exist."}
+	}
+	if err != nil {
+		return err
+	}
+	if p.Kind != "" && t.PartType.Kind != p.Kind {
+		return &fieldError{"type_id", "Select a type of the same kind."}
+	}
+	p.Kind, p.TypeID, p.ManufacturerID, p.VendorID = t.PartType.Kind, id, t.PartType.ManufacturerID, nil
+	if f.VendorID != nil {
+		vendor, err := uuid.Parse(*f.VendorID)
 		if err != nil {
+			return &fieldError{"vendor_id", "The vendor does not exist."}
+		}
+		if _, err := q.GetVendor(r.Context(), vendor); err == pgx.ErrNoRows {
+			return &fieldError{"vendor_id", "The vendor does not exist."}
+		} else if err != nil {
 			return err
 		}
-		*x.to = v
+		p.VendorID = &vendor
 	}
-	for _, x := range []struct {
-		field string
-		v     *int32
-		limit int32
-		kinds []string
-	}{
-		{"capacity_gb", f.CapacityGB, 1_000_000, []string{"disk", "memory", "gpu"}},
-		{"speed_mts", f.SpeedMTs, 100_000, []string{"memory"}},
-		{"power_w", f.PowerW, 100_000, []string{"psu"}},
-	} {
-		if x.v == nil {
-			continue
-		}
-		if !slices.Contains(x.kinds, p.Kind) {
-			return &fieldError{x.field, "This value does not belong to this kind of part."}
-		}
-		if *x.v < 1 || *x.v > x.limit {
-			return &fieldError{x.field, "Enter a whole number from 1 to " + strconv.Itoa(int(x.limit)) + "."}
-		}
+	if p.Notes, err = partText("notes", "Notes", f.Notes, 2000); err != nil {
+		return err
 	}
-	p.CapacityGb, p.SpeedMts, p.PowerW = f.CapacityGB, f.SpeedMTs, f.PowerW
-	p.Media = trimmedOrNil(f.Media)
-	if p.Media != nil && (p.Kind != "disk" || !slices.Contains([]string{"ssd", "hdd", "nvme"}, *p.Media)) {
-		return &fieldError{"media", "Disk type must be ssd, hdd or nvme, and only a disk has one."}
-	}
-	var err error
 	if p.PurchasedOn, err = partDate("purchased_on", f.PurchasedOn); err != nil {
 		return err
 	}
@@ -257,20 +240,22 @@ func (a *api) finishPart(w http.ResponseWriter, r *http.Request, err error, stat
 		conflictOn(w, r, err, "parts_serial_unique", "part_serial_taken", "A part with this serial number is already recorded.", nil) {
 		return
 	}
+	// Deleted by someone else between the check and the insert.
+	if foreignKeyOn(err, "parts_type_fk") {
+		err = &fieldError{"type_id", "The part type does not exist."}
+	} else if foreignKeyOn(err, "parts_vendor_id_fkey") {
+		err = &fieldError{"vendor_id", "The vendor does not exist."}
+	}
 	a.finish(w, r, err, status, body)
 }
 
 // serialFree refuses a serial number that is already recorded and says where
 // that part is, as far as the caller may see it.
-func (a *api) serialFree(r *http.Request, q *store.Queries, self uuid.UUID, kind string, manufacturer, serial *string) error {
+func (a *api) serialFree(r *http.Request, q *store.Queries, self uuid.UUID, kind string, manufacturer uuid.UUID, serial *string) error {
 	if serial == nil {
 		return nil
 	}
-	m := ""
-	if manufacturer != nil {
-		m = *manufacturer
-	}
-	have, err := q.FindPartBySerial(r.Context(), store.FindPartBySerialParams{Kind: kind, Manufacturer: m, SerialNumber: *serial})
+	have, err := q.FindPartBySerial(r.Context(), store.FindPartBySerialParams{Kind: kind, ManufacturerID: manufacturer, SerialNumber: *serial})
 	if err == pgx.ErrNoRows || (err == nil && have.Part.ID == self) {
 		return nil
 	}
@@ -287,7 +272,7 @@ func (a *api) serialFree(r *http.Request, q *store.Queries, self uuid.UUID, kind
 
 // recordPart creates a part with its first history row.
 func (a *api) recordPart(r *http.Request, q *store.Queries, p store.CreatePartParams, reason *string) (store.Part, error) {
-	if err := a.serialFree(r, q, uuid.Nil, p.Kind, p.Manufacturer, p.SerialNumber); err != nil {
+	if err := a.serialFree(r, q, uuid.Nil, p.Kind, p.ManufacturerID, p.SerialNumber); err != nil {
 		return store.Part{}, err
 	}
 	part, err := q.CreatePart(r.Context(), p)
@@ -346,12 +331,12 @@ func (a *api) loadPart(w http.ResponseWriter, r *http.Request) (store.GetPartRow
 
 func (a *api) partByID(r *http.Request, q *store.Queries, id uuid.UUID) (partDTO, error) {
 	p, err := q.GetPart(r.Context(), id)
-	return toPartDTO(p.Part, p.SiteCode, p.DeviceName), err
+	return toPartDTO(p), err
 }
 
 func (a *api) getPart(w http.ResponseWriter, r *http.Request) {
 	if p, ok := a.loadPart(w, r); ok {
-		writeJSON(w, http.StatusOK, toPartDTO(p.Part, p.SiteCode, p.DeviceName))
+		writeJSON(w, http.StatusOK, toPartDTO(p))
 	}
 }
 
@@ -367,6 +352,14 @@ func (a *api) listParts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	deviceID, ok := a.siteFilter(w, r, "device_id")
+	if !ok {
+		return
+	}
+	typeID, ok := a.siteFilter(w, r, "type_id")
+	if !ok {
+		return
+	}
+	vendorID, ok := a.siteFilter(w, r, "vendor_id")
 	if !ok {
 		return
 	}
@@ -387,9 +380,9 @@ func (a *api) listParts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := a.d.Auth.Queries()
-	f := store.CountPartsParams{AllSites: sc.All, SiteIds: nonNil(sc.Sites), SiteID: siteID, DeviceID: deviceID, Kind: ptrIf(qs.Get("kind")),
+	f := store.CountPartsParams{AllSites: sc.All, SiteIds: nonNil(sc.Sites), SiteID: siteID, DeviceID: deviceID, TypeID: typeID, VendorID: vendorID, Kind: ptrIf(qs.Get("kind")),
 		Status: ptrIf(qs.Get("status")), NoSerial: qs.Get("no_serial") == "true", Warranty: ptrIf(qs.Get("warranty")), Search: searchTerm(r)}
-	rows, err := q.ListParts(r.Context(), store.ListPartsParams{AllSites: f.AllSites, SiteIds: f.SiteIds, SiteID: f.SiteID, DeviceID: f.DeviceID,
+	rows, err := q.ListParts(r.Context(), store.ListPartsParams{AllSites: f.AllSites, SiteIds: f.SiteIds, SiteID: f.SiteID, DeviceID: f.DeviceID, TypeID: f.TypeID, VendorID: f.VendorID,
 		Kind: f.Kind, Status: f.Status, NoSerial: f.NoSerial, Warranty: f.Warranty, Search: f.Search, PageLimit: limit, Skip: (number - 1) * limit})
 	if err != nil {
 		a.internal(w, r, err)
@@ -405,13 +398,12 @@ func (a *api) listParts(w http.ResponseWriter, r *http.Request) {
 		Total int32     `json:"total"`
 	}{[]partDTO{}, total}
 	for _, p := range rows {
-		out.Items = append(out.Items, toPartDTO(p.Part, p.SiteCode, p.DeviceName))
+		out.Items = append(out.Items, toPartDTO(store.GetPartRow(p)))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
 type createPartsRequest struct {
-	Kind string `json:"kind"`
 	partFields
 	partPlace
 	Reason string `json:"reason"`
@@ -434,17 +426,8 @@ func (a *api) createParts(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !slices.Contains(partKinds, req.Kind) {
-		invalid(w, r, "kind", "Unknown kind of part.")
-		return
-	}
 	if len(req.Items) < 1 || len(req.Items) > maxPartsAtOnce {
 		invalid(w, r, "items", "Record 1 to "+strconv.Itoa(maxPartsAtOnce)+" parts at a time.")
-		return
-	}
-	base := store.CreatePartParams{Kind: req.Kind}
-	if err := req.partFields.apply(&base); err != nil {
-		a.finish(w, r, err, 0, nil)
 		return
 	}
 	seen := map[string]bool{}
@@ -468,6 +451,10 @@ func (a *api) createParts(w http.ResponseWriter, r *http.Request) {
 		Items []partDTO `json:"items"`
 	}{}
 	err := a.inTx(r, func(q *store.Queries) error {
+		var base store.CreatePartParams
+		if err := req.partFields.apply(r, q, &base); err != nil {
+			return err
+		}
 		for _, it := range req.Items {
 			req.Slot = it.Slot
 			at, err := a.resolvePlace(r, q, req.partPlace)
@@ -500,15 +487,9 @@ func partAudit(p store.Part) map[string]any {
 
 type updatePartRequest struct {
 	RowVersion    int32            `json:"row_version"`
+	TypeID        *string          `json:"type_id"`
+	VendorID      optional[string] `json:"vendor_id"`
 	SerialNumber  optional[string] `json:"serial_number"`
-	PartNumber    optional[string] `json:"part_number"`
-	Manufacturer  optional[string] `json:"manufacturer"`
-	Model         optional[string] `json:"model"`
-	CapacityGB    optional[int32]  `json:"capacity_gb"`
-	Media         optional[string] `json:"media"`
-	SpeedMTs      optional[int32]  `json:"speed_mts"`
-	PowerW        optional[int32]  `json:"power_w"`
-	Vendor        optional[string] `json:"vendor"`
 	PurchasedOn   optional[string] `json:"purchased_on"`
 	WarrantyUntil optional[string] `json:"warranty_until"`
 	Notes         optional[string] `json:"notes"`
@@ -533,19 +514,19 @@ func (a *api) updatePart(w http.ResponseWriter, r *http.Request) {
 		if n.SerialNumber, err = partText("serial_number", "Serial number", req.SerialNumber.or(p.SerialNumber), 128); err != nil {
 			return err
 		}
-		err = partFields{PartNumber: req.PartNumber.or(p.PartNumber), Manufacturer: req.Manufacturer.or(p.Manufacturer), Model: req.Model.or(p.Model),
-			CapacityGB: req.CapacityGB.or(p.CapacityGb), Media: req.Media.or(p.Media), SpeedMTs: req.SpeedMTs.or(p.SpeedMts), PowerW: req.PowerW.or(p.PowerW),
-			Vendor: req.Vendor.or(p.Vendor), PurchasedOn: req.PurchasedOn.or(dateText(p.PurchasedOn)), WarrantyUntil: req.WarrantyUntil.or(dateText(p.WarrantyUntil)),
-			Notes: req.Notes.or(p.Notes)}.apply(&n)
-		if err != nil {
+		f := partFields{TypeID: p.TypeID.String(), VendorID: req.VendorID.or(uuidText(p.VendorID)), PurchasedOn: req.PurchasedOn.or(dateText(p.PurchasedOn)),
+			WarrantyUntil: req.WarrantyUntil.or(dateText(p.WarrantyUntil)), Notes: req.Notes.or(p.Notes)}
+		if req.TypeID != nil {
+			f.TypeID = *req.TypeID
+		}
+		if err := f.apply(r, q, &n); err != nil {
 			return err
 		}
-		if err := a.serialFree(r, q, p.ID, p.Kind, n.Manufacturer, n.SerialNumber); err != nil {
+		if err := a.serialFree(r, q, p.ID, p.Kind, n.ManufacturerID, n.SerialNumber); err != nil {
 			return err
 		}
-		after, err := q.UpdatePart(r.Context(), store.UpdatePartParams{ID: p.ID, SerialNumber: n.SerialNumber, PartNumber: n.PartNumber, Manufacturer: n.Manufacturer,
-			Model: n.Model, CapacityGb: n.CapacityGb, Media: n.Media, SpeedMts: n.SpeedMts, PowerW: n.PowerW, Vendor: n.Vendor,
-			PurchasedOn: n.PurchasedOn, WarrantyUntil: n.WarrantyUntil, Notes: n.Notes})
+		after, err := q.UpdatePart(r.Context(), store.UpdatePartParams{ID: p.ID, TypeID: n.TypeID, ManufacturerID: n.ManufacturerID, SerialNumber: n.SerialNumber,
+			VendorID: n.VendorID, PurchasedOn: n.PurchasedOn, WarrantyUntil: n.WarrantyUntil, Notes: n.Notes})
 		if err != nil {
 			return err
 		}
@@ -706,7 +687,7 @@ func (a *api) replacePart(w http.ResponseWriter, r *http.Request) {
 			if p.SerialNumber, err = partText("serial_number", "Serial number", req.NewPart.SerialNumber, 128); err != nil {
 				return err
 			}
-			if err := req.NewPart.apply(&p); err != nil {
+			if err := req.NewPart.apply(r, q, &p); err != nil {
 				return err
 			}
 			if installed, err = a.recordPart(r, q, p, &reason); err != nil {

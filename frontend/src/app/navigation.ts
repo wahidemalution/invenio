@@ -1,6 +1,6 @@
 import {
-  Activity, Bell, Box, Building2, Cable, HeartPulse, KeyRound, Layers3, LayoutDashboard, MemoryStick, Network, PanelsTopLeft,
-  ScrollText, Server, Settings, ShieldCheck, UserRound, Users, Waypoints, Wrench, Zap, type LucideIcon
+  Activity, Bell, Box, Building2, Cable, Component, HeartPulse, KeyRound, Layers3, LayoutDashboard, MemoryStick, Network, PanelsTopLeft,
+  ScrollText, Server, Settings, ShieldCheck, UserRound, Store, Users, Waypoints, Wrench, Zap, type LucideIcon
 } from 'lucide-react'
 
 export type Milestone = 'M0' | 'M1' | 'M2' | 'M3' | 'M4' | 'M5' | 'M6' | 'M8'
@@ -42,6 +42,8 @@ export const navigation: NavGroup[] = [
     { label: 'Parts', to: '/infrastructure/parts', icon: MemoryStick, milestone: 'M8', summary: 'Disks, memory, PSUs and other parts with their serial numbers, installed or spare.', keywords: 'disk ram memory psu cpu serial number spare warranty' },
     { label: 'IP Networks', to: '/ipam/prefixes', icon: Network, milestone: 'M3', summary: 'IPMI, Internet, and local networks by site, including device IP assignments.' },
     { label: 'Device Types', to: '/infrastructure/device-types', icon: Box, milestone: 'M2', summary: 'Manufacturer, model, rack unit height, depth, and interface templates.' },
+    { label: 'Part Types', to: '/infrastructure/part-types', icon: Component, milestone: 'M8', summary: 'Models of disks, memory, PSUs and other parts, selected when parts are added.', keywords: 'manufacturer model part number disk ram' },
+    { label: 'Vendors', to: '/infrastructure/vendors', icon: Store, milestone: 'M8', summary: 'Companies that sold the parts, with their contact details.', keywords: 'supplier purchase' },
     { label: 'Connections', to: '/infrastructure/connections', icon: Cable, milestone: 'M2', summary: 'Cables, endpoints, labels, and status.', hidden: true },
     { label: 'IP Addresses', to: '/ipam/addresses', icon: Waypoints, milestone: 'M3', summary: 'IP address allocation and device assignments.', hidden: true },
     { label: 'VLANs & VRFs', to: '/ipam/vlans', icon: Layers3, milestone: 'M3', summary: 'Site VLANs and VRFs, including global VRFs.', hidden: true }

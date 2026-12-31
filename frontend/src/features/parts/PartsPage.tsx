@@ -12,7 +12,7 @@ import { TableBody, TableCell, TableRow } from '@/components/ui/table'
 import { ListPage, ListTable, ListToolbar } from '@/features/inventory/ListPage'
 import { usePermission, useSites } from '@/features/inventory/shared'
 import { useListParams, useSearchText } from '@/lib/listParams'
-import { options, partKindLabel, partStatusLabel, partStatusTone } from './parts'
+import { options, partKindLabel, partStatusLabel, partStatusTone, typeLabel, usePartTypes, useVendors } from './parts'
 import { PartActions, PartModel, PartSerial, usePartDialogs, Warranty } from './PartRows'
 
 const PAGE_SIZE = 20
@@ -21,12 +21,14 @@ const columns = [{ label: 'Kind' }, { label: 'Part' }, { label: 'Serial number' 
 export function PartsPage() {
   const perm = usePermission()
   const sites = useSites()
+  const types = usePartTypes()
+  const vendors = useVendors()
   const { get, page, set, goTo } = useListParams()
   const [search, setSearch] = useSearchText(get('q'), v => set({ q: v }))
   const top = useRef<HTMLDivElement>(null)
   const d = usePartDialogs()
   const filters: PartFilters = { q: get('q') || undefined, kind: get('kind') || undefined, status: get('status') || undefined, site_id: get('site') || undefined,
-    warranty: get('warranty') || undefined, no_serial: get('no_serial') === '1' || undefined }
+    type_id: get('type') || undefined, vendor_id: get('vendor') || undefined, warranty: get('warranty') || undefined, no_serial: get('no_serial') === '1' || undefined }
   const parts = useQuery({ queryKey: ['parts', 'page', filters, page], queryFn: async () => ({ ...await api.parts(filters, page, PAGE_SIZE), page }), placeholderData: keepPreviousData })
   const rows = parts.data?.items ?? []
   const total = parts.data?.total ?? 0
@@ -35,7 +37,7 @@ export function PartsPage() {
   const beyond = !!parts.data && !parts.isPlaceholderData && page > lastPage
   useEffect(() => { if (beyond) goTo(lastPage, true) }, [beyond, lastPage, goTo])
   const filtered = !!search.trim() || Object.values(filters).some(Boolean)
-  const clear = () => { setSearch(''); set({ q: '', kind: '', status: '', site: '', warranty: '', no_serial: '' }) }
+  const clear = () => { setSearch(''); set({ q: '', kind: '', status: '', site: '', type: '', vendor: '', warranty: '', no_serial: '' }) }
 
   return <ListPage dialogOpen={d.dialogOpen}>
     <div className="page-header">
@@ -50,6 +52,9 @@ export function PartsPage() {
         <SelectField label="Site" value={get('site')} onChange={e => set({ site: e.target.value })} placeholder="All sites" options={(sites.data ?? []).map(s => ({ value: s.id, label: s.code }))} />
         <SelectField label="Warranty" value={get('warranty')} onChange={e => set({ warranty: e.target.value })} placeholder="Any warranty"
           options={[{ value: 'soon', label: 'Ends within 90 days' }, { value: 'expired', label: 'Expired' }, { value: 'none', label: 'Not recorded' }]} />
+        <SelectField label="Vendor" value={get('vendor')} onChange={e => set({ vendor: e.target.value })} placeholder="All vendors" options={(vendors.data ?? []).map(v => ({ value: v.id, label: v.name }))} />
+        {/* Reached from the Part Types page; the search box finds a model too. */}
+        {get('type') && <SelectField label="Part type" value={get('type')} onChange={e => set({ type: e.target.value })} placeholder="All part types" options={(types.data ?? []).map(t => ({ value: t.id, label: typeLabel(t) }))} />}
         <CheckField label="No serial" checked={!!filters.no_serial} onChange={e => set({ no_serial: e.target.checked ? '1' : '' })} />
       </ListToolbar>
       {d.notice}

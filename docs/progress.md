@@ -533,7 +533,8 @@ errors.
   vulnerabilities, browser suite 76/76.
 - Parts (branch `feature/parts`, ADR-0026), stage 1 of 3: disks, memory, PSUs and other parts with serial numbers; Parts tab on
   a device and a Parts page; add several, install, replace, remove, history (2026-12-30). New tables `parts` and `part_history`
-  (migration 25). Next: compare with what the BMC reports, then CSV import and Excel export.
+  (migration 25). Part types and vendors as lists of their own (migration 26), and several devices of one type at once
+  (`POST /devices/bulk`, ADR-0027). Next: compare with what the BMC reports, then CSV import and Excel export.
 - View IPs opens a popup with the available, active and reserved addresses; an available one is assigned to a device from
   there (2026-12-30, ADR-0025). New read endpoint for available addresses; no schema change. Allocate address left the table.
 - Alerts in the menu shows the number of active alerts (2026-12-30, ADR-0019), from the Overview's own request.

@@ -25,6 +25,7 @@ tags:
   - name: monitoring
   - name: alerts
   - name: devices
+  - name: parts
   - name: imports
   - name: users
   - name: audit
@@ -704,6 +705,24 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Device' }
         default: { $ref: '#/components/responses/Error' }
+  /api/v1/devices/bulk:
+    post:
+      tags: [devices]
+      operationId: createDevices
+      summary: Create 1 to 64 devices of one type and site, all or none (ADR-0027)
+      description: 'Conflicts and invalid rows carry details.row, counted from 1. 409 device_name_taken, asset_tag_taken, serial_taken.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateDevicesRequest' }
+      responses:
+        '201':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreateDevicesResult' }
+        default: { $ref: '#/components/responses/Error' }
   /api/v1/devices/{deviceID}:
     parameters:
       - { name: deviceID, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1093,6 +1112,8 @@ paths:
         - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 100000, default: 1 }, description: 'Numbered page of `limit` rows. A page after the last one is empty.' }
         - { name: site_id, in: query, schema: { type: string, format: uuid } }
         - { name: device_id, in: query, schema: { type: string, format: uuid } }
+        - { name: type_id, in: query, schema: { type: string, format: uuid } }
+        - { name: vendor_id, in: query, schema: { type: string, format: uuid } }
         - { name: kind, in: query, schema: { $ref: '#/components/schemas/PartKind' } }
         - { name: status, in: query, schema: { $ref: '#/components/schemas/PartStatus' } }
         - { name: warranty, in: query, description: 'expired; soon: ends within 90 days; none: not recorded.', schema: { type: string, enum: [expired, soon, none] } }
@@ -1209,6 +1230,126 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PartHistoryPage' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/part-types:
+    get:
+      tags: [parts]
+      operationId: listPartTypes
+      summary: PartTypes (ADR-0027), readable by every inventory reader
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartTypePage' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [parts]
+      operationId: createPartType
+      summary: Create (global inventory.write)
+      description: 409 part_type_taken.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePartTypeRequest' }
+      responses:
+        '201':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartType' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/part-types/{partTypeID}:
+    parameters:
+      - { name: partTypeID, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [parts]
+      operationId: updatePartType
+      summary: Versioned update (global inventory.write)
+      description: 409 stale_version, part_type_taken.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdatePartTypeRequest' }
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartType' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [parts]
+      operationId: deletePartType
+      summary: Delete one that no part uses (global inventory.write)
+      description: 409 part_type_in_use.
+      responses:
+        '204': { description: Deleted. }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/vendors:
+    get:
+      tags: [parts]
+      operationId: listVendors
+      summary: Vendors (ADR-0027), readable by every inventory reader
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VendorPage' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [parts]
+      operationId: createVendor
+      summary: Create (global inventory.write)
+      description: 409 vendor_taken.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateVendorRequest' }
+      responses:
+        '201':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Vendor' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/v1/vendors/{vendorID}:
+    parameters:
+      - { name: vendorID, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [parts]
+      operationId: updateVendor
+      summary: Versioned update (global inventory.write)
+      description: 409 stale_version, vendor_taken.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateVendorRequest' }
+      responses:
+        '200':
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Vendor' }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [parts]
+      operationId: deleteVendor
+      summary: Delete one that no part uses (global inventory.write)
+      description: 409 vendor_in_use.
+      responses:
+        '204': { description: Deleted. }
         default: { $ref: '#/components/responses/Error' }
   /api/v1/ipam/vrfs:
     get:
@@ -3305,14 +3446,16 @@ components:
     PartStatus: { type: string, enum: [installed, spare, repair, retired] }
     Part:
       type: object
-      required: [id, kind, serial_number, part_number, manufacturer, model, capacity_gb, media, speed_mts, power_w, vendor, purchased_on, warranty_until, notes, status, site_id, site_code, device_id, device_name, slot, row_version, created_at, updated_at]
+      required: [id, kind, type_id, vendor_id, serial_number, part_number, manufacturer, model, capacity_gb, media, speed_mts, power_w, vendor, purchased_on, warranty_until, notes, status, site_id, site_code, device_id, device_name, slot, row_version, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         kind: { $ref: '#/components/schemas/PartKind' }
+        type_id: { type: string, format: uuid }
+        vendor_id: { type: [string, 'null'], format: uuid }
         serial_number: { type: [string, 'null'], description: Null when it is not known; never invented. }
         part_number: { type: [string, 'null'], maxLength: 128 }
-        manufacturer: { type: [string, 'null'], maxLength: 100 }
-        model: { type: [string, 'null'], maxLength: 200 }
+        manufacturer: { type: string }
+        model: { type: string }
         capacity_gb: { type: [integer, 'null'], minimum: 1, maximum: 1000000, description: 'As printed on the label; disk, memory and gpu only.' }
         media: { type: [string, 'null'], enum: [ssd, hdd, nvme, null], description: Disk only. }
         speed_mts: { type: [integer, 'null'], minimum: 1, maximum: 100000, description: Memory only. }
@@ -3339,17 +3482,10 @@ components:
     CreatePartsRequest:
       type: object
       additionalProperties: false
-      required: [kind, status, items]
+      required: [type_id, status, items]
       properties:
-        kind: { $ref: '#/components/schemas/PartKind' }
-        part_number: { type: [string, 'null'], maxLength: 128 }
-        manufacturer: { type: [string, 'null'], maxLength: 100 }
-        model: { type: [string, 'null'], maxLength: 200 }
-        capacity_gb: { type: [integer, 'null'], minimum: 1, maximum: 1000000, description: 'As printed on the label; disk, memory and gpu only.' }
-        media: { type: [string, 'null'], enum: [ssd, hdd, nvme, null], description: Disk only. }
-        speed_mts: { type: [integer, 'null'], minimum: 1, maximum: 100000, description: Memory only. }
-        power_w: { type: [integer, 'null'], minimum: 1, maximum: 100000, description: PSU only. }
-        vendor: { type: [string, 'null'], maxLength: 200 }
+        type_id: { type: string, format: uuid }
+        vendor_id: { type: [string, 'null'], format: uuid }
         purchased_on: { type: [string, 'null'], format: date }
         warranty_until: { type: [string, 'null'], format: date }
         notes: { type: [string, 'null'], maxLength: 2000 }
@@ -3360,7 +3496,7 @@ components:
         items:
           type: array
           minItems: 1
-          maxItems: 64
+          maxItems: 200
           items:
             type: object
             additionalProperties: false
@@ -3378,15 +3514,9 @@ components:
       required: [row_version]
       properties:
         row_version: { type: integer }
+        type_id: { type: string, format: uuid, description: A type of the same kind. }
+        vendor_id: { type: [string, 'null'], format: uuid }
         serial_number: { type: [string, 'null'], maxLength: 128 }
-        part_number: { type: [string, 'null'], maxLength: 128 }
-        manufacturer: { type: [string, 'null'], maxLength: 100 }
-        model: { type: [string, 'null'], maxLength: 200 }
-        capacity_gb: { type: [integer, 'null'], minimum: 1, maximum: 1000000, description: 'As printed on the label; disk, memory and gpu only.' }
-        media: { type: [string, 'null'], enum: [ssd, hdd, nvme, null], description: Disk only. }
-        speed_mts: { type: [integer, 'null'], minimum: 1, maximum: 100000, description: Memory only. }
-        power_w: { type: [integer, 'null'], minimum: 1, maximum: 100000, description: PSU only. }
-        vendor: { type: [string, 'null'], maxLength: 200 }
         purchased_on: { type: [string, 'null'], format: date }
         warranty_until: { type: [string, 'null'], format: date }
         notes: { type: [string, 'null'], maxLength: 2000 }
@@ -3414,16 +3544,11 @@ components:
         new_part:
           type: object
           additionalProperties: false
+          required: [type_id]
           properties:
+            type_id: { type: string, format: uuid, description: A type of the same kind. }
+            vendor_id: { type: [string, 'null'], format: uuid }
             serial_number: { type: [string, 'null'], maxLength: 128 }
-            part_number: { type: [string, 'null'], maxLength: 128 }
-            manufacturer: { type: [string, 'null'], maxLength: 100 }
-            model: { type: [string, 'null'], maxLength: 200 }
-            capacity_gb: { type: [integer, 'null'], minimum: 1, maximum: 1000000, description: 'As printed on the label; disk, memory and gpu only.' }
-            media: { type: [string, 'null'], enum: [ssd, hdd, nvme, null], description: Disk only. }
-            speed_mts: { type: [integer, 'null'], minimum: 1, maximum: 100000, description: Memory only. }
-            power_w: { type: [integer, 'null'], minimum: 1, maximum: 100000, description: PSU only. }
-            vendor: { type: [string, 'null'], maxLength: 200 }
             purchased_on: { type: [string, 'null'], format: date }
             warranty_until: { type: [string, 'null'], format: date }
             notes: { type: [string, 'null'], maxLength: 2000 }
@@ -3456,6 +3581,122 @@ components:
       properties:
         items: { type: array, items: { $ref: '#/components/schemas/PartHistoryEntry' } }
         next_cursor: { type: [string, 'null'] }
+    PartType:
+      type: object
+      required: [id, kind, manufacturer_id, manufacturer, model, part_number, capacity_gb, media, speed_mts, power_w, notes, row_version, part_count]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: '#/components/schemas/PartKind' }
+        manufacturer_id: { type: string, format: uuid }
+        manufacturer: { type: string }
+        model: { type: string, minLength: 1, maxLength: 200 }
+        part_number: { type: [string, 'null'], maxLength: 128 }
+        capacity_gb: { type: [integer, 'null'], minimum: 1, maximum: 1000000, description: 'As printed on the label; disk, memory and gpu only.' }
+        media: { type: [string, 'null'], enum: [ssd, hdd, nvme, null], description: Disk only. }
+        speed_mts: { type: [integer, 'null'], minimum: 1, maximum: 100000, description: Memory only. }
+        power_w: { type: [integer, 'null'], minimum: 1, maximum: 100000, description: PSU only. }
+        notes: { type: [string, 'null'], maxLength: 1000 }
+        row_version: { type: integer }
+        part_count: { type: integer, description: 'Parts at every site, also those outside the scope of the caller.' }
+    PartTypePage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/PartType' } }
+        next_cursor: { type: [string, 'null'] }
+    CreatePartTypeRequest:
+      type: object
+      additionalProperties: false
+      required: [kind, manufacturer, model]
+      properties:
+        kind: { $ref: '#/components/schemas/PartKind' }
+        manufacturer: { type: string, minLength: 1, maxLength: 100, description: Created when it does not exist. }
+        model: { type: string, minLength: 1, maxLength: 200 }
+        part_number: { type: [string, 'null'], maxLength: 128 }
+        capacity_gb: { type: [integer, 'null'], minimum: 1, maximum: 1000000, description: 'As printed on the label; disk, memory and gpu only.' }
+        media: { type: [string, 'null'], enum: [ssd, hdd, nvme, null], description: Disk only. }
+        speed_mts: { type: [integer, 'null'], minimum: 1, maximum: 100000, description: Memory only. }
+        power_w: { type: [integer, 'null'], minimum: 1, maximum: 100000, description: PSU only. }
+        notes: { type: [string, 'null'], maxLength: 1000 }
+    UpdatePartTypeRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version]
+      properties:
+        row_version: { type: integer }
+        model: { type: string, minLength: 1, maxLength: 200 }
+        part_number: { type: [string, 'null'], maxLength: 128 }
+        capacity_gb: { type: [integer, 'null'], minimum: 1, maximum: 1000000, description: 'As printed on the label; disk, memory and gpu only.' }
+        media: { type: [string, 'null'], enum: [ssd, hdd, nvme, null], description: Disk only. }
+        speed_mts: { type: [integer, 'null'], minimum: 1, maximum: 100000, description: Memory only. }
+        power_w: { type: [integer, 'null'], minimum: 1, maximum: 100000, description: PSU only. }
+        notes: { type: [string, 'null'], maxLength: 1000 }
+    Vendor:
+      type: object
+      required: [id, name, contact_name, phone, email, notes, row_version, part_count]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        contact_name: { type: [string, 'null'], maxLength: 200 }
+        phone: { type: [string, 'null'], maxLength: 50 }
+        email: { type: [string, 'null'], maxLength: 254 }
+        notes: { type: [string, 'null'], maxLength: 1000 }
+        row_version: { type: integer }
+        part_count: { type: integer, description: 'Parts at every site, also those outside the scope of the caller.' }
+    VendorPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Vendor' } }
+        next_cursor: { type: [string, 'null'] }
+    CreateVendorRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        contact_name: { type: [string, 'null'], maxLength: 200 }
+        phone: { type: [string, 'null'], maxLength: 50 }
+        email: { type: [string, 'null'], maxLength: 254 }
+        notes: { type: [string, 'null'], maxLength: 1000 }
+    UpdateVendorRequest:
+      type: object
+      additionalProperties: false
+      required: [row_version]
+      properties:
+        row_version: { type: integer }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        contact_name: { type: [string, 'null'], maxLength: 200 }
+        phone: { type: [string, 'null'], maxLength: 50 }
+        email: { type: [string, 'null'], maxLength: 254 }
+        notes: { type: [string, 'null'], maxLength: 1000 }
+    CreateDevicesRequest:
+      type: object
+      additionalProperties: false
+      required: [site_id, type_id, items]
+      properties:
+        site_id: { type: string, format: uuid }
+        type_id: { type: string, format: uuid }
+        owner_label: { type: [string, 'null'], maxLength: 200 }
+        notes: { type: [string, 'null'], maxLength: 2000 }
+        serial_verified: { type: boolean, default: false, description: Applies to the rows that have a serial number. }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items:
+            type: object
+            additionalProperties: false
+            required: [name]
+            properties:
+              name: { type: string, minLength: 1, maxLength: 200 }
+              serial_number: { type: [string, 'null'], maxLength: 128 }
+              asset_tag: { type: [string, 'null'], maxLength: 64 }
+    CreateDevicesResult:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Device' } }
     Vrf:
       type: object
       required: [id, name, description, is_default, row_version, prefix_count, created_at]

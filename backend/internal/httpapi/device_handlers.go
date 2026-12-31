@@ -191,10 +191,29 @@ type createDeviceRequest struct {
 }
 
 // deviceUniqueConflict maps the device unique indexes to stable 409 codes.
-func deviceUniqueConflict(w http.ResponseWriter, r *http.Request, err error) bool {
-	return conflictOn(w, r, err, "devices_asset_tag_unique", "asset_tag_taken", "Another device already uses this asset tag.", nil) ||
-		conflictOn(w, r, err, "devices_serial_verified_unique", "serial_taken", "A device of this manufacturer already has this verified serial number.", nil) ||
-		conflictOn(w, r, err, "devices_name_site_unique", "device_name_taken", "A device with this name already exists in the site.", nil)
+func deviceUniqueConflict(w http.ResponseWriter, r *http.Request, err error, details map[string]any) bool {
+	return conflictOn(w, r, err, "devices_asset_tag_unique", "asset_tag_taken", "Another device already uses this asset tag.", details) ||
+		conflictOn(w, r, err, "devices_serial_verified_unique", "serial_taken", "A device of this manufacturer already has this verified serial number.", details) ||
+		conflictOn(w, r, err, "devices_name_site_unique", "device_name_taken", "A device with this name already exists in the site.", details)
+}
+
+// insertDevice creates a device with the interfaces of its type.
+func (a *api) insertDevice(r *http.Request, q *store.Queries, f inventory.DeviceFields, siteID uuid.UUID, typ store.DeviceType) (store.DeviceViewRow, error) {
+	d, err := q.CreateDevice(r.Context(), store.CreateDeviceParams{Name: f.Name, AssetTag: f.AssetTag, SerialNumber: f.SerialNumber,
+		SerialVerified: f.SerialVerified, TypeID: typ.ID, ManufacturerID: typ.ManufacturerID, SiteID: siteID, Lifecycle: f.Lifecycle,
+		OwnerLabel: f.OwnerLabel, MountingNote: f.MountingNote, Notes: f.Notes})
+	if err != nil {
+		return store.DeviceViewRow{}, err
+	}
+	ifaces, err := q.InstantiateInterfaceTemplates(r.Context(), store.InstantiateInterfaceTemplatesParams{DeviceID: d.ID, SiteID: siteID, TypeID: typ.ID})
+	if err != nil {
+		return store.DeviceViewRow{}, err
+	}
+	if err := a.recordAudit(r, q, "devices.create", "device", d.ID, &siteID,
+		map[string]any{"name": d.Name, "asset_tag": d.AssetTag, "type_id": typ.ID.String(), "interfaces": len(ifaces)}); err != nil {
+		return store.DeviceViewRow{}, err
+	}
+	return q.DeviceView(r.Context(), d.ID)
 }
 
 func (a *api) createDevice(w http.ResponseWriter, r *http.Request) {
@@ -240,34 +259,20 @@ func (a *api) createDevice(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		d, err := q.CreateDevice(r.Context(), store.CreateDeviceParams{Name: f.Name, AssetTag: f.AssetTag, SerialNumber: f.SerialNumber,
-			SerialVerified: f.SerialVerified, TypeID: typ.ID, ManufacturerID: typ.ManufacturerID, SiteID: siteID, Lifecycle: f.Lifecycle,
-			OwnerLabel: f.OwnerLabel, MountingNote: f.MountingNote, Notes: f.Notes})
-		if err != nil {
-			return err
-		}
-		ifaces, err := q.InstantiateInterfaceTemplates(r.Context(), store.InstantiateInterfaceTemplatesParams{DeviceID: d.ID, SiteID: siteID, TypeID: typ.ID})
-		if err != nil {
-			return err
-		}
-		if out, err = q.DeviceView(r.Context(), d.ID); err != nil {
-			return err
-		}
-		if err := a.recordAudit(r, q, "devices.create", "device", d.ID, &siteID,
-			map[string]any{"name": d.Name, "asset_tag": d.AssetTag, "type_id": typ.ID.String(), "interfaces": len(ifaces)}); err != nil {
+		if out, err = a.insertDevice(r, q, f, siteID, typ); err != nil {
 			return err
 		}
 		if req.CredentialID == nil {
 			return nil
 		}
-		dev, err := q.GetDeviceShared(r.Context(), d.ID)
+		dev, err := q.GetDeviceShared(r.Context(), out.ID)
 		if err != nil {
 			return err
 		}
 		_, err = a.useCredential(r, q, u, dev, credID)
 		return err
 	})
-	if deviceUniqueConflict(w, r, err) {
+	if deviceUniqueConflict(w, r, err, nil) {
 		return
 	}
 	a.finishBMC(w, r, err, http.StatusCreated, func() any { return toDeviceDTO(out) })
@@ -326,7 +331,7 @@ func (a *api) updateDevice(w http.ResponseWriter, r *http.Request) {
 		}
 		return a.recordAudit(r, q, "devices.update", "device", cur.ID, &cur.SiteID, map[string]any{"name": f.Name})
 	})
-	if deviceUniqueConflict(w, r, err) {
+	if deviceUniqueConflict(w, r, err, nil) {
 		return
 	}
 	a.finish(w, r, err, http.StatusOK, func() any { return toDeviceDTO(out) })

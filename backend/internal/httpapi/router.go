@@ -191,6 +191,7 @@ func (a *api) mount(r chi.Router) {
 
 			r.Get("/devices", a.listDevices)
 			r.Post("/devices", a.createDevice)
+			r.Post("/devices/bulk", a.createDevices)
 			r.Get("/devices/{deviceID}", a.getDevice)
 			r.Patch("/devices/{deviceID}", a.updateDevice)
 			r.Post("/devices/{deviceID}/archive", a.archiveDevice)
@@ -263,6 +264,14 @@ func (a *api) mount(r chi.Router) {
 			r.Post("/maintenance-windows", a.createMaintenanceWindow)
 			r.Post("/maintenance-windows/{windowID}/end", a.endMaintenanceWindow)
 
+			r.Get("/part-types", a.listPartTypes)
+			r.With(a.requireGlobal(auth.PermInventoryWrite)).Post("/part-types", a.createPartType)
+			r.With(a.requireGlobal(auth.PermInventoryWrite)).Patch("/part-types/{partTypeID}", a.updatePartType)
+			r.With(a.requireGlobal(auth.PermInventoryWrite)).Delete("/part-types/{partTypeID}", a.deletePartType)
+			r.Get("/vendors", a.listVendors)
+			r.With(a.requireGlobal(auth.PermInventoryWrite)).Post("/vendors", a.createVendor)
+			r.With(a.requireGlobal(auth.PermInventoryWrite)).Patch("/vendors/{vendorID}", a.updateVendor)
+			r.With(a.requireGlobal(auth.PermInventoryWrite)).Delete("/vendors/{vendorID}", a.deleteVendor)
 			r.Get("/parts", a.listParts)
 			r.Post("/parts", a.createParts)
 			r.Get("/parts/{partID}", a.getPart)
